@@ -12,6 +12,7 @@ import { cachedHarnessFor, getAdapter } from '../harness/registry'
 import type { HarnessEvent, HarnessRun } from '../harness/types'
 import { harnessLimitedUntil, markHarnessLimited } from '../routing/availability'
 import { harnessPolicyBlock } from '../sync/harness-policy'
+import { getRunaSettings } from './store'
 
 const RUN_TIMEOUT_MS = 6 * 60_000
 
@@ -56,13 +57,19 @@ function workdir(project: Project | null): string {
   return dir
 }
 
+/** Her own model for the fixed harness, else the coordinator's if it runs on the same harness, else the default of the CLI. */
+export function modelFor(harness: HarnessId, project: Project | null): { model: string | null; effort: string | null } {
+  const s = getRunaSettings()
+  if (s.harness === harness && (s.model || s.effort)) return { model: s.model, effort: s.effort }
+  const choice = project ? coordinatorChoiceFor(project) : getCoordinatorDefault()
+  return choice.harness === harness ? { model: choice.model, effort: choice.effort } : { model: null, effort: null }
+}
+
 async function attempt(harness: HarnessId, project: Project | null, system: string, prompt: string): Promise<string> {
   const key = project?.id ?? OVERVIEW
   const account = accountOf(harness, project)
   const pick = harnessPickability(harness, cachedHarnessFor(harness, account))
   if (!pick.pickable) throw new Error(`${pick.reason}. ${pick.hint ?? ''}`.trim())
-  const choice = project ? coordinatorChoiceFor(project) : getCoordinatorDefault()
-  const same = choice.harness === harness
   const run = getAdapter(harness).start({
     threadId: `runa:${key}`,
     projectId: project?.id ?? 'runa',
@@ -71,8 +78,7 @@ async function attempt(harness: HarnessId, project: Project | null, system: stri
     prompt,
     systemContext: system,
     skills: [],
-    model: same ? choice.model : null,
-    effort: same ? choice.effort : null,
+    ...modelFor(harness, project),
     resumeSessionId: null,
     mcp: { url: '', token: '' },
     extraMcp: [],

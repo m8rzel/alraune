@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react'
 import { Check, LockKeyhole, Plus, X } from 'lucide-react'
 import { RUNA_INTERVALS, RUNA_ROLES, RUNA_TONES, type RunaMandateInput, type RunaOverview } from '@shared/api/runa'
+import { EFFORT_LABELS, HARNESS_EFFORTS } from '@shared/api/phase2'
 import { HARNESS_IDS, HARNESS_LABELS, type HarnessId } from '@shared/types'
 import { t } from '@shared/i18n'
 import { act, useApi } from '../../lib/api'
@@ -52,7 +53,10 @@ export function MandateForm({ projectId, o, onProject, onSaved }: { projectId: s
   }
   const fromProject = !!brief.data?.goal && v.goal === brief.data.goal
   const heads = brief.data?.heads
-  const checks = o.settings.harness ?? heads?.checks
+  const fixed = o.settings.harness
+  const checks = fixed ?? heads?.checks
+  const harnesses = useApi('harness.list', [], (e) => e.type === 'harness.updated')
+  const models = fixed ? [...new Set([...(harnesses.data?.find((h) => h.id === fixed)?.models ?? []), ...(o.settings.model ? [o.settings.model] : [])])] : []
   const never = [t('putting something live or publishing it'), t('spending money or sending messages'), t('deleting data')]
 
   return (
@@ -195,6 +199,26 @@ export function MandateForm({ projectId, o, onProject, onSaved }: { projectId: s
                 onChange={(h) => void act('runa.settings.save', { harness: (h || null) as HarnessId | null })}
               />
             </Row>
+            {models.length > 0 && (
+              <Row label={t('Model')}>
+                <Pick
+                  label={t('Model')}
+                  value={o.settings.model ?? ''}
+                  options={[{ value: '', label: t('Default') }, ...models.map((m) => ({ value: m, label: m }))]}
+                  onChange={(m) => void act('runa.settings.save', { model: m || null })}
+                />
+              </Row>
+            )}
+            {fixed && HARNESS_EFFORTS[fixed].length > 0 && (
+              <Row label={t('Effort')}>
+                <Pick
+                  label={t('Effort')}
+                  value={o.settings.effort ?? ''}
+                  options={[{ value: '', label: t('Default') }, ...HARNESS_EFFORTS[fixed].map((e) => ({ value: e, label: EFFORT_LABELS[e] ? t(EFFORT_LABELS[e]) : e }))]}
+                  onChange={(e) => void act('runa.settings.save', { effort: e || null })}
+                />
+              </Row>
+            )}
           </div>
           <RunaButton big kind="blue" disabled={!projectId || !v.goal.trim() || saving} onClick={() => void save()}>
             {existing ? t('Save task') : t('Give the task')}

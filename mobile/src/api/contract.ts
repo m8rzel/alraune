@@ -154,6 +154,28 @@ export interface HarnessInfo {
   installed: boolean
   status: 'connected' | 'not_installed' | 'not_logged_in' | 'error'
   models: string[]
+  /** Several accounts per harness; missing with only one and on older Macs. */
+  accounts?: HarnessAccount[]
+}
+
+export interface HarnessAccount {
+  id: string
+  label: string
+  isDefault: boolean
+  status: HarnessInfo['status']
+  plan: string | null
+}
+
+/** Account a thread uses; 'project' = fixed in the project settings, the thread cannot switch. */
+export interface ThreadAccount {
+  accountId: string
+  source: 'project' | 'thread' | 'default'
+}
+
+export interface CoordinatorChoice {
+  harness: HarnessId
+  model: string | null
+  effort: string | null
 }
 
 export interface Device {
@@ -205,6 +227,8 @@ export interface RemoteStatus {
   runningThreads: number
   /** Running and waiting threads of all projects on this Mac. */
   activeThreads: Thread[]
+  /** The harness of a running thread can be switched; older Macs silently leave the switch out. */
+  harnessSwitch?: boolean
 }
 
 export interface ThreadMoveTarget {
@@ -406,6 +430,9 @@ export interface RunaSettings {
   maxRunsPerDay: number
   rights: RunaRights
   harness: HarnessId | null
+  /** For the fixed harness; both missing on older Macs. */
+  model?: string | null
+  effort?: string | null
 }
 export interface RunaOverview {
   settings: RunaSettings
@@ -471,7 +498,8 @@ export interface RemoteApi {
   'threads.list': (projectId: string) => Thread[]
   'threads.get': (threadId: string) => ThreadDetail
   'threads.start': (input: StartThreadInput) => Thread
-  'threads.send': (threadId: string, text: string) => void
+  /** With a harness the thread switches to it for this message ('rule': also remembered for this kind of task). Only if harnessSwitch. */
+  'threads.send': (threadId: string, text: string, opts?: { harness: HarnessId; switchMode: 'once' | 'rule' }) => void
   'threads.stop': (threadId: string) => void
   'threads.markRead': (threadId: string) => void
   /** What deleting would stop or lose; error = why it cannot be deleted. Older Macs do not know these two (403). */
@@ -491,8 +519,18 @@ export interface RemoteApi {
   'devices.list': () => Device[]
   'devices.refresh': () => Device[]
   'handoff.start': (projectId: string, deviceId: string) => void
-  /** Change a thread's model and effort (applies from the next message on). */
-  'threads.setModel': (threadId: string, model: string | null, effort: string | null) => Thread
+  /** Change a thread's model and effort (applies from the next message on); for another harness it is noted for the switch. */
+  'threads.setModel': (threadId: string, model: string | null, effort: string | null, forHarness?: HarnessId) => Thread
+  /** Account per harness that supports several. */
+  'accounts.thread': (threadId: string) => Partial<Record<HarnessId, ThreadAccount>>
+  /** Older Macs do not know this one (403). */
+  'accounts.setThread': (threadId: string, harness: HarnessId, accountId: string) => void
+  /** Accounts fixed in the project settings. */
+  'accounts.project': (projectId: string) => Partial<Record<HarnessId, string>>
+  /** Harness, model and effort of a project's coordinator; inherited = the default from the Mac's settings. */
+  'coordinator.effective': (projectId: string) => CoordinatorChoice & { inherited: boolean }
+  /** The chat stays, the new harness gets its history. */
+  'coordinator.set': (projectId: string, choice: CoordinatorChoice) => Project
   /** Projects a thread can move to (blocked: reason why not). */
   'threads.moveTargets': (threadId: string) => ThreadMoveTarget[]
   'threads.move': (threadId: string, targetProjectId: string) => ThreadMoveResult
