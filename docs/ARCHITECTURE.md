@@ -109,6 +109,10 @@ Denying is always the last option.
 - Status dots in the sidebar (`lib/statusDots.ts`, `lib/seen.ts`), same meaning for projects and chats: amber = needs you, gray and pulsing = working
   (gray without pulsing = running on another device), blue = finished with something unread. Working comes before unread. Threads become read
   while open in the focused window; opening a project clears its dot (`projectSeen`), its threads stay marked in the list.
+- Default folder for projects (Settings → General, `projects/default-dir.ts`, setting `projects.defaultDir`): per device, never handed off,
+  not changeable from the phone. If set, a project that is new on this device lands in `<folder>/<name>` on device handoff (`planImport`,
+  `TargetRoots.projectsDir`; the receiving device decides, so older senders work too), clones and folder pickers start there. Without it, or
+  while the folder is missing, a handed-off project keeps its place relative to the home folder. Known projects always keep their path.
 - Font sizes (Settings → General, `lib/fontSize.ts`): text (messages, input field, documents) and sidebar, stored per
   device. They set `--read-scale` and `--side-scale` on `<html>`. Write text there as `read-[15px]` or `side-[14px]`
   instead of `text-[15px]`, with the px value at the default setting; `.md` follows on its own. Everything else stays fixed.
@@ -847,7 +851,7 @@ device handoff's peer server (own Tailscale IP, port 47821, `x-leitstand: 1`, no
   file name without path and without a leading dot). `trimResult` sends connectors without commands, URLs and environment, and
   permissions without folder and tool lists.
 - New project from the phone: `projects.folders`, `projects.makeFolder`, `projects.addFolder` (`src/main/projects/folders.ts`).
-  Only names of folders, only below the home folder, external drives and folders that already contain projects; hidden folders,
+  Only names of folders, only below the home folder, external drives, the default projects folder and folders that already contain projects; hidden folders,
   `~/Library` and the app's data folder never. Links are resolved first. A folder becomes a project only once, the home folder or a
   whole drive never. `projects.create` (any path) stays reserved for the computer itself. If macOS asks for permission on the Mac, the
   call ends after 10 s with a hint.

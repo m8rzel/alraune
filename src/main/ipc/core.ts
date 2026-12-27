@@ -9,6 +9,7 @@ import { createMemoryDoc, saveMemoryDoc } from '../services/memory'
 import { handle } from './handle'
 import { ensureInbox } from '../threads/inbox'
 import { INBOX_PROJECT_ID } from '@shared/types'
+import { chosenProjectsDir } from '../projects/default-dir'
 import { projectIcons, setProjectIcon } from '../projects/icon'
 import { hullIds, piecesShownIn } from '../sync/pieces'
 import { t } from '@shared/i18n'
@@ -51,7 +52,7 @@ export function registerCoreIpc(): void {
   })
   handle('projects.pickFolder', async () => {
     const win = BrowserWindow.getFocusedWindow()
-    const opts = { properties: ['openDirectory', 'createDirectory'] as Array<'openDirectory' | 'createDirectory'>, title: t('Choose project folder') }
+    const opts = { properties: ['openDirectory', 'createDirectory'] as Array<'openDirectory' | 'createDirectory'>, title: t('Choose project folder'), defaultPath: chosenProjectsDir(getRepo()) ?? undefined }
     const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
     return res.canceled ? null : (res.filePaths[0] ?? null)
   })

@@ -91,6 +91,7 @@ export default {
   'Transfer not found': 'Übertragung nicht gefunden',
   'Invalid': 'Ungültig',
   'The selected folder does not exist.': 'Der gewählte Ordner existiert nicht.',
+  'This folder belongs to the app’s own data. Choose another one.': 'Dieser Ordner gehört zu den eigenen Daten der App. Wähle einen anderen.',
   'This folder can only be chosen on the computer itself.': 'Diesen Ordner kannst du nur direkt am Rechner wählen.',
   'The computer does not answer for this folder. It may be asking for permission on its screen – allow it there, then try again.': 'Der Rechner antwortet für diesen Ordner nicht. Vielleicht fragt er auf seinem Bildschirm nach einer Erlaubnis – dort erlauben und dann noch einmal versuchen.',
   '{product} may not read this folder. Allow it on the computer in the privacy settings.': '{product} darf diesen Ordner nicht lesen. Erlaube es am Rechner in den Datenschutz-Einstellungen.',

@@ -19,7 +19,7 @@ afterEach(async () => {
 
 const testVerifier: PeerVerifier = async (ip) => (ip.replace(/^::ffff:/, '') === '127.0.0.1' ? { loginName: 'test@example.com', nodeId: 'node-test', nodeName: 'test' } : null)
 
-async function serve(dev: Device, resumed: string[] = []) {
+async function serve(dev: Device, resumed: string[] = [], projectsDir?: () => string | null) {
   const imports: ImportResult[] = []
   const progress: { phase: string; detail?: string }[] = []
   const s = await startPeerServer({
@@ -29,6 +29,7 @@ async function serve(dev: Device, resumed: string[] = []) {
     dataDir: dev.dataDir,
     home: dev.home,
     deviceName: dev.name,
+    projectsDir,
     verifier: testVerifier,
     onProgress: (_pid, phase, _pct, detail) => progress.push({ phase, detail }),
     onImported: (r) => {
@@ -203,6 +204,34 @@ describe('Device handoff end-to-end', () => {
     expect(treeHashes(projB, isGitWorktreeRef)).toEqual(treeHashes(src.projectPath, isGitWorktreeRef))
     expect(A.repo.getProject(src.projectId)!.lockedByDevice).toBe('Mac mini')
     expect(existsSync(join(B.dataDir, 'handoff', 'incoming', src.projectId))).toBe(false) // staging area cleaned up
+  })
+
+  it('lands in the default folder of the target, also if it was chosen after an aborted attempt', async () => {
+    const root = tempRoot()
+    const A = makeDevice(root, 'MacBook')
+    const B = makeDevice(root, 'Mac-mini')
+    const src = setupSource(A, { bigFileBytes: 1024 * 1024 })
+    let dir: string | null = null
+    const serverB = await serve(B, [], () => dir)
+    const run = (signal?: AbortSignal, onSent?: () => void) =>
+      performHandoff(
+        { repo: A.repo, dataDir: A.dataDir, home: A.home, deviceName: A.name, threads: threadStub().control, chunkSize: 256 * 1024, signal, onSent },
+        src.projectId,
+        { baseUrl: serverB.url, name: 'Mac mini' }
+      )
+    const ac = new AbortController()
+    await expect(run(ac.signal, () => ac.abort())).rejects.toThrow()
+
+    dir = join(B.home, 'Projects')
+    await run()
+    const projB = join(dir, 'demo')
+    const wtB = join(B.dataDir, 'worktrees', src.projectId, src.threadId)
+    expect(B.repo.getProject(src.projectId)!.path).toBe(projB)
+    expect(existsSync(join(B.home, 'Projekte'))).toBe(false)
+    expect(treeHashes(projB, isGitWorktreeRef)).toEqual(treeHashes(src.projectPath, isGitWorktreeRef))
+    expect(git(projB, 'worktree', 'list')).toContain(wtB)
+    // Claude Code finds its conversation again under the new path
+    expect(existsSync(join(B.home, '.claude', 'projects', claudeProjectDirName(projB), `${src.coordSession}.jsonl`))).toBe(true)
   })
 
   it('target rejects if it has the project unlocked and newer; foreign peers are rejected', async () => {

@@ -81,6 +81,15 @@ export interface FolderListing {
   places: { name: string; path: string }[]
 }
 
+// ---------- Default folder for projects ----------
+
+export interface ProjectsDirSetting {
+  /** null = automatic. */
+  path: string | null
+  /** The chosen folder does not exist right now; the automatic choice applies meanwhile. */
+  missing: boolean
+}
+
 // ---------- Storage ----------
 
 export interface StorageEntry {
@@ -152,6 +161,11 @@ export interface ProjectToolsApi {
   'projects.icons': () => Record<string, string>
   /** Save a PNG (data URL) as the project's icon; null removes it. */
   'projects.setIcon': (projectId: string, dataUrl: string | null) => void
+
+  /** Default folder for projects of this device: clones and projects taken over from other devices land there. */
+  'projects.defaultDir': () => ProjectsDirSetting
+  /** null = back to automatic. */
+  'projects.setDefaultDir': (path: string | null) => ProjectsDirSetting
 
   /** Phone app: folders below `path`; null = where most projects lie. Only names of folders, only in approved places. */
   'projects.folders': (path: string | null) => FolderListing
