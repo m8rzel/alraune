@@ -3,6 +3,7 @@ import { rmSync } from 'node:fs'
 import { afterEach, describe, expect, it } from 'vitest'
 import { startPeerServer, type PeerServer } from '../src/main/handoff/peer-server'
 import { ATTACHMENT_CHUNK_BYTES, createRemoteBridge, sanitizeArgs, type RemoteBridge, type RemoteStatus } from '../src/main/handoff/remote'
+import { RUNA_INTERVALS, RUNA_RIGHTS, RUNA_ROLES, RUNA_TONES } from '../src/shared/api/runa'
 import type { SimInput, SimRemoteState } from '../src/shared/api/simulator'
 import type { PictureSink, SimulatorRemote } from '../src/main/simulator/remote'
 import type { PeerVerifier } from '../src/main/handoff/types'
@@ -320,6 +321,52 @@ describe('remote control on the peer server', () => {
     const sneaky = await fetch(`${url}/leitstand/artifact/${result.token}/../../remote/call`, { method: 'GET' })
     expect([403, 404]).toContain(sneaky.status)
     expect(await sneaky.text()).not.toContain('result')
+  })
+})
+
+describe('Runa and deleting threads from the app', () => {
+  const task = { projectId: 'p1', role: 'review', persona: '', tone: 'clear', goal: 'Die Kasse läuft', done: ['Bestellung klappt'], maxRounds: 6 }
+
+  it('trims a task and leaves the rights to her settings', () => {
+    expect(sanitizeArgs('runa.mandate.save', [{ ...task, rights: 'lead', status: 'reached', round: 5 }])).toEqual([task])
+    expect(() => sanitizeArgs('runa.mandate.save', [{ ...task, goal: ' ' }])).toThrow('Text fehlt')
+    expect(() => sanitizeArgs('runa.mandate.save', [{ ...task, role: 'admin' }])).toThrow('role')
+    expect(() => sanitizeArgs('runa.mandate.save', [{ ...task, done: [1] }])).toThrow('done')
+    expect(() => sanitizeArgs('runa.mandate.save', [null])).toThrow()
+  })
+
+  it('only passes on the settings that were sent', () => {
+    expect(sanitizeArgs('runa.settings.save', [{ rights: 'watch', extra: 1 }])).toEqual([{ rights: 'watch' }])
+    expect(sanitizeArgs('runa.settings.save', [{ harness: null, toHour: 21 }])).toEqual([{ harness: null, toHour: 21 }])
+    expect(() => sanitizeArgs('runa.settings.save', [{ harness: 'bash' }])).toThrow()
+    expect(() => sanitizeArgs('runa.settings.save', [{ intervalMinutes: '15' }])).toThrow()
+  })
+
+  it('calls her with or without a question', () => {
+    expect(sanitizeArgs('runa.ask', ['p1'])).toEqual(['p1'])
+    expect(sanitizeArgs('runa.ask', ['p1', 'Reicht das?'])).toEqual(['p1', 'Reicht das?'])
+    expect(sanitizeArgs('runa.overview', ['x'])).toEqual([])
+    expect(() => sanitizeArgs('runa.mandate.setActive', ['p1', 'ja'])).toThrow()
+  })
+
+  it('deleting loses only what was confirmed', () => {
+    expect(sanitizeArgs('threads.delete', ['t1'])).toEqual(['t1', { stop: false, discardChanges: false }])
+    expect(sanitizeArgs('threads.delete', ['t1', { stop: true, discardChanges: 'yes', trash: true }])).toEqual(['t1', { stop: true, discardChanges: false }])
+  })
+
+  it('forwards her event and logs writing calls', async () => {
+    const t = setup({ 'runa.overview': () => ({}), 'runa.tell': () => null })
+    bridges.push(t.bridge)
+    t.emit({ type: 'runa.updated', projectId: null })
+    const r = await t.poll(0)
+    expect((r.body as { events: UiEvent[] }).events).toEqual([{ type: 'runa.updated', projectId: null }])
+    await t.call('runa.overview')
+    await t.call('runa.tell', ['Wie steht es?'])
+    expect(t.audited).toEqual(['runa.tell@iphone'])
+  })
+
+  it('the app knows the same roles, tones and rights', () => {
+    expect([mobile.RUNA_ROLES, mobile.RUNA_TONES, mobile.RUNA_RIGHTS, mobile.RUNA_INTERVALS]).toEqual([RUNA_ROLES, RUNA_TONES, RUNA_RIGHTS, RUNA_INTERVALS])
   })
 })
 

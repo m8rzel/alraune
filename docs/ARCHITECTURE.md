@@ -898,6 +898,8 @@ device handoff's peer server (own Tailscale IP, port 47821, `x-leitstand: 1`, no
   `~/Library` and the app's data folder never. Links are resolved first. A folder becomes a project only once, the home folder or a
   whole drive never. `projects.create` (any path) stays reserved for the computer itself. If macOS asks for permission on the Mac, the
   call ends after 10 s with a hint.
+- Runa from the phone: all `runa.*` channels and the event `runa.updated`; a mandate keeps the rights from her settings. Threads can be
+  deleted (`threads.deletePreview`, `threads.delete`): only what the phone confirmed is stopped or thrown away.
 - Artifact preview: `POST /leitstand/remote/artifact-token {artifactId}` (with header) → token for 10 min, bound to the
   Tailscale node. `GET /leitstand/artifact/<token>/<path>` needs no `x-leitstand` header, because the
   app's WebView cannot set a header for subresources; `whois` still applies. Resolution and CSP as with the
