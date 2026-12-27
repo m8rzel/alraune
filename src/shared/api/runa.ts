@@ -64,9 +64,12 @@ export interface RunaSettings {
   rights: RunaRights
   /** Fixed harness for her reviews; null = a different one than the one that did the work, if available. */
   harness: HarnessId | null
+  /** Model and effort for the fixed harness; null = its default, or the coordinator's choice if that runs on the same harness. */
+  model: string | null
+  effort: string | null
 }
 
-export const RUNA_DEFAULTS: RunaSettings = { intervalMinutes: 30, fromHour: 8, toHour: 22, maxRunsPerDay: 20, rights: 'nudge', harness: null }
+export const RUNA_DEFAULTS: RunaSettings = { intervalMinutes: 30, fromHour: 8, toHour: 22, maxRunsPerDay: 20, rights: 'nudge', harness: null, model: null, effort: null }
 
 export interface RunaOverview {
   settings: RunaSettings

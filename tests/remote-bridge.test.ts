@@ -15,7 +15,7 @@ import { ATTACHMENTS_HEADER } from '../src/shared/attachments'
 import type { PermissionLevel, SensitiveId } from '../src/shared/api/phase2'
 import { makeDevice, tempRoot } from './handoff-fixture'
 
-const status: RemoteStatus = { deviceName: 'Mac mini', appVersion: '0.1.0', platform: 'darwin', cpuPercent: 12, memUsedGb: 8, memTotalGb: 32, runningThreads: 0, activeThreads: [] }
+const status: RemoteStatus = { deviceName: 'Mac mini', appVersion: '0.1.0', platform: 'darwin', cpuPercent: 12, memUsedGb: 8, memTotalGb: 32, runningThreads: 0, activeThreads: [], harnessSwitch: true }
 
 const who = { loginName: 'test@example.com', nodeId: 'n1', nodeName: 'iphone' }
 
@@ -87,7 +87,11 @@ describe('remote control (remote.ts)', () => {
   })
 
   it('trims arguments to what the app may set', () => {
-    expect(sanitizeArgs('threads.send', ['t1', 'Hallo', { harness: 'codex', switchMode: 'rule' }])).toEqual(['t1', 'Hallo'])
+    expect(sanitizeArgs('threads.send', ['t1', 'Hallo', { harness: 'codex', switchMode: 'rule' }])).toEqual(['t1', 'Hallo', { harness: 'codex', switchMode: 'rule' }])
+    expect(sanitizeArgs('threads.send', ['t1', 'Hallo', { harness: 'codex', accountId: 'a1', from: 'coordinator' }])).toEqual(['t1', 'Hallo', { harness: 'codex', switchMode: 'once' }])
+    expect(sanitizeArgs('threads.send', ['t1', 'Hallo', { accountId: 'a1' }])).toEqual(['t1', 'Hallo'])
+    expect(() => sanitizeArgs('threads.send', ['t1', 'Hallo', { harness: 'bash' }])).toThrow()
+    expect(() => sanitizeArgs('threads.send', ['t1', 'Hallo', { harness: 'codex', switchMode: 'always' }])).toThrow()
     expect(sanitizeArgs('handoff.start', ['p1', 'd1', { threadIds: ['x'] }])).toEqual(['p1', 'd1'])
     expect(sanitizeArgs('threads.start', [{ projectId: 'p1', title: 'T', prompt: 'Mach was', harness: 'codex', fromDraft: true, worktreePath: '/etc' }])).toEqual([
       { projectId: 'p1', title: 'T', prompt: 'Mach was', harness: 'codex' }
@@ -338,6 +342,8 @@ describe('Runa and deleting threads from the app', () => {
   it('only passes on the settings that were sent', () => {
     expect(sanitizeArgs('runa.settings.save', [{ rights: 'watch', extra: 1 }])).toEqual([{ rights: 'watch' }])
     expect(sanitizeArgs('runa.settings.save', [{ harness: null, toHour: 21 }])).toEqual([{ harness: null, toHour: 21 }])
+    expect(sanitizeArgs('runa.settings.save', [{ harness: 'codex', model: 'gpt-5.5', effort: '' }])).toEqual([{ harness: 'codex', model: 'gpt-5.5', effort: null }])
+    expect(() => sanitizeArgs('runa.settings.save', [{ model: '--dangerous' }])).toThrow()
     expect(() => sanitizeArgs('runa.settings.save', [{ harness: 'bash' }])).toThrow()
     expect(() => sanitizeArgs('runa.settings.save', [{ intervalMinutes: '15' }])).toThrow()
   })
@@ -372,7 +378,10 @@ describe('Runa and deleting threads from the app', () => {
 
 describe('extended channels of the app', () => {
   it('checks and trims the new arguments', () => {
-    expect(sanitizeArgs('threads.setModel', ['t1', 'opus', 'high', 'codex'])).toEqual(['t1', 'opus', 'high'])
+    expect(sanitizeArgs('threads.setModel', ['t1', 'opus', 'high', 'codex'])).toEqual(['t1', 'opus', 'high', 'codex'])
+    expect(() => sanitizeArgs('threads.setModel', ['t1', 'opus', 'high', 'bash'])).toThrow()
+    expect(sanitizeArgs('accounts.setThread', ['t1', 'codex', 'acc1', 'x'])).toEqual(['t1', 'codex', 'acc1'])
+    expect(() => sanitizeArgs('accounts.setThread', ['t1', 'bash', 'acc1'])).toThrow()
     expect(sanitizeArgs('threads.setModel', ['t1', null, null])).toEqual(['t1', null, null])
     expect(() => sanitizeArgs('threads.setModel', ['t1', '--dangerous', null])).toThrow()
     expect(() => sanitizeArgs('hub.skills.setEnabled', ['s', 'ja'])).toThrow()

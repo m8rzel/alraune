@@ -48,6 +48,12 @@ export const REMOTE_CHANNELS = [
   'devices.refresh',
   'handoff.start',
   'threads.setModel',
+  // Harness, model and account of a thread and of the coordinator; accounts are only chosen, never added or signed in
+  'accounts.thread',
+  'accounts.setThread',
+  'accounts.project',
+  'coordinator.effective',
+  'coordinator.set',
   'threads.moveTargets',
   'threads.move',
   'hub.artifacts.versions',
@@ -103,8 +109,6 @@ export const REMOTE_CHANNELS = [
  */
 export const COMPUTER_CHANNELS = [
   'projects.icons',
-  'coordinator.effective',
-  'coordinator.set',
   'threads.resume',
   'threads.setStatus',
   'threads.setReminder',
@@ -115,8 +119,6 @@ export const COMPUTER_CHANNELS = [
   'threads.discard',
   'threads.costs',
   'threads.sessions',
-  'accounts.thread',
-  'accounts.project',
   'memory.list',
   'memory.versions',
   'memory.save',
@@ -158,6 +160,7 @@ const WRITE_CHANNELS = new Set<PeerChannel>([
   'messages.edit',
   'handoff.start',
   'threads.setModel',
+  'accounts.setThread',
   'threads.move',
   'hub.artifacts.comment',
   'remote.artifact.link',
@@ -209,6 +212,8 @@ export interface RemoteStatus {
   memTotalGb: number
   runningThreads: number
   activeThreads: Thread[]
+  /** The harness of a running thread can be switched from the phone; older versions silently leave the switch out. */
+  harnessSwitch: true
 }
 
 export interface EventsResponse {
@@ -492,8 +497,10 @@ export function sanitizeArgs(channel: PeerChannel, args: unknown[]): unknown[] {
     case 'threads.move':
       return [str(args[0], 'threadId'), str(args[1], 'projectId')]
     case 'threads.setModel':
-      // Switching the harness (fourth parameter) is reserved for the Mac
-      return [str(args[0], 'threadId'), option(args[1], 'model') ?? null, option(args[2], 'effort') ?? null]
+      // Fourth parameter: for another harness it is only noted for the switch with the next message
+      return [str(args[0], 'threadId'), option(args[1], 'model') ?? null, option(args[2], 'effort') ?? null, ...(args[3] === undefined || args[3] === null ? [] : [harnessId(args[3])])]
+    case 'accounts.setThread':
+      return [str(args[0], 'threadId'), harnessId(args[1]), str(args[2], 'accountId')]
     case 'hub.artifacts.versions':
     case 'hub.artifacts.comments':
     case 'hub.artifacts.card':
@@ -605,6 +612,7 @@ export function sanitizeArgs(channel: PeerChannel, args: unknown[]): unknown[] {
       for (const k of ['intervalMinutes', 'fromHour', 'toHour', 'maxRunsPerDay'] as const) if (o[k] !== undefined) patch[k] = int(o[k], k)
       if (o.rights !== undefined) patch.rights = oneOf(RUNA_RIGHTS, o.rights, 'rights')
       if (o.harness !== undefined) patch.harness = o.harness === null ? null : harnessId(o.harness)
+      for (const k of ['model', 'effort'] as const) if (o[k] !== undefined) patch[k] = option(o[k], k) ?? null
       return [patch]
     }
     case 'chat.send':
@@ -615,9 +623,13 @@ export function sanitizeArgs(channel: PeerChannel, args: unknown[]): unknown[] {
       return [str(args[0], 'messageId')]
     case 'messages.edit':
       return [str(args[0], 'messageId'), text(args[1])]
-    case 'threads.send':
-      // Switching the harness (third parameter) is reserved for the Mac
-      return [str(args[0], 'threadId'), text(args[1])]
+    case 'threads.send': {
+      // Third parameter: only the harness switch; the account has its own channel
+      const o = record(args[2])
+      const base = [str(args[0], 'threadId'), text(args[1])]
+      if (o.harness === undefined || o.harness === null) return base
+      return [...base, { harness: harnessId(o.harness), switchMode: oneOf(['once', 'rule'], o.switchMode ?? 'once', 'switchMode') }]
+    }
     case 'decisions.answer':
       return [str(args[0], 'decisionId'), text(args[1])]
     case 'handoff.start':

@@ -810,6 +810,8 @@ whether it leads there. The model only answers in JSON (`prompt.ts`), every cons
 - **Language:** she writes in the language the user is writing in right now (`languageBlock`: their latest messages go along), not in the
   one of the app; labels and buttons around it stay in the app's language.
 - **Harness:** the fixed one from her settings, else a different one than the one that did the work, else the coordinator's.
+  Model and effort can be set for the fixed one (`modelFor` in `run.ts`) and are dropped when the harness changes; without them the
+  coordinator's choice applies on the same harness, else the default of the CLI.
 - **Own view:** `runa.tell` answers across all projects and passes tasks on to coordinators if the user asks for it.
 - **Look:** follows the screen design of Runa: lilac tokens (`--c-runa*` in `styles.css`), building blocks in `components/runa/parts.tsx`.
   Everywhere else in the app the main button stays black; only Runa's is blue. Her panel has two forms: calling in and sending away, and
@@ -880,7 +882,7 @@ The app under `mobile/` is a remote control: no harness runs on the iPhone. It t
 device handoff's peer server (own Tailscale IP, port 47821, `x-leitstand: 1`, no `Origin`).
 
 - `POST /leitstand/remote/call {channel, args}` → `{result}` or status ≠ 200 with `{error}`. Only channels from `REMOTE_CHANNELS`;
-  `sanitizeArgs` validates per channel and strips what the app may not set (harness switch for `threads.send`,
+  `sanitizeArgs` validates per channel and strips what the app may not set (`accountId` for `threads.send`,
   `threadIds` for `handoff.start`, everything except title/prompt/harness/model/effort for `threads.start`; model and effort
   only as plain names, never like a CLI switch). The handlers are the same as for the UI (`localHandler` from
   `ipc/handle.ts`); they check locks (`lockedByDevice`) themselves.
@@ -898,6 +900,9 @@ device handoff's peer server (own Tailscale IP, port 47821, `x-leitstand: 1`, no
   `~/Library` and the app's data folder never. Links are resolved first. A folder becomes a project only once, the home folder or a
   whole drive never. `projects.create` (any path) stays reserved for the computer itself. If macOS asks for permission on the Mac, the
   call ends after 10 s with a hint.
+- Harness, model, effort and account from the phone: `coordinator.effective`/`coordinator.set` for a project, `threads.setModel` and
+  `threads.send` with `{harness, switchMode}` for a thread, `accounts.setThread` for its account. Accounts are only chosen; adding and signing
+  in stay on the computer. `remote.status` says `harnessSwitch: true`, because older versions silently drop the switch.
 - Runa from the phone: all `runa.*` channels and the event `runa.updated`; a mandate keeps the rights from her settings. Threads can be
   deleted (`threads.deletePreview`, `threads.delete`): only what the phone confirmed is stopped or thrown away.
 - Artifact preview: `POST /leitstand/remote/artifact-token {artifactId}` (with header) → token for 10 min, bound to the

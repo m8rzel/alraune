@@ -12,6 +12,7 @@ import {
   type RunaMandateInput,
   type RunaSettings
 } from '@shared/api/runa'
+import { HARNESS_EFFORTS } from '@shared/api/phase2'
 import { t } from '@shared/i18n'
 import { emitUi } from '../bus'
 import { getRepo } from '../context'
@@ -127,20 +128,27 @@ export function ownRunsSince(sinceIso: string): number {
 const hour = (v: unknown, fallback: number) => (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 24 ? (v as number) : fallback)
 
 function clean(s: Partial<RunaSettings>): RunaSettings {
+  const harness = s.harness && HARNESS_IDS.includes(s.harness) ? s.harness : null
   return {
     intervalMinutes: (RUNA_INTERVALS as readonly number[]).includes(s.intervalMinutes as number) ? s.intervalMinutes! : RUNA_DEFAULTS.intervalMinutes,
     fromHour: hour(s.fromHour, RUNA_DEFAULTS.fromHour),
     toHour: hour(s.toHour, RUNA_DEFAULTS.toHour),
     maxRunsPerDay: Number.isInteger(s.maxRunsPerDay) ? Math.min(200, Math.max(1, s.maxRunsPerDay!)) : RUNA_DEFAULTS.maxRunsPerDay,
     rights: oneOf(RUNA_RIGHTS, s.rights, RUNA_DEFAULTS.rights),
-    harness: s.harness && HARNESS_IDS.includes(s.harness) ? s.harness : null
+    harness,
+    // Both belong to the fixed harness
+    model: (harness && s.model?.trim().slice(0, 80)) || null,
+    effort: harness && s.effort && HARNESS_EFFORTS[harness].includes(s.effort) ? s.effort : null
   }
 }
 
 export const getRunaSettings = (): RunaSettings => clean(getRepo().getSetting<Partial<RunaSettings>>(SETTINGS_KEY, {}) ?? {})
 
 export function saveRunaSettings(patch: Partial<RunaSettings>): RunaSettings {
-  const next = clean({ ...getRunaSettings(), ...patch })
+  const before = getRunaSettings()
+  // Another harness does not know the model of the previous one
+  const switched = patch.harness !== undefined && patch.harness !== before.harness
+  const next = clean({ ...before, ...(switched ? { model: null, effort: null } : {}), ...patch })
   getRepo().setSetting(SETTINGS_KEY, next)
   // One choice for all projects
   if (patch.rights) db().prepare('UPDATE runa_mandates SET rights = ?').run(next.rights)

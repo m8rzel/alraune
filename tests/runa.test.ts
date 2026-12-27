@@ -18,7 +18,7 @@ import { startMcpServer, type RunningMcpServer } from '../src/main/mcp/server'
 import { parseGoal, readGoal } from '../src/main/runa/goal'
 import { fingerprint } from '../src/main/runa/material'
 import { languageBlock, parseOverviewAnswer, parseRunaAnswer } from '../src/main/runa/prompt'
-import { reviewerHarnesses } from '../src/main/runa/run'
+import { modelFor, reviewerHarnesses } from '../src/main/runa/run'
 import { nextBeat, withinHours } from '../src/main/runa/schedule'
 import { acceptGoal, askRuna, brief, handOver, heartbeat, overview, saveSettings, setMandate, setMandateActive, startRuna, stopRunaService, tellRuna } from '../src/main/runa/service'
 import { getMandate, listLog } from '../src/main/runa/store'
@@ -182,6 +182,16 @@ describe('Runa: flow with stub adapters', () => {
     expect(mandate(p.id, { rights: undefined }).rights).toBe('watch')
   })
 
+  it('model and effort belong to the fixed harness', () => {
+    expect(saveSettings({ harness: 'codex', model: ' gpt-5.5 ', effort: 'high' })).toMatchObject({ harness: 'codex', model: 'gpt-5.5', effort: 'high' })
+    expect(modelFor('codex', null)).toEqual({ model: 'gpt-5.5', effort: 'high' })
+    expect(modelFor('gemini', null)).toEqual({ model: null, effort: null })
+    // Other settings leave them alone, another harness does not take them over
+    expect(saveSettings({ intervalMinutes: 60 })).toMatchObject({ model: 'gpt-5.5', effort: 'high' })
+    expect(saveSettings({ harness: 'gemini' })).toMatchObject({ harness: 'gemini', model: null, effort: null })
+    expect(saveSettings({ model: 'x', effort: 'high' })).toMatchObject({ model: 'x', effort: null })
+    expect(saveSettings({ harness: null })).toMatchObject({ harness: null, model: null, effort: null })
+  })
   it('asks another harness first, and always has the coordinator\'s as fallback', async () => {
     const p = project()
     await refreshHarnesses()

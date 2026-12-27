@@ -10,7 +10,7 @@ import { peerInboxId } from '../src/shared/api/peers'
 import { INBOX_PROJECT_ID, type Device, type Message, type Project, type Thread, type UiEvent } from '../src/shared/types'
 import { makeDevice, tempRoot } from './handoff-fixture'
 
-const status: RemoteStatus = { deviceName: 'MacBook', appVersion: '0.1.0', platform: 'darwin', cpuPercent: 1, memUsedGb: 1, memTotalGb: 8, runningThreads: 0, activeThreads: [] }
+const status: RemoteStatus = { deviceName: 'MacBook', appVersion: '0.1.0', platform: 'darwin', cpuPercent: 1, memUsedGb: 1, memTotalGb: 8, runningThreads: 0, activeThreads: [], harnessSwitch: true }
 const INBOX = peerInboxId('n-book')
 
 const project = (id: string, name: string, more: Partial<Project> = {}): Project => ({ id, name, lockedByDevice: null, archived: false, updatedAt: '2026-01-01T00:00:00Z', ...more }) as Project
