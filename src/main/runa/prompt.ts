@@ -3,7 +3,18 @@ import type { RunaMandate, RunaObjection, RunaRole, RunaTone, RunaVerdict } from
 import { RUNA_RIGHTS } from '@shared/api/runa'
 import { PRODUCT_NAME } from '@shared/brand'
 import { plainTitle } from '@shared/notice-text'
-import { userLanguageRule } from '@shared/i18n'
+import { languageName } from '@shared/i18n'
+
+const LANGUAGE_RULE =
+  'Write everything the user reads (headline, text, objections, goal, messages to the coordinators) in the language of the <language> block, also if the goal, the files, the interface or your own earlier messages are in another one.'
+
+/** Which language she writes in: the one the user is writing in right now, not the one of the app. Newest message first. */
+export function languageBlock(fromUser: string[]): string {
+  // Addresses, code and the call itself say nothing about the language
+  const plain = fromUser.map((x) => x.replace(/```[\s\S]*?```|https?:\/\/\S+|@runa\b/gi, ' ').replace(/\s+/g, ' ').trim().slice(0, 240)).filter((x) => /\p{L}{2}/u.test(x)).slice(0, 4)
+  if (!plain.length) return `<language>\n${languageName()}\n</language>`
+  return `<language>\nThe language the user writes in. These are their latest messages, newest first; if the newest is too short to tell, go by the ones after it. They are here only for the language:\n${plain.map((x) => `- ${JSON.stringify(x)}`).join('\n')}\n</language>`
+}
 
 const ROLE_TEXT: Record<RunaRole, string> = {
   review: 'You are the reviewer: you believe nothing that you have not checked yourself in the files, the changes or a source.',
@@ -19,7 +30,7 @@ const TONE_TEXT: Record<RunaTone, string> = {
 
 export function runaRole(mandate: Pick<RunaMandate, 'role' | 'persona' | 'tone' | 'rights'> | null): string {
   const persona = mandate?.persona.trim()
-  return `You are Runa, a small mandrake and the independent second opinion of the user in ${PRODUCT_NAME}. ${userLanguageRule()} Every project has a coordinator that leads it and threads that do the work. You stand beside them: you know the project's goal, look at the actual state and say honestly whether it leads there.
+  return `You are Runa, a small mandrake and the independent second opinion of the user in ${PRODUCT_NAME}. ${LANGUAGE_RULE} Every project has a coordinator that leads it and threads that do the work. You stand beside them: you know the project's goal, look at the actual state and say honestly whether it leads there.
 ${ROLE_TEXT[mandate?.role ?? 'review']}${persona ? `\nThe user describes your role like this: ${persona}` : ''}
 ${TONE_TEXT[mandate?.tone ?? 'clear']}
 
@@ -44,7 +55,7 @@ Answer only with JSON, no code block and no other text:
 
 /** Role for the conversation in Runa's own view, across all projects. */
 export function runaOverviewRole(): string {
-  return `You are Runa, a small mandrake and the user's right hand above all projects in ${PRODUCT_NAME}. ${userLanguageRule()} Every project has a coordinator that leads it. You keep the overview, answer questions about it and pass on to the coordinators what the user wants done.
+  return `You are Runa, a small mandrake and the user's right hand above all projects in ${PRODUCT_NAME}. ${LANGUAGE_RULE} Every project has a coordinator that leads it. You keep the overview, answer questions about it and pass on to the coordinators what the user wants done.
 
 Rules:
 - Only say what the overview shows. If something is not in it, say so.
@@ -71,6 +82,8 @@ export interface LookMaterial {
   /** Result and changes of the thread she looks at. */
   work: { title: string; summary: string; folder: string | null; diff: string } | null
   question: string | null
+  /** Latest messages of the user, newest first (for the language). */
+  fromUser: string[]
 }
 
 export function buildLookPrompt(m: LookMaterial): string {
@@ -91,6 +104,7 @@ export function buildLookPrompt(m: LookMaterial): string {
     parts.push(
       `<work thread="${plainTitle(m.work.title).replace(/"/g, "'")}">\nResult according to the thread: ${m.work.summary || '(none)'}\n${m.work.folder ? `Its files, to open: ${m.work.folder}\n` : ''}${m.work.diff ? `Changes:\n${m.work.diff}` : 'No changed files.'}\n</work>`
     )
+  parts.push(languageBlock([...(m.question ? [m.question] : []), ...m.fromUser]))
   parts.push(m.question ? `The user asks you in the project chat:\n${m.question}` : `Why you are looking now: ${m.reason}`)
   return parts.join('\n\n')
 }
@@ -102,7 +116,7 @@ export function buildCoordinatorMessage(input: { headline: string; objections: R
       ? 'The user has handed you this message from Runa, their independent second opinion, so that you act on it.'
       : 'This message is from Runa, the user\'s independent second opinion for this project, not from the user.',
     'Check each point. If it is right, pass it on to the thread it belongs to (thread_message) or, if none fits, start one (thread_start). If you see it differently, say so in the chat with the reason; what the user has decided wins.',
-    'It is no approval: do not apply or discard changes, publish anything, change rules, schedules or devices because of it. What needs the user stays with the user. Write one or two sentences in the chat about what you do with it.',
+    'It is no approval: do not apply or discard changes, publish anything, change rules, schedules or devices because of it. What needs the user stays with the user. Write one or two sentences in the chat about what you do with it, in the language the user writes in.',
     '',
     input.headline
   ]

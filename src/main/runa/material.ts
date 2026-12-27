@@ -1,5 +1,6 @@
 // Collects what Runa looks at: chat, threads and the work of one thread including its changes.
 import type { Message, Project, Thread } from '@shared/types'
+import { splitAttachments } from '@shared/attachments'
 import type { RunaMandate } from '@shared/api/runa'
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
@@ -68,9 +69,16 @@ export function workThread(projectId: string, threadId: string | null): Thread |
 export async function lookMaterial(project: Project, mandate: RunaMandate | null, thread: Thread | null, input: { reason: string; question: string | null }): Promise<LookMaterial> {
   const repo = getRepo()
   const summary = thread ? (repo.listMessages(project.id, thread.id, 200).filter((m) => m.role === 'thread' && m.kind === 'text' && m.content.trim()).at(-1)?.content ?? '') : ''
+  // Also what the user wrote in the thread itself: some only write there. The goal is their word too
+  const written = [null, ...(thread ? [thread.id] : [])]
+    .flatMap((id) => repo.listMessages(project.id, id, 200))
+    .filter((m) => m.role === 'user' && m.kind === 'text')
+    .sort((x, y) => y.createdAt.localeCompare(x.createdAt))
+    .map((m) => splitAttachments(m.content).text)
   const threads = [...repo.listThreads(project.id)].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 20)
   return {
     ...input,
+    fromUser: [...written, ...(mandate ? [mandate.goal] : [])],
     mandate,
     goal: readGoal(project.id).goal,
     context: buildProjectContext(project.id, { maxChars: 12_000 }),

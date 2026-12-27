@@ -796,6 +796,8 @@ whether it leads there. The model only answers in JSON (`prompt.ts`), every cons
 - **No approval through her:** she runs with the coordinator's read-only role, without the app's tools and connectors. What she
   passes on is a turn of its own without the origin of a user message (`sendFromRuna`), so `thread_merge` and `thread_discard`
   refuse there. For everything else that needs the user (schedules, publishing) there is only the rule in the prompt.
+- **Language:** she writes in the language the user is writing in right now (`languageBlock`: their latest messages go along), not in the
+  one of the app; labels and buttons around it stay in the app's language.
 - **Harness:** the fixed one from her settings, else a different one than the one that did the work, else the coordinator's.
 - **Own view:** `runa.tell` answers across all projects and passes tasks on to coordinators if the user asks for it.
 - **Figure:** `components/runa/figure.js` (three.js, loaded lazily, at most 30 frames per second, lowers its quality on slow

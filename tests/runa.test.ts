@@ -17,7 +17,7 @@ import { setMcpEndpointResolver } from '../src/main/mcp/endpoint'
 import { startMcpServer, type RunningMcpServer } from '../src/main/mcp/server'
 import { parseGoal, readGoal } from '../src/main/runa/goal'
 import { fingerprint } from '../src/main/runa/material'
-import { parseOverviewAnswer, parseRunaAnswer } from '../src/main/runa/prompt'
+import { languageBlock, parseOverviewAnswer, parseRunaAnswer } from '../src/main/runa/prompt'
 import { reviewerHarnesses } from '../src/main/runa/run'
 import { nextBeat, withinHours } from '../src/main/runa/schedule'
 import { acceptGoal, askRuna, brief, handOver, heartbeat, overview, saveSettings, setMandate, setMandateActive, startRuna, stopRunaService, tellRuna } from '../src/main/runa/service'
@@ -169,6 +169,22 @@ describe('Runa: flow with stub adapters', () => {
     askRuna(p.id)
     await until(() => said(p.id).length === 1)
     expect(runaMeta(said(p.id)[0].meta)?.harness).toBe('claude-code')
+  })
+
+  it('writes in the language of the chat, not of the app', async () => {
+    const p = project()
+    expect(languageBlock([])).toContain('German')
+    expect(languageBlock(['@Runa https://x.de/a', 'does this work?'])).not.toContain('x.de')
+    sendChat(p.id, 'Please build me a landing page')
+    await waitForCoordinatorIdle(p.id)
+    askRuna(p.id)
+    await until(() => said(p.id).length === 1)
+    askRuna(p.id, '@Runa passt das so?')
+    await until(() => said(p.id).length === 2)
+    const lang = runaRuns().map((r) => /<language>[\s\S]*<\/language>/.exec(r.prompt)![0])
+    expect(lang[0]).toContain('- "Please build me a landing page"')
+    expect(lang[1].indexOf('passt das so?')).toBeLessThan(lang[1].indexOf('Please build me'))
+    expect(runaRuns()[0].systemContext).not.toContain('German')
   })
 
   it('suggests a goal; it is only saved on click', async () => {

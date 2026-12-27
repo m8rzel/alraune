@@ -13,7 +13,7 @@ import { assertProjectUnlocked } from '../services/locks'
 import { emitRunaAttention } from './events'
 import { readGoal, writeGoal } from './goal'
 import { fingerprint, lookMaterial, threadsRunning, workThread } from './material'
-import { buildCoordinatorMessage, buildLookPrompt, chatText, parseOverviewAnswer, parseRunaAnswer, runaOverviewRole, runaRole, type RunaAnswer } from './prompt'
+import { buildCoordinatorMessage, buildLookPrompt, chatText, languageBlock, parseOverviewAnswer, parseRunaAnswer, runaOverviewRole, runaRole, type RunaAnswer } from './prompt'
 import { OVERVIEW, reviewerHarnesses, runRuna, RunaStopped, stopRun } from './run'
 import { dayStart, nextBeat, withinHours } from './schedule'
 import { addLog, getMandate, getRunaSettings, listLog, listMandates, ownRunsSince, patchMandate, removeMandate, runaChanged, saveMandate, saveRunaSettings, storedFingerprint } from './store'
@@ -278,6 +278,7 @@ async function converse(question: string): Promise<void> {
     const prompt = [
       `<projects>\n${projects.map(describeProject).join('\n\n') || '(none)'}\n</projects>`,
       talk.length ? `<conversation>\n${talk.map((e) => `${e.kind === 'question' ? 'User' : 'Runa'}: ${e.text}`).join('\n')}\n</conversation>` : '',
+      languageBlock([question, ...talk.filter((e) => e.kind === 'question').map((e) => e.text).reverse()]),
       `Message from the user:\n${question}`
     ]
     const { answer } = await runRuna({
