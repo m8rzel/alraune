@@ -5,12 +5,14 @@ import type { BottomTabBarProps } from 'expo-router/js-tabs'
 import { Folder, House, Library, MessageCircle, Monitor, type LucideIcon } from 'lucide-react-native'
 import { useRemote } from '@/state/remote'
 import { useTheme } from '@/theme'
+import { RunaAvatar } from './runa/RunaFigure'
 import { floatSurface } from './Screen'
 import { t } from '@/i18n'
 
-const TABS: Record<string, { Icon: LucideIcon; label: string }> = {
+const TABS: Record<string, { Icon: LucideIcon | null; label: string }> = {
   index: { Icon: House, label: 'Home' },
   chats: { Icon: MessageCircle, label: 'Chats' },
+  runa: { Icon: null, label: 'Runa' },
   projects: { Icon: Folder, label: 'Projects' },
   devices: { Icon: Monitor, label: 'Devices' },
   library: { Icon: Library, label: 'Library' },
@@ -39,7 +41,8 @@ export function TabBar({ state, navigateToTab, insets }: BottomTabBarProps) {
               accessibilityLabel={route.name === 'devices' && offline ? t('{tab}, a Mac is unreachable', { tab: t(tab.label) }) : t(tab.label)}
               accessibilityState={{ selected: on }}
               style={({ pressed }) => ({
-                width: 60,
+                // Six tabs also have to fit on the narrowest iPhone
+                width: 52,
                 height: 44,
                 borderRadius: 22,
                 alignItems: 'center',
@@ -47,9 +50,9 @@ export function TabBar({ state, navigateToTab, insets }: BottomTabBarProps) {
                 backgroundColor: on ? c.raised2 : pressed ? c.hover : 'transparent',
               })}
             >
-              <Icon size={22} color={on ? c.ink : c.muted} strokeWidth={on ? 2 : 1.8} />
+              {Icon ? <Icon size={22} color={on ? c.ink : c.muted} strokeWidth={on ? 2 : 1.8} /> : <RunaAvatar size={30} style={{ opacity: on ? 1 : 0.75 }} />}
               {statusDot ? (
-                <View style={{ position: 'absolute', top: 9, right: 16, width: 7, height: 7, borderRadius: 4, borderWidth: 1, borderColor: on ? c.raised2 : c.pop, backgroundColor: offline ? c.danger : c.run }} />
+                <View style={{ position: 'absolute', top: 9, right: 12, width: 7, height: 7, borderRadius: 4, borderWidth: 1, borderColor: on ? c.raised2 : c.pop, backgroundColor: offline ? c.danger : c.run }} />
               ) : null}
             </Pressable>
           )

@@ -5,7 +5,8 @@ import { TextInput, View } from 'react-native'
 import { router } from 'expo-router'
 import { Search } from 'lucide-react-native'
 import { Header, Screen } from '@/components/Screen'
-import { matchesThread, ThreadRow, useChats } from '@/components/ThreadList'
+import { matchesThread, ThreadRow, type ThreadEntry, useChats } from '@/components/ThreadList'
+import { ThreadMenu } from '@/components/ThreadMenu'
 import { Display, Empty, Loading, Notice, Txt } from '@/components/ui'
 import { t, tn } from '@/i18n'
 import { useRemote } from '@/state/remote'
@@ -16,6 +17,7 @@ export default function Chats() {
   const { conns } = useRemote()
   const chats = useChats()
   const [q, setQ] = useState('')
+  const [picked, setPicked] = useState<ThreadEntry | null>(null)
   const needle = q.trim().toLowerCase()
   const list = chats.threads.filter((x) => matchesThread(x, needle))
   const none = !chats.threads.length
@@ -55,11 +57,13 @@ export default function Chats() {
             hideProject
             showDevice={conns.length > 1}
             onPress={() => router.push({ pathname: '/thread/[id]', params: { id: x.thread.id, mac: x.macId } })}
+            onLongPress={() => setPicked(x)}
           />
         ))}
       </View>
       {none && !chats.loading && !chats.error ? <Empty text={t('No chats yet. Start one with the pencil at the top.')} /> : null}
       {!none && !list.length ? <Empty text={t('No chat found.')} /> : null}
+      <ThreadMenu target={picked && { thread: picked.thread, macId: picked.macId }} onClose={() => setPicked(null)} />
     </Screen>
   )
 }

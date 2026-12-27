@@ -1,20 +1,20 @@
-# Lizenzhinweise für Fremdsoftware: Alraune Mobile
+# Third-party software notices: Alraune Mobile
 
-Diese Datei ist erzeugt (`node scripts/third-party-notices.cjs mobile`). Sie nennt die mit ausgelieferten Pakete Dritter, ihre Lizenz und, wo vorhanden, den Lizenztext. Die Rechte an diesen Paketen liegen bei ihren jeweiligen Urhebern.
+This file is generated (`node scripts/third-party-notices.cjs mobile`). It lists the bundled third-party packages, their license and, where available, the license text. The rights to these packages belong to their respective authors.
 
-## Übersicht
+## Overview
 
-| Lizenz | Pakete |
+| License | Packages |
 |---|---|
-| MIT | 462 |
+| MIT | 471 |
 | ISC | 24 |
 | BSD-2-Clause | 9 |
 | Apache-2.0 | 5 |
 | MIT AND OFL-1.1 | 4 |
 | BSD-3-Clause | 4 |
 | BlueOak-1.0.0 | 3 |
+| MPL-2.0 | 3 |
 | Unlicense | 2 |
-| MPL-2.0 | 2 |
 | (MIT OR CC0-1.0) | 2 |
 | Python-2.0 | 1 |
 | CC-BY-4.0 | 1 |
@@ -23,11 +23,11 @@ Diese Datei ist erzeugt (`node scripts/third-party-notices.cjs mobile`). Sie nen
 | CC0-1.0 | 1 |
 | (BSD-3-Clause OR GPL-2.0) | 1 |
 
-## Pakete
+## Packages
 
 ### @babel/code-frame 7.29.20
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -56,7 +56,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/compat-data 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -85,7 +85,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/core 7.29.21
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -114,7 +114,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/generator 7.29.21
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -143,7 +143,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/helper-annotate-as-pure 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -172,7 +172,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/helper-compilation-targets 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -201,7 +201,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/helper-create-class-features-plugin 7.29.20
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -230,7 +230,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/helper-create-regexp-features-plugin 7.29.20
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -259,7 +259,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/helper-define-polyfill-provider 0.6.8
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel-polyfills
+License: MIT · Source: https://github.com/babel/babel-polyfills
 
 ```text
 MIT License
@@ -288,7 +288,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/helper-globals 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -317,7 +317,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/helper-member-expression-to-functions 7.29.18
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -346,7 +346,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/helper-module-imports 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -375,7 +375,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/helper-module-transforms 7.29.20
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -404,7 +404,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/helper-optimise-call-expression 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -433,7 +433,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/helper-plugin-utils 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -462,7 +462,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/helper-remap-async-to-generator 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -491,7 +491,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/helper-replace-supers 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -520,7 +520,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/helper-skip-transparent-expression-wrappers 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -549,7 +549,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/helper-string-parser 7.29.20
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -578,7 +578,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/helper-validator-identifier 7.29.20
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -607,7 +607,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/helper-validator-option 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -636,7 +636,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/helper-wrap-function 7.29.18
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -665,7 +665,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/helpers 7.29.20
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -695,7 +695,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/parser 7.29.21
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 Copyright (C) 2012-2014 by various contributors (see AUTHORS)
@@ -721,7 +721,7 @@ THE SOFTWARE.
 
 ### @babel/plugin-proposal-decorators 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -750,7 +750,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/plugin-proposal-export-default-from 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -779,7 +779,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/plugin-syntax-decorators 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -808,7 +808,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/plugin-syntax-dynamic-import 7.8.3
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel/tree/master/packages/babel-plugin-syntax-dynamic-import
+License: MIT · Source: https://github.com/babel/babel/tree/master/packages/babel-plugin-syntax-dynamic-import
 
 ```text
 MIT License
@@ -837,7 +837,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/plugin-syntax-export-default-from 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -866,7 +866,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/plugin-syntax-flow 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -895,7 +895,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/plugin-syntax-jsx 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -924,7 +924,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/plugin-syntax-nullish-coalescing-operator 7.8.3
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel/tree/master/packages/babel-plugin-syntax-nullish-coalescing-operator
+License: MIT · Source: https://github.com/babel/babel/tree/master/packages/babel-plugin-syntax-nullish-coalescing-operator
 
 ```text
 MIT License
@@ -953,7 +953,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/plugin-syntax-optional-chaining 7.8.3
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel/tree/master/packages/babel-plugin-syntax-optional-chaining
+License: MIT · Source: https://github.com/babel/babel/tree/master/packages/babel-plugin-syntax-optional-chaining
 
 ```text
 MIT License
@@ -982,7 +982,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/plugin-syntax-typescript 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -1011,7 +1011,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/plugin-transform-arrow-functions 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -1040,7 +1040,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/plugin-transform-async-generator-functions 7.29.18
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -1069,7 +1069,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/plugin-transform-async-to-generator 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -1098,7 +1098,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/plugin-transform-block-scoping 7.29.20
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -1127,7 +1127,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/plugin-transform-class-properties 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -1156,7 +1156,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/plugin-transform-class-static-block 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -1185,7 +1185,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/plugin-transform-classes 7.29.20
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -1214,7 +1214,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/plugin-transform-destructuring 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -1243,7 +1243,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/plugin-transform-export-namespace-from 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -1272,7 +1272,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/plugin-transform-flow-strip-types 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -1301,7 +1301,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/plugin-transform-for-of 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -1330,7 +1330,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/plugin-transform-logical-assignment-operators 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -1359,7 +1359,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/plugin-transform-modules-commonjs 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -1388,7 +1388,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/plugin-transform-named-capturing-groups-regex 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -1417,7 +1417,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/plugin-transform-nullish-coalescing-operator 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -1446,7 +1446,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/plugin-transform-object-rest-spread 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -1475,7 +1475,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/plugin-transform-optional-catch-binding 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -1504,7 +1504,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/plugin-transform-optional-chaining 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -1533,7 +1533,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/plugin-transform-parameters 7.29.20
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -1562,7 +1562,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/plugin-transform-private-methods 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -1591,7 +1591,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/plugin-transform-private-property-in-object 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -1620,7 +1620,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/plugin-transform-react-display-name 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -1649,7 +1649,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/plugin-transform-react-jsx 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -1678,7 +1678,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/plugin-transform-react-jsx-development 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -1707,7 +1707,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/plugin-transform-react-jsx-self 7.29.7
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -1736,7 +1736,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/plugin-transform-react-jsx-source 7.29.7
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -1765,7 +1765,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/plugin-transform-react-pure-annotations 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -1794,7 +1794,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/plugin-transform-regenerator 7.29.20
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -1824,7 +1824,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/plugin-transform-runtime 7.29.20
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -1853,7 +1853,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/plugin-transform-shorthand-properties 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -1882,7 +1882,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/plugin-transform-template-literals 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -1911,7 +1911,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/plugin-transform-typescript 7.29.20
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -1940,7 +1940,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/plugin-transform-unicode-regex 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -1969,7 +1969,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/preset-typescript 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -1998,7 +1998,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/runtime 7.29.20
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -2027,7 +2027,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/template 7.29.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -2056,7 +2056,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/traverse 7.29.20
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -2085,7 +2085,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @babel/types 7.29.20
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel
+License: MIT · Source: https://github.com/babel/babel
 
 ```text
 MIT License
@@ -2114,7 +2114,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @expo-google-fonts/inter 0.4.3
 
-Lizenz: MIT AND OFL-1.1 · Quelle: https://github.com/expo/google-fonts
+License: MIT AND OFL-1.1 · Source: https://github.com/expo/google-fonts
 
 ```text
 MIT License
@@ -2138,11 +2138,105 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+https://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded, 
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
 
 ### @expo-google-fonts/jetbrains-mono 0.4.1
 
-Lizenz: MIT AND OFL-1.1 · Quelle: https://github.com/expo/google-fonts
+License: MIT AND OFL-1.1 · Source: https://github.com/expo/google-fonts
 
 ```text
 MIT License
@@ -2166,11 +2260,105 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+
+This license is copied below, and is also available with a FAQ at: https://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded,
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
 
 ### @expo-google-fonts/space-grotesk 0.4.1
 
-Lizenz: MIT AND OFL-1.1 · Quelle: https://github.com/expo/google-fonts
+License: MIT AND OFL-1.1 · Source: https://github.com/expo/google-fonts
 
 ```text
 MIT License
@@ -2194,11 +2382,105 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Copyright 2020 The Space Grotesk Project Authors (https://github.com/floriankarsten/space-grotesk)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+http://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded, 
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
 
 ### @expo-google-fonts/space-mono 0.4.2
 
-Lizenz: MIT AND OFL-1.1 · Quelle: https://github.com/expo/google-fonts
+License: MIT AND OFL-1.1 · Source: https://github.com/expo/google-fonts
 
 ```text
 MIT License
@@ -2222,11 +2504,105 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Copyright 2016 The Space Mono Project Authors (https://github.com/googlefonts/spacemono)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+http://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded, 
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
 
 ### @expo/cli 58.1.26
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -2276,7 +2652,7 @@ SOFTWARE.
 
 ### @expo/code-signing-certificates 0.0.7
 
-Lizenz: MIT · Quelle: https://github.com/expo/code-signing-certificates
+License: MIT · Source: https://github.com/expo/code-signing-certificates
 
 ```text
 The MIT License (MIT)
@@ -2304,7 +2680,7 @@ SOFTWARE.
 
 ### @expo/config 58.0.13
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -2330,9 +2706,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @expo/config-plugins 58.0.14
+### @expo/config-plugins 58.0.15
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -2360,7 +2736,7 @@ SOFTWARE.
 
 ### @expo/config-types 58.0.3
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -2388,7 +2764,7 @@ SOFTWARE.
 
 ### @expo/devcert 1.2.2
 
-Lizenz: MIT · Quelle: https://github.com/expo/devcert
+License: MIT · Source: https://github.com/expo/devcert
 
 ```text
 The MIT License (MIT)
@@ -2417,7 +2793,7 @@ SOFTWARE.
 
 ### @expo/devtools 58.0.2
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -2445,7 +2821,7 @@ SOFTWARE.
 
 ### @expo/dom-webview 58.0.2
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -2473,7 +2849,7 @@ SOFTWARE.
 
 ### @expo/env 2.6.0
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -2501,7 +2877,7 @@ SOFTWARE.
 
 ### @expo/fingerprint 0.22.0
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -2529,7 +2905,7 @@ SOFTWARE.
 
 ### @expo/image-utils 0.12.7
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -2557,7 +2933,7 @@ SOFTWARE.
 
 ### @expo/inline-modules 0.2.11
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -2585,7 +2961,7 @@ SOFTWARE.
 
 ### @expo/json-file 11.2.1
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -2613,7 +2989,7 @@ SOFTWARE.
 
 ### @expo/local-build-cache-provider 58.0.13
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -2641,7 +3017,7 @@ SOFTWARE.
 
 ### @expo/log-box 58.0.16
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -2669,7 +3045,7 @@ SOFTWARE.
 
 ### @expo/log-box-utils 58.0.2
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -2697,7 +3073,7 @@ SOFTWARE.
 
 ### @expo/metro 58.1.1
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo-metro
+License: MIT · Source: https://github.com/expo/expo-metro
 
 ```text
 MIT License
@@ -2726,7 +3102,7 @@ SOFTWARE.
 
 ### @expo/metro-config 58.0.28
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -2754,7 +3130,7 @@ SOFTWARE.
 
 ### @expo/metro-file-map 58.0.10
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -2782,7 +3158,35 @@ SOFTWARE.
 
 ### @expo/metro-runtime 58.0.19
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
+
+```text
+The MIT License (MIT)
+
+Copyright (c) 2015-present 650 Industries, Inc. (aka Expo)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### @expo/modules-macros-linux-x64 0.33.0
+
+License: MIT · Source: https://github.com/expo/expo-modules-macros
 
 ```text
 The MIT License (MIT)
@@ -2810,7 +3214,7 @@ SOFTWARE.
 
 ### @expo/osascript 2.8.1
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -2838,7 +3242,7 @@ SOFTWARE.
 
 ### @expo/package-manager 1.14.2
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -2866,7 +3270,7 @@ SOFTWARE.
 
 ### @expo/platforms 58.0.1
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -2892,9 +3296,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @expo/plist 0.10.2
+### @expo/plist 0.10.3
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -2922,7 +3326,7 @@ SOFTWARE.
 
 ### @expo/prebuild-config 58.0.21
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -2950,7 +3354,7 @@ SOFTWARE.
 
 ### @expo/require-utils 58.0.6
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -2978,7 +3382,7 @@ SOFTWARE.
 
 ### @expo/router-server 58.0.28
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -3006,7 +3410,7 @@ SOFTWARE.
 
 ### @expo/schema-utils 58.0.3
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -3034,7 +3438,7 @@ SOFTWARE.
 
 ### @expo/sdk-runtime-versions 1.0.1
 
-Lizenz: MIT
+License: MIT
 
 ```text
 The MIT License (MIT)
@@ -3062,7 +3466,7 @@ SOFTWARE.
 
 ### @expo/spawn-async 1.8.0
 
-Lizenz: MIT · Quelle: https://github.com/expo/spawn-async
+License: MIT · Source: https://github.com/expo/spawn-async
 
 ```text
 The MIT License (MIT)
@@ -3090,7 +3494,7 @@ SOFTWARE.
 
 ### @expo/sudo-prompt 9.3.2
 
-Lizenz: MIT · Quelle: https://github.com/expo/sudo-prompt
+License: MIT · Source: https://github.com/expo/sudo-prompt
 
 ```text
 The MIT License (MIT)
@@ -3118,7 +3522,7 @@ SOFTWARE.
 
 ### @expo/ws-tunnel 2.1.2
 
-Lizenz: MIT
+License: MIT
 
 ```text
 The MIT License (MIT)
@@ -3146,7 +3550,7 @@ SOFTWARE.
 
 ### @expo/xcpretty 4.4.7
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -3175,7 +3579,7 @@ SOFTWARE.
 
 ### @isaacs/ttlcache 1.4.1
 
-Lizenz: ISC · Quelle: https://github.com/isaacs/ttlcache
+License: ISC · Source: https://github.com/isaacs/ttlcache
 
 ```text
 The ISC License
@@ -3197,7 +3601,7 @@ IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ### @jest/schemas 29.6.3
 
-Lizenz: MIT · Quelle: https://github.com/jestjs/jest
+License: MIT · Source: https://github.com/jestjs/jest
 
 ```text
 MIT License
@@ -3225,7 +3629,7 @@ SOFTWARE.
 
 ### @jest/types 29.6.3
 
-Lizenz: MIT · Quelle: https://github.com/jestjs/jest
+License: MIT · Source: https://github.com/jestjs/jest
 
 ```text
 MIT License
@@ -3253,7 +3657,7 @@ SOFTWARE.
 
 ### @jridgewell/gen-mapping 0.3.13
 
-Lizenz: MIT · Quelle: https://github.com/jridgewell/sourcemaps
+License: MIT · Source: https://github.com/jridgewell/sourcemaps
 
 ```text
 Copyright 2024 Justin Ridgewell <justin@ridgewell.name>
@@ -3279,7 +3683,7 @@ SOFTWARE.
 
 ### @jridgewell/remapping 2.3.5
 
-Lizenz: MIT · Quelle: https://github.com/jridgewell/sourcemaps
+License: MIT · Source: https://github.com/jridgewell/sourcemaps
 
 ```text
 Copyright 2024 Justin Ridgewell <justin@ridgewell.name>
@@ -3305,7 +3709,7 @@ SOFTWARE.
 
 ### @jridgewell/resolve-uri 3.1.3
 
-Lizenz: MIT · Quelle: https://github.com/jridgewell/resolve-uri
+License: MIT · Source: https://github.com/jridgewell/resolve-uri
 
 ```text
 Copyright 2019 Justin Ridgewell <jridgewell@google.com>
@@ -3331,7 +3735,7 @@ SOFTWARE.
 
 ### @jridgewell/source-map 0.3.11
 
-Lizenz: MIT · Quelle: https://github.com/jridgewell/sourcemaps
+License: MIT · Source: https://github.com/jridgewell/sourcemaps
 
 ```text
 Copyright 2024 Justin Ridgewell <justin@ridgewell.name>
@@ -3357,7 +3761,7 @@ SOFTWARE.
 
 ### @jridgewell/sourcemap-codec 1.6.0
 
-Lizenz: MIT · Quelle: https://github.com/jridgewell/sourcemaps
+License: MIT · Source: https://github.com/jridgewell/sourcemaps
 
 ```text
 Copyright 2024 Justin Ridgewell <justin@ridgewell.name>
@@ -3383,7 +3787,7 @@ SOFTWARE.
 
 ### @jridgewell/trace-mapping 0.3.31
 
-Lizenz: MIT · Quelle: https://github.com/jridgewell/sourcemaps
+License: MIT · Source: https://github.com/jridgewell/sourcemaps
 
 ```text
 Copyright 2024 Justin Ridgewell <justin@ridgewell.name>
@@ -3407,9 +3811,40 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @noxcturnal/noxcturnal-darwin-arm64 0.2.3
+### @noxcturnal/noxcturnal-linux-x64-gnu 0.2.3
 
-Lizenz: MIT · Quelle: https://github.com/expo/noxcturnal
+License: MIT · Source: https://github.com/expo/noxcturnal
+
+```text
+The MIT License (MIT)
+
+Copyright (c) Meta Platforms, Inc. and affiliates.
+Copyright (c) 2026-present VoidZero Inc. & Contributors
+Copyright (c) 2023 Boshen
+Copyright (c) 2015-present 650 Industries, Inc. (aka Expo)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### @noxcturnal/noxcturnal-linux-x64-musl 0.2.3
+
+License: MIT · Source: https://github.com/expo/noxcturnal
 
 ```text
 The MIT License (MIT)
@@ -3440,7 +3875,7 @@ SOFTWARE.
 
 ### @oxc-project/types 0.154.0
 
-Lizenz: MIT · Quelle: https://github.com/oxc-project/oxc
+License: MIT · Source: https://github.com/oxc-project/oxc
 
 ```text
 MIT License
@@ -3469,7 +3904,7 @@ SOFTWARE.
 
 ### @radix-ui/react-collection 1.2.4
 
-Lizenz: MIT · Quelle: https://github.com/radix-ui/primitives
+License: MIT · Source: https://github.com/radix-ui/primitives
 
 ```text
 MIT License
@@ -3497,7 +3932,7 @@ SOFTWARE.
 
 ### @radix-ui/react-compose-refs 1.1.7
 
-Lizenz: MIT · Quelle: https://github.com/radix-ui/primitives
+License: MIT · Source: https://github.com/radix-ui/primitives
 
 ```text
 MIT License
@@ -3525,7 +3960,7 @@ SOFTWARE.
 
 ### @radix-ui/react-context 1.3.2
 
-Lizenz: MIT · Quelle: https://github.com/radix-ui/primitives
+License: MIT · Source: https://github.com/radix-ui/primitives
 
 ```text
 MIT License
@@ -3553,7 +3988,7 @@ SOFTWARE.
 
 ### @radix-ui/react-direction 1.2.2
 
-Lizenz: MIT · Quelle: https://github.com/radix-ui/primitives
+License: MIT · Source: https://github.com/radix-ui/primitives
 
 ```text
 MIT License
@@ -3581,7 +4016,7 @@ SOFTWARE.
 
 ### @radix-ui/react-id 1.1.7
 
-Lizenz: MIT · Quelle: https://github.com/radix-ui/primitives
+License: MIT · Source: https://github.com/radix-ui/primitives
 
 ```text
 MIT License
@@ -3609,7 +4044,7 @@ SOFTWARE.
 
 ### @radix-ui/react-presence 1.1.15
 
-Lizenz: MIT · Quelle: https://github.com/radix-ui/primitives
+License: MIT · Source: https://github.com/radix-ui/primitives
 
 ```text
 MIT License
@@ -3637,7 +4072,7 @@ SOFTWARE.
 
 ### @radix-ui/react-primitive 2.2.4
 
-Lizenz: MIT · Quelle: https://github.com/radix-ui/primitives
+License: MIT · Source: https://github.com/radix-ui/primitives
 
 ```text
 MIT License
@@ -3665,7 +4100,7 @@ SOFTWARE.
 
 ### @radix-ui/react-roving-focus 1.2.6
 
-Lizenz: MIT · Quelle: https://github.com/radix-ui/primitives
+License: MIT · Source: https://github.com/radix-ui/primitives
 
 ```text
 MIT License
@@ -3693,7 +4128,7 @@ SOFTWARE.
 
 ### @radix-ui/react-slot 1.5.4
 
-Lizenz: MIT · Quelle: https://github.com/radix-ui/primitives
+License: MIT · Source: https://github.com/radix-ui/primitives
 
 ```text
 MIT License
@@ -3721,7 +4156,7 @@ SOFTWARE.
 
 ### @radix-ui/react-tabs 1.2.6
 
-Lizenz: MIT · Quelle: https://github.com/radix-ui/primitives
+License: MIT · Source: https://github.com/radix-ui/primitives
 
 ```text
 MIT License
@@ -3749,7 +4184,7 @@ SOFTWARE.
 
 ### @radix-ui/react-use-callback-ref 1.1.7
 
-Lizenz: MIT · Quelle: https://github.com/radix-ui/primitives
+License: MIT · Source: https://github.com/radix-ui/primitives
 
 ```text
 MIT License
@@ -3777,7 +4212,7 @@ SOFTWARE.
 
 ### @radix-ui/react-use-controllable-state 1.3.4
 
-Lizenz: MIT · Quelle: https://github.com/radix-ui/primitives
+License: MIT · Source: https://github.com/radix-ui/primitives
 
 ```text
 MIT License
@@ -3805,7 +4240,7 @@ SOFTWARE.
 
 ### @radix-ui/react-use-effect-event 0.0.7
 
-Lizenz: MIT · Quelle: https://github.com/radix-ui/primitives
+License: MIT · Source: https://github.com/radix-ui/primitives
 
 ```text
 MIT License
@@ -3833,7 +4268,7 @@ SOFTWARE.
 
 ### @radix-ui/react-use-is-hydrated 0.1.5
 
-Lizenz: MIT · Quelle: https://github.com/radix-ui/primitives
+License: MIT · Source: https://github.com/radix-ui/primitives
 
 ```text
 MIT License
@@ -3861,7 +4296,7 @@ SOFTWARE.
 
 ### @radix-ui/react-use-layout-effect 1.1.6
 
-Lizenz: MIT · Quelle: https://github.com/radix-ui/primitives
+License: MIT · Source: https://github.com/radix-ui/primitives
 
 ```text
 MIT License
@@ -3889,7 +4324,7 @@ SOFTWARE.
 
 ### @radix-ui/utils 0.0.6
 
-Lizenz: MIT · Quelle: https://github.com/radix-ui/primitives
+License: MIT · Source: https://github.com/radix-ui/primitives
 
 ```text
 MIT License
@@ -3917,67 +4352,67 @@ SOFTWARE.
 
 ### @react-native/asset-utils 0.88.2
 
-Lizenz: MIT · Quelle: https://github.com/react/react-native
+License: MIT · Source: https://github.com/react/react-native
 
 ### @react-native/babel-plugin-codegen 0.88.2
 
-Lizenz: MIT · Quelle: https://github.com/react/react-native
+License: MIT · Source: https://github.com/react/react-native
 
 ### @react-native/babel-preset 0.88.2
 
-Lizenz: MIT · Quelle: https://github.com/react/react-native
+License: MIT · Source: https://github.com/react/react-native
 
 ### @react-native/codegen 0.88.2
 
-Lizenz: MIT · Quelle: https://github.com/react/react-native
+License: MIT · Source: https://github.com/react/react-native
 
 ### @react-native/community-cli-plugin 0.88.2
 
-Lizenz: MIT · Quelle: https://github.com/react/react-native
+License: MIT · Source: https://github.com/react/react-native
 
 ### @react-native/debugger-frontend 0.88.2
 
-Lizenz: BSD-3-Clause · Quelle: https://github.com/react/react-native
+License: BSD-3-Clause · Source: https://github.com/react/react-native
 
 ### @react-native/debugger-shell 0.88.2
 
-Lizenz: MIT · Quelle: https://github.com/react/react-native
+License: MIT · Source: https://github.com/react/react-native
 
 ### @react-native/dev-middleware 0.88.2
 
-Lizenz: MIT · Quelle: https://github.com/react/react-native
+License: MIT · Source: https://github.com/react/react-native
 
 ### @react-native/gradle-plugin 0.88.2
 
-Lizenz: MIT · Quelle: https://github.com/react/react-native
+License: MIT · Source: https://github.com/react/react-native
 
 ### @react-native/js-polyfills 0.88.2
 
-Lizenz: MIT · Quelle: https://github.com/react/react-native
+License: MIT · Source: https://github.com/react/react-native
 
 ### @react-native/metro-babel-transformer 0.88.2
 
-Lizenz: MIT · Quelle: ssh://git@github.com/react/react-native
+License: MIT · Source: ssh://git@github.com/react/react-native
 
 ### @react-native/metro-config 0.88.2
 
-Lizenz: MIT · Quelle: https://github.com/react/react-native
+License: MIT · Source: https://github.com/react/react-native
 
 ### @react-native/normalize-colors 0.88.1
 
-Lizenz: MIT · Quelle: https://github.com/react/react-native
+License: MIT · Source: https://github.com/react/react-native
 
 ### @react-native/normalize-colors 0.88.2
 
-Lizenz: MIT · Quelle: https://github.com/react/react-native
+License: MIT · Source: https://github.com/react/react-native
 
 ### @react-native/virtualized-lists 0.88.2
 
-Lizenz: MIT · Quelle: https://github.com/react/react-native
+License: MIT · Source: https://github.com/react/react-native
 
 ### @sinclair/typebox 0.27.12
 
-Lizenz: MIT · Quelle: https://github.com/sinclairzx81/sinclair-typebox
+License: MIT · Source: https://github.com/sinclairzx81/sinclair-typebox
 
 ```text
 TypeBox: JSON Schema Type Builder with Static Type Resolution for TypeScript 
@@ -4007,7 +4442,7 @@ THE SOFTWARE.
 
 ### @types/babel__core 7.20.5
 
-Lizenz: MIT · Quelle: https://github.com/DefinitelyTyped/DefinitelyTyped
+License: MIT · Source: https://github.com/DefinitelyTyped/DefinitelyTyped
 
 ```text
 MIT License
@@ -4035,7 +4470,7 @@ MIT License
 
 ### @types/babel__generator 7.27.1
 
-Lizenz: MIT · Quelle: https://github.com/DefinitelyTyped/DefinitelyTyped
+License: MIT · Source: https://github.com/DefinitelyTyped/DefinitelyTyped
 
 ```text
 MIT License
@@ -4063,7 +4498,7 @@ MIT License
 
 ### @types/babel__template 7.4.4
 
-Lizenz: MIT · Quelle: https://github.com/DefinitelyTyped/DefinitelyTyped
+License: MIT · Source: https://github.com/DefinitelyTyped/DefinitelyTyped
 
 ```text
 MIT License
@@ -4091,7 +4526,7 @@ MIT License
 
 ### @types/babel__traverse 7.28.0
 
-Lizenz: MIT · Quelle: https://github.com/DefinitelyTyped/DefinitelyTyped
+License: MIT · Source: https://github.com/DefinitelyTyped/DefinitelyTyped
 
 ```text
 MIT License
@@ -4119,7 +4554,7 @@ MIT License
 
 ### @types/connect 3.4.38
 
-Lizenz: MIT · Quelle: https://github.com/DefinitelyTyped/DefinitelyTyped
+License: MIT · Source: https://github.com/DefinitelyTyped/DefinitelyTyped
 
 ```text
 MIT License
@@ -4147,7 +4582,7 @@ MIT License
 
 ### @types/istanbul-lib-coverage 2.0.6
 
-Lizenz: MIT · Quelle: https://github.com/DefinitelyTyped/DefinitelyTyped
+License: MIT · Source: https://github.com/DefinitelyTyped/DefinitelyTyped
 
 ```text
 MIT License
@@ -4175,7 +4610,7 @@ MIT License
 
 ### @types/istanbul-lib-report 3.0.3
 
-Lizenz: MIT · Quelle: https://github.com/DefinitelyTyped/DefinitelyTyped
+License: MIT · Source: https://github.com/DefinitelyTyped/DefinitelyTyped
 
 ```text
 MIT License
@@ -4203,7 +4638,7 @@ MIT License
 
 ### @types/istanbul-reports 3.0.4
 
-Lizenz: MIT · Quelle: https://github.com/DefinitelyTyped/DefinitelyTyped
+License: MIT · Source: https://github.com/DefinitelyTyped/DefinitelyTyped
 
 ```text
 MIT License
@@ -4231,7 +4666,7 @@ MIT License
 
 ### @types/node 26.6.12
 
-Lizenz: MIT · Quelle: https://github.com/DefinitelyTyped/DefinitelyTyped
+License: MIT · Source: https://github.com/DefinitelyTyped/DefinitelyTyped
 
 ```text
 MIT License
@@ -4259,7 +4694,7 @@ MIT License
 
 ### @types/react 19.3.4
 
-Lizenz: MIT · Quelle: https://github.com/DefinitelyTyped/DefinitelyTyped
+License: MIT · Source: https://github.com/DefinitelyTyped/DefinitelyTyped
 
 ```text
 MIT License
@@ -4287,7 +4722,7 @@ MIT License
 
 ### @types/react-test-renderer 19.3.1
 
-Lizenz: MIT · Quelle: https://github.com/DefinitelyTyped/DefinitelyTyped
+License: MIT · Source: https://github.com/DefinitelyTyped/DefinitelyTyped
 
 ```text
 MIT License
@@ -4315,7 +4750,7 @@ MIT License
 
 ### @types/source-map 0.5.2
 
-Lizenz: MIT · Quelle: https://www.github.com/DefinitelyTyped/DefinitelyTyped
+License: MIT · Source: https://www.github.com/DefinitelyTyped/DefinitelyTyped
 
 ```text
 MIT License
@@ -4343,7 +4778,7 @@ MIT License
 
 ### @types/ws 7.4.7
 
-Lizenz: MIT · Quelle: https://github.com/DefinitelyTyped/DefinitelyTyped
+License: MIT · Source: https://github.com/DefinitelyTyped/DefinitelyTyped
 
 ```text
 MIT License
@@ -4371,7 +4806,7 @@ MIT License
 
 ### @types/yargs 17.0.35
 
-Lizenz: MIT · Quelle: https://github.com/DefinitelyTyped/DefinitelyTyped
+License: MIT · Source: https://github.com/DefinitelyTyped/DefinitelyTyped
 
 ```text
 MIT License
@@ -4399,7 +4834,7 @@ MIT License
 
 ### @types/yargs-parser 21.0.3
 
-Lizenz: MIT · Quelle: https://github.com/DefinitelyTyped/DefinitelyTyped
+License: MIT · Source: https://github.com/DefinitelyTyped/DefinitelyTyped
 
 ```text
 MIT License
@@ -4427,7 +4862,7 @@ MIT License
 
 ### @ungap/structured-clone 1.4.0
 
-Lizenz: ISC · Quelle: https://github.com/ungap/structured-clone
+License: ISC · Source: https://github.com/ungap/structured-clone
 
 ```text
 ISC License
@@ -4449,7 +4884,7 @@ PERFORMANCE OF THIS SOFTWARE.
 
 ### @xmldom/xmldom 0.8.15
 
-Lizenz: MIT · Quelle: git://github.com/xmldom/xmldom
+License: MIT · Source: git://github.com/xmldom/xmldom
 
 ```text
 Copyright 2019 - present Christopher J. Brody and other contributors, as listed in: https://github.com/xmldom/xmldom/graphs/contributors
@@ -4464,7 +4899,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### @xmldom/xmldom 0.9.12
 
-Lizenz: MIT · Quelle: git://github.com/xmldom/xmldom
+License: MIT · Source: git://github.com/xmldom/xmldom
 
 ```text
 Copyright 2019 - present Christopher J. Brody and other contributors, as listed in: https://github.com/xmldom/xmldom/graphs/contributors
@@ -4479,7 +4914,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### 2g 1.0.1
 
-Lizenz: MIT · Quelle: https://github.com/kitten/2g
+License: MIT · Source: https://github.com/kitten/2g
 
 ```text
 MIT License
@@ -4508,7 +4943,7 @@ SOFTWARE.
 
 ### abort-controller 3.0.0
 
-Lizenz: MIT · Quelle: https://github.com/mysticatea/abort-controller
+License: MIT · Source: https://github.com/mysticatea/abort-controller
 
 ```text
 MIT License
@@ -4536,7 +4971,7 @@ SOFTWARE.
 
 ### accepts 1.3.9
 
-Lizenz: MIT · Quelle: jshttp/accepts
+License: MIT · Source: jshttp/accepts
 
 ```text
 (The MIT License)
@@ -4566,7 +5001,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### accepts 2.0.0
 
-Lizenz: MIT · Quelle: jshttp/accepts
+License: MIT · Source: jshttp/accepts
 
 ```text
 (The MIT License)
@@ -4596,7 +5031,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### acorn 8.19.2
 
-Lizenz: MIT · Quelle: https://github.com/acornjs/acorn
+License: MIT · Source: https://github.com/acornjs/acorn
 
 ```text
 MIT License
@@ -4624,7 +5059,7 @@ THE SOFTWARE.
 
 ### agent-base 7.1.4
 
-Lizenz: MIT · Quelle: https://github.com/TooTallNate/proxy-agents
+License: MIT · Source: https://github.com/TooTallNate/proxy-agents
 
 ```text
 (The MIT License)
@@ -4653,7 +5088,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### agent-cli-detector 0.1.8
 
-Lizenz: MIT · Quelle: https://github.com/expo/agent-cli-detector
+License: MIT · Source: https://github.com/expo/agent-cli-detector
 
 ```text
 MIT License
@@ -4681,7 +5116,7 @@ SOFTWARE.
 
 ### anser 1.4.10
 
-Lizenz: MIT · Quelle: git://github.com/IonicaBizau/anser
+License: MIT · Source: git://github.com/IonicaBizau/anser
 
 ```text
 The MIT License (MIT)
@@ -4709,7 +5144,7 @@ SOFTWARE.
 
 ### ansi-escapes 4.3.2
 
-Lizenz: MIT · Quelle: sindresorhus/ansi-escapes
+License: MIT · Source: sindresorhus/ansi-escapes
 
 ```text
 MIT License
@@ -4725,7 +5160,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### ansi-regex 4.1.1
 
-Lizenz: MIT · Quelle: chalk/ansi-regex
+License: MIT · Source: chalk/ansi-regex
 
 ```text
 MIT License
@@ -4741,7 +5176,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### ansi-regex 5.0.1
 
-Lizenz: MIT · Quelle: chalk/ansi-regex
+License: MIT · Source: chalk/ansi-regex
 
 ```text
 MIT License
@@ -4757,7 +5192,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### ansi-styles 3.2.1
 
-Lizenz: MIT · Quelle: chalk/ansi-styles
+License: MIT · Source: chalk/ansi-styles
 
 ```text
 MIT License
@@ -4773,7 +5208,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### ansi-styles 4.3.0
 
-Lizenz: MIT · Quelle: chalk/ansi-styles
+License: MIT · Source: chalk/ansi-styles
 
 ```text
 MIT License
@@ -4789,7 +5224,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### ansi-styles 5.2.0
 
-Lizenz: MIT · Quelle: chalk/ansi-styles
+License: MIT · Source: chalk/ansi-styles
 
 ```text
 MIT License
@@ -4805,7 +5240,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### arg 5.0.2
 
-Lizenz: MIT · Quelle: vercel/arg
+License: MIT · Source: vercel/arg
 
 ```text
 The MIT License (MIT)
@@ -4833,7 +5268,7 @@ SOFTWARE.
 
 ### argparse 2.0.1
 
-Lizenz: Python-2.0 · Quelle: nodeca/argparse
+License: Python-2.0 · Source: nodeca/argparse
 
 ```text
 A. HISTORY OF THE SOFTWARE
@@ -5094,7 +5529,7 @@ OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ### asap 2.0.6
 
-Lizenz: MIT · Quelle: https://github.com/kriskowal/asap
+License: MIT · Source: https://github.com/kriskowal/asap
 
 ```text
 Copyright 2009–2014 Contributors. All rights reserved.
@@ -5120,7 +5555,7 @@ IN THE SOFTWARE.
 
 ### babel-plugin-polyfill-corejs2 0.4.17
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel-polyfills
+License: MIT · Source: https://github.com/babel/babel-polyfills
 
 ```text
 MIT License
@@ -5149,7 +5584,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### babel-plugin-polyfill-corejs3 0.13.0
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel-polyfills
+License: MIT · Source: https://github.com/babel/babel-polyfills
 
 ```text
 MIT License
@@ -5178,7 +5613,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### babel-plugin-polyfill-regenerator 0.6.8
 
-Lizenz: MIT · Quelle: https://github.com/babel/babel-polyfills
+License: MIT · Source: https://github.com/babel/babel-polyfills
 
 ```text
 MIT License
@@ -5207,11 +5642,11 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### babel-plugin-react-compiler 1.0.0
 
-Lizenz: MIT · Quelle: https://github.com/facebook/react
+License: MIT · Source: https://github.com/facebook/react
 
 ### babel-plugin-react-native-web 0.21.4
 
-Lizenz: MIT · Quelle: https://github.com/necolas/react-native-web
+License: MIT · Source: https://github.com/necolas/react-native-web
 
 ```text
 MIT License
@@ -5239,7 +5674,7 @@ SOFTWARE.
 
 ### babel-plugin-transform-flow-enums 0.0.2
 
-Lizenz: MIT · Quelle: https://github.com/facebook/flow
+License: MIT · Source: https://github.com/facebook/flow
 
 ```text
 MIT License
@@ -5267,7 +5702,7 @@ SOFTWARE.
 
 ### babel-preset-expo 58.0.31
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -5295,11 +5730,11 @@ SOFTWARE.
 
 ### badgin 1.2.3
 
-Lizenz: MIT · Quelle: https://github.com/jaulz/badgin
+License: MIT · Source: https://github.com/jaulz/badgin
 
 ### balanced-match 4.0.4
 
-Lizenz: MIT · Quelle: git://github.com/juliangruber/balanced-match
+License: MIT · Source: git://github.com/juliangruber/balanced-match
 
 ```text
 (MIT)
@@ -5329,7 +5764,7 @@ SOFTWARE.
 
 ### base64-js 1.5.1
 
-Lizenz: MIT · Quelle: git://github.com/beatgammit/base64-js
+License: MIT · Source: git://github.com/beatgammit/base64-js
 
 ```text
 The MIT License (MIT)
@@ -5357,7 +5792,7 @@ THE SOFTWARE.
 
 ### baseline-browser-mapping 2.11.45
 
-Lizenz: Apache-2.0 · Quelle: https://github.com/web-platform-dx/baseline-browser-mapping
+License: Apache-2.0 · Source: https://github.com/web-platform-dx/baseline-browser-mapping
 
 ```text
 Apache License
@@ -5565,7 +6000,7 @@ Apache License
 
 ### big-integer 1.6.52
 
-Lizenz: Unlicense · Quelle: git@github.com:peterolson/BigInteger.js
+License: Unlicense · Source: git@github.com:peterolson/BigInteger.js
 
 ```text
 This is free and unencumbered software released into the public domain.
@@ -5596,11 +6031,11 @@ For more information, please refer to <http://unlicense.org>
 
 ### boolbase 1.0.0
 
-Lizenz: ISC · Quelle: https://github.com/fb55/boolbase
+License: ISC · Source: https://github.com/fb55/boolbase
 
 ### bplist-creator 0.1.0
 
-Lizenz: MIT · Quelle: https://github.com/nearinfinity/node-bplist-creator
+License: MIT · Source: https://github.com/nearinfinity/node-bplist-creator
 
 ```text
 (The MIT License)
@@ -5625,15 +6060,15 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### bplist-parser 0.3.1
 
-Lizenz: MIT · Quelle: https://github.com/nearinfinity/node-bplist-parser
+License: MIT · Source: https://github.com/nearinfinity/node-bplist-parser
 
 ### bplist-parser 0.3.2
 
-Lizenz: MIT · Quelle: https://github.com/nearinfinity/node-bplist-parser
+License: MIT · Source: https://github.com/nearinfinity/node-bplist-parser
 
 ### brace-expansion 5.1.6
 
-Lizenz: MIT · Quelle: https://github.com/juliangruber/brace-expansion
+License: MIT · Source: https://github.com/juliangruber/brace-expansion
 
 ```text
 MIT License
@@ -5663,7 +6098,7 @@ SOFTWARE.
 
 ### browserslist 4.29.6
 
-Lizenz: MIT · Quelle: browserslist/browserslist
+License: MIT · Source: browserslist/browserslist
 
 ```text
 The MIT License (MIT)
@@ -5690,7 +6125,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### bser 2.1.2
 
-Lizenz: MIT · Quelle: https://github.com/facebook/watchman
+License: MIT · Source: https://github.com/facebook/watchman
 
 ```text
 MIT License
@@ -5718,7 +6153,7 @@ SOFTWARE.
 
 ### buffer-from 1.1.2
 
-Lizenz: MIT · Quelle: LinusU/buffer-from
+License: MIT · Source: LinusU/buffer-from
 
 ```text
 MIT License
@@ -5746,7 +6181,7 @@ SOFTWARE.
 
 ### bytes 3.1.2
 
-Lizenz: MIT · Quelle: visionmedia/bytes.js
+License: MIT · Source: visionmedia/bytes.js
 
 ```text
 (The MIT License)
@@ -5776,7 +6211,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### camelcase 6.3.0
 
-Lizenz: MIT · Quelle: sindresorhus/camelcase
+License: MIT · Source: sindresorhus/camelcase
 
 ```text
 MIT License
@@ -5792,7 +6227,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### caniuse-lite 1.0.30001835
 
-Lizenz: CC-BY-4.0 · Quelle: browserslist/caniuse-lite
+License: CC-BY-4.0 · Source: browserslist/caniuse-lite
 
 ```text
 Attribution 4.0 International
@@ -6194,7 +6629,7 @@ Creative Commons may be contacted at creativecommons.org.
 
 ### chalk 2.4.2
 
-Lizenz: MIT · Quelle: chalk/chalk
+License: MIT · Source: chalk/chalk
 
 ```text
 MIT License
@@ -6210,7 +6645,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### chalk 4.1.2
 
-Lizenz: MIT · Quelle: chalk/chalk
+License: MIT · Source: chalk/chalk
 
 ```text
 MIT License
@@ -6226,7 +6661,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### ci-info 3.9.0
 
-Lizenz: MIT · Quelle: https://github.com/watson/ci-info
+License: MIT · Source: https://github.com/watson/ci-info
 
 ```text
 The MIT License (MIT)
@@ -6254,7 +6689,7 @@ SOFTWARE.
 
 ### cli-cursor 2.1.0
 
-Lizenz: MIT · Quelle: sindresorhus/cli-cursor
+License: MIT · Source: sindresorhus/cli-cursor
 
 ```text
 The MIT License (MIT)
@@ -6282,7 +6717,7 @@ THE SOFTWARE.
 
 ### cli-spinners 2.9.2
 
-Lizenz: MIT · Quelle: sindresorhus/cli-spinners
+License: MIT · Source: sindresorhus/cli-spinners
 
 ```text
 MIT License
@@ -6298,11 +6733,11 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### client-only 0.0.1
 
-Lizenz: MIT
+License: MIT
 
 ### cliui 8.0.1
 
-Lizenz: ISC · Quelle: yargs/cliui
+License: ISC · Source: yargs/cliui
 
 ```text
 Copyright (c) 2015, Contributors
@@ -6323,7 +6758,7 @@ ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ### clone 1.0.4
 
-Lizenz: MIT · Quelle: git://github.com/pvorb/node-clone
+License: MIT · Source: git://github.com/pvorb/node-clone
 
 ```text
 Copyright © 2011-2015 Paul Vorbach <paul@vorba.ch>
@@ -6348,7 +6783,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### color-convert 1.9.3
 
-Lizenz: MIT · Quelle: Qix-/color-convert
+License: MIT · Source: Qix-/color-convert
 
 ```text
 Copyright (c) 2011-2016 Heather Arthur <fayearthur@gmail.com>
@@ -6375,7 +6810,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### color-convert 2.0.1
 
-Lizenz: MIT · Quelle: Qix-/color-convert
+License: MIT · Source: Qix-/color-convert
 
 ```text
 Copyright (c) 2011-2016 Heather Arthur <fayearthur@gmail.com>
@@ -6402,7 +6837,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### color-name 1.1.3
 
-Lizenz: MIT · Quelle: git@github.com:dfcreative/color-name
+License: MIT · Source: git@github.com:dfcreative/color-name
 
 ```text
 The MIT License (MIT)
@@ -6417,7 +6852,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### color-name 1.1.4
 
-Lizenz: MIT · Quelle: git@github.com:colorjs/color-name
+License: MIT · Source: git@github.com:colorjs/color-name
 
 ```text
 The MIT License (MIT)
@@ -6432,7 +6867,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### commander 12.1.0
 
-Lizenz: MIT · Quelle: https://github.com/tj/commander.js
+License: MIT · Source: https://github.com/tj/commander.js
 
 ```text
 (The MIT License)
@@ -6461,7 +6896,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### commander 2.20.3
 
-Lizenz: MIT · Quelle: https://github.com/tj/commander.js
+License: MIT · Source: https://github.com/tj/commander.js
 
 ```text
 (The MIT License)
@@ -6490,7 +6925,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### commander 7.2.0
 
-Lizenz: MIT · Quelle: https://github.com/tj/commander.js
+License: MIT · Source: https://github.com/tj/commander.js
 
 ```text
 (The MIT License)
@@ -6519,7 +6954,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### compressible 2.0.18
 
-Lizenz: MIT · Quelle: jshttp/compressible
+License: MIT · Source: jshttp/compressible
 
 ```text
 (The MIT License)
@@ -6550,7 +6985,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### compression 1.8.2
 
-Lizenz: MIT · Quelle: expressjs/compression
+License: MIT · Source: expressjs/compression
 
 ```text
 (The MIT License)
@@ -6580,7 +7015,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### connect 3.7.0
 
-Lizenz: MIT · Quelle: senchalabs/connect
+License: MIT · Source: senchalabs/connect
 
 ```text
 (The MIT License)
@@ -6612,7 +7047,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### content-type 2.1.0
 
-Lizenz: MIT · Quelle: jshttp/content-type
+License: MIT · Source: jshttp/content-type
 
 ```text
 (The MIT License)
@@ -6641,7 +7076,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### convert-source-map 2.0.0
 
-Lizenz: MIT · Quelle: git://github.com/thlorenz/convert-source-map
+License: MIT · Source: git://github.com/thlorenz/convert-source-map
 
 ```text
 Copyright 2013 Thorsten Lorenz. 
@@ -6671,7 +7106,7 @@ OTHER DEALINGS IN THE SOFTWARE.
 
 ### core-js-compat 3.52.0
 
-Lizenz: MIT · Quelle: https://github.com/zloirock/core-js
+License: MIT · Source: https://github.com/zloirock/core-js
 
 ```text
 Copyright (c) 2013–2025 Denis Pushkarev (zloirock.ru)
@@ -6698,7 +7133,7 @@ THE SOFTWARE.
 
 ### cross-spawn 7.1.2
 
-Lizenz: MIT · Quelle: git@github.com:moxystudio/node-cross-spawn
+License: MIT · Source: git@github.com:moxystudio/node-cross-spawn
 
 ```text
 The MIT License (MIT)
@@ -6726,7 +7161,7 @@ THE SOFTWARE.
 
 ### css-select 5.2.2
 
-Lizenz: BSD-2-Clause · Quelle: git://github.com/fb55/css-select
+License: BSD-2-Clause · Source: git://github.com/fb55/css-select
 
 ```text
 Copyright (c) Felix Böhm
@@ -6744,7 +7179,7 @@ EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ### css-tree 1.1.3
 
-Lizenz: MIT · Quelle: csstree/csstree
+License: MIT · Source: csstree/csstree
 
 ```text
 Copyright (C) 2016-2019 by Roman Dvornov
@@ -6770,7 +7205,7 @@ THE SOFTWARE.
 
 ### css-what 6.2.2
 
-Lizenz: BSD-2-Clause · Quelle: https://github.com/fb55/css-what
+License: BSD-2-Clause · Source: https://github.com/fb55/css-what
 
 ```text
 Copyright (c) Felix Böhm
@@ -6788,7 +7223,7 @@ EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ### csstype 3.2.4
 
-Lizenz: MIT · Quelle: https://github.com/frenic/csstype
+License: MIT · Source: https://github.com/frenic/csstype
 
 ```text
 Copyright (c) 2017-2018 Fredrik Nicol
@@ -6814,7 +7249,7 @@ SOFTWARE.
 
 ### debug 2.6.9
 
-Lizenz: MIT · Quelle: git://github.com/visionmedia/debug
+License: MIT · Source: git://github.com/visionmedia/debug
 
 ```text
 (The MIT License)
@@ -6839,7 +7274,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### debug 3.2.7
 
-Lizenz: MIT · Quelle: git://github.com/visionmedia/debug
+License: MIT · Source: git://github.com/visionmedia/debug
 
 ```text
 (The MIT License)
@@ -6864,7 +7299,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### debug 4.4.3
 
-Lizenz: MIT · Quelle: git://github.com/debug-js/debug
+License: MIT · Source: git://github.com/debug-js/debug
 
 ```text
 (The MIT License)
@@ -6890,7 +7325,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### defaults 1.0.4
 
-Lizenz: MIT · Quelle: git://github.com/sindresorhus/node-defaults
+License: MIT · Source: git://github.com/sindresorhus/node-defaults
 
 ```text
 The MIT License (MIT)
@@ -6919,7 +7354,7 @@ THE SOFTWARE.
 
 ### define-lazy-prop 2.0.0
 
-Lizenz: MIT · Quelle: sindresorhus/define-lazy-prop
+License: MIT · Source: sindresorhus/define-lazy-prop
 
 ```text
 MIT License
@@ -6935,7 +7370,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### depd 2.0.0
 
-Lizenz: MIT · Quelle: dougwilson/nodejs-depd
+License: MIT · Source: dougwilson/nodejs-depd
 
 ```text
 (The MIT License)
@@ -6964,7 +7399,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### destroy 1.2.0
 
-Lizenz: MIT · Quelle: stream-utils/destroy
+License: MIT · Source: stream-utils/destroy
 
 ```text
 The MIT License (MIT)
@@ -6993,7 +7428,7 @@ THE SOFTWARE.
 
 ### detect-libc 2.1.2
 
-Lizenz: Apache-2.0 · Quelle: git://github.com/lovell/detect-libc
+License: Apache-2.0 · Source: git://github.com/lovell/detect-libc
 
 ```text
 Apache License
@@ -7201,7 +7636,7 @@ Apache License
 
 ### dnssd-advertise 1.1.6
 
-Lizenz: MIT · Quelle: https://github.com/kitten/dnssd-advertise
+License: MIT · Source: https://github.com/kitten/dnssd-advertise
 
 ```text
 MIT License
@@ -7230,7 +7665,7 @@ SOFTWARE.
 
 ### dom-serializer 2.0.0
 
-Lizenz: MIT · Quelle: git://github.com/cheeriojs/dom-serializer
+License: MIT · Source: git://github.com/cheeriojs/dom-serializer
 
 ```text
 License
@@ -7248,7 +7683,7 @@ THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### domelementtype 2.3.0
 
-Lizenz: BSD-2-Clause · Quelle: git://github.com/fb55/domelementtype
+License: BSD-2-Clause · Source: git://github.com/fb55/domelementtype
 
 ```text
 Copyright (c) Felix Böhm
@@ -7266,7 +7701,7 @@ EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ### domhandler 5.0.3
 
-Lizenz: BSD-2-Clause · Quelle: git://github.com/fb55/domhandler
+License: BSD-2-Clause · Source: git://github.com/fb55/domhandler
 
 ```text
 Copyright (c) Felix Böhm
@@ -7284,7 +7719,7 @@ EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ### domutils 3.2.2
 
-Lizenz: BSD-2-Clause · Quelle: git://github.com/fb55/domutils
+License: BSD-2-Clause · Source: git://github.com/fb55/domutils
 
 ```text
 Copyright (c) Felix Böhm
@@ -7302,7 +7737,7 @@ EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ### ee-first 1.1.1
 
-Lizenz: MIT · Quelle: jonathanong/ee-first
+License: MIT · Source: jonathanong/ee-first
 
 ```text
 The MIT License (MIT)
@@ -7330,7 +7765,7 @@ THE SOFTWARE.
 
 ### electron-to-chromium 1.5.513
 
-Lizenz: ISC · Quelle: https://github.com/Kilian/electron-to-chromium
+License: ISC · Source: https://github.com/Kilian/electron-to-chromium
 
 ```text
 Copyright 2018 Kilian Valkhof
@@ -7342,7 +7777,7 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
 
 ### emoji-regex 8.0.0
 
-Lizenz: MIT · Quelle: https://github.com/mathiasbynens/emoji-regex
+License: MIT · Source: https://github.com/mathiasbynens/emoji-regex
 
 ```text
 Copyright Mathias Bynens <https://mathiasbynens.be/>
@@ -7369,7 +7804,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### encodeurl 1.0.4
 
-Lizenz: MIT · Quelle: pillarjs/encodeurl
+License: MIT · Source: pillarjs/encodeurl
 
 ```text
 (The MIT License)
@@ -7398,7 +7833,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### encodeurl 2.0.3
 
-Lizenz: MIT · Quelle: pillarjs/encodeurl
+License: MIT · Source: pillarjs/encodeurl
 
 ```text
 (The MIT License)
@@ -7427,7 +7862,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### entities 4.5.0
 
-Lizenz: BSD-2-Clause · Quelle: git://github.com/fb55/entities
+License: BSD-2-Clause · Source: git://github.com/fb55/entities
 
 ```text
 Copyright (c) Felix Böhm
@@ -7445,7 +7880,7 @@ EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ### error-stack-parser 2.1.4
 
-Lizenz: MIT · Quelle: git://github.com/stacktracejs/error-stack-parser
+License: MIT · Source: git://github.com/stacktracejs/error-stack-parser
 
 ```text
 Copyright (c) 2017 Eric Wendelin and other contributors
@@ -7471,7 +7906,7 @@ SOFTWARE.
 
 ### es-errors 1.3.0
 
-Lizenz: MIT · Quelle: https://github.com/ljharb/es-errors
+License: MIT · Source: https://github.com/ljharb/es-errors
 
 ```text
 MIT License
@@ -7499,7 +7934,7 @@ SOFTWARE.
 
 ### escalade 3.2.0
 
-Lizenz: MIT · Quelle: lukeed/escalade
+License: MIT · Source: lukeed/escalade
 
 ```text
 MIT License
@@ -7515,7 +7950,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### escape-html 1.0.3
 
-Lizenz: MIT · Quelle: component/escape-html
+License: MIT · Source: component/escape-html
 
 ```text
 (The MIT License)
@@ -7546,7 +7981,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### escape-string-regexp 1.0.5
 
-Lizenz: MIT · Quelle: sindresorhus/escape-string-regexp
+License: MIT · Source: sindresorhus/escape-string-regexp
 
 ```text
 The MIT License (MIT)
@@ -7574,7 +8009,7 @@ THE SOFTWARE.
 
 ### escape-string-regexp 4.0.0
 
-Lizenz: MIT · Quelle: sindresorhus/escape-string-regexp
+License: MIT · Source: sindresorhus/escape-string-regexp
 
 ```text
 MIT License
@@ -7590,7 +8025,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### etag 1.8.1
 
-Lizenz: MIT · Quelle: jshttp/etag
+License: MIT · Source: jshttp/etag
 
 ```text
 (The MIT License)
@@ -7619,7 +8054,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### event-target-shim 5.0.1
 
-Lizenz: MIT · Quelle: https://github.com/mysticatea/event-target-shim
+License: MIT · Source: https://github.com/mysticatea/event-target-shim
 
 ```text
 The MIT License (MIT)
@@ -7647,7 +8082,7 @@ SOFTWARE.
 
 ### expo 58.1.4
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -7675,7 +8110,7 @@ SOFTWARE.
 
 ### expo-application 58.1.2
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -7703,7 +8138,63 @@ SOFTWARE.
 
 ### expo-asset 58.0.21
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
+
+```text
+The MIT License (MIT)
+
+Copyright (c) 2015-present 650 Industries, Inc. (aka Expo)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### expo-build-properties 58.0.12
+
+License: MIT · Source: https://github.com/expo/expo
+
+```text
+The MIT License (MIT)
+
+Copyright (c) 2015-present 650 Industries, Inc. (aka Expo)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### expo-clipboard 58.0.4
+
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -7731,7 +8222,7 @@ SOFTWARE.
 
 ### expo-constants 58.0.16
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -7759,7 +8250,7 @@ SOFTWARE.
 
 ### expo-document-picker 58.0.5
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -7787,7 +8278,7 @@ SOFTWARE.
 
 ### expo-file-system 58.0.18
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -7815,7 +8306,7 @@ SOFTWARE.
 
 ### expo-font 58.0.12
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -7843,7 +8334,35 @@ SOFTWARE.
 
 ### expo-glass-effect 58.0.6
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
+
+```text
+The MIT License (MIT)
+
+Copyright (c) 2015-present 650 Industries, Inc. (aka Expo)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### expo-haptics 58.0.8
+
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -7871,7 +8390,7 @@ SOFTWARE.
 
 ### expo-image-loader 58.0.3
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -7899,7 +8418,7 @@ SOFTWARE.
 
 ### expo-image-picker 58.0.10
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -7927,7 +8446,7 @@ SOFTWARE.
 
 ### expo-keep-awake 58.0.4
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -7955,7 +8474,7 @@ SOFTWARE.
 
 ### expo-linking 58.0.17
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -7983,7 +8502,35 @@ SOFTWARE.
 
 ### expo-local-authentication 58.0.3
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
+
+```text
+The MIT License (MIT)
+
+Copyright (c) 2015-present 650 Industries, Inc. (aka Expo)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### expo-media-library 58.0.15
+
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -8011,7 +8558,7 @@ SOFTWARE.
 
 ### expo-modules-autolinking 58.1.0
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -8039,7 +8586,7 @@ SOFTWARE.
 
 ### expo-modules-cli 0.5.0
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -8067,7 +8614,7 @@ SOFTWARE.
 
 ### expo-modules-core 58.2.3
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -8095,7 +8642,7 @@ SOFTWARE.
 
 ### expo-modules-jsi 58.0.24
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -8123,7 +8670,7 @@ SOFTWARE.
 
 ### expo-modules-macros 0.33.0
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo-modules-macros
+License: MIT · Source: https://github.com/expo/expo-modules-macros
 
 ```text
 The MIT License (MIT)
@@ -8151,7 +8698,7 @@ SOFTWARE.
 
 ### expo-notifications 58.1.12
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -8179,11 +8726,11 @@ SOFTWARE.
 
 ### expo-router 58.1.1
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ### expo-secure-store 58.0.4
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -8211,7 +8758,35 @@ SOFTWARE.
 
 ### expo-server 58.1.2
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
+
+```text
+The MIT License (MIT)
+
+Copyright (c) 2015-present 650 Industries, Inc. (aka Expo)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### expo-sharing 58.0.25
+
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -8239,7 +8814,7 @@ SOFTWARE.
 
 ### expo-speech-recognition 58.2.0
 
-Lizenz: MIT · Quelle: https://github.com/jamsch/expo-speech-recognition
+License: MIT · Source: https://github.com/jamsch/expo-speech-recognition
 
 ```text
 MIT License
@@ -8267,7 +8842,7 @@ SOFTWARE.
 
 ### expo-splash-screen 58.0.15
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -8295,7 +8870,7 @@ SOFTWARE.
 
 ### expo-status-bar 58.0.6
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -8323,7 +8898,7 @@ SOFTWARE.
 
 ### expo-system-ui 58.0.7
 
-Lizenz: MIT · Quelle: https://github.com/expo/expo
+License: MIT · Source: https://github.com/expo/expo
 
 ```text
 The MIT License (MIT)
@@ -8351,7 +8926,7 @@ SOFTWARE.
 
 ### exponential-backoff 3.1.3
 
-Lizenz: Apache-2.0 · Quelle: https://github.com/coveooss/exponential-backoff
+License: Apache-2.0 · Source: https://github.com/coveooss/exponential-backoff
 
 ```text
 Apache License
@@ -8559,11 +9134,11 @@ Apache License
 
 ### fb-dotslash 0.5.8
 
-Lizenz: (MIT OR Apache-2.0) · Quelle: https://github.com/facebook/dotslash
+License: (MIT OR Apache-2.0) · Source: https://github.com/facebook/dotslash
 
 ### fb-watchman 2.0.4
 
-Lizenz: MIT · Quelle: git@github.com:facebook/watchman
+License: MIT · Source: git@github.com:facebook/watchman
 
 ```text
 MIT License
@@ -8591,7 +9166,7 @@ SOFTWARE.
 
 ### fdir 6.5.0
 
-Lizenz: MIT · Quelle: https://github.com/thecodrr/fdir
+License: MIT · Source: https://github.com/thecodrr/fdir
 
 ```text
 Copyright 2023 Abdullah Atta
@@ -8605,7 +9180,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### fetch-nodeshim 0.4.12
 
-Lizenz: MIT · Quelle: https://github.com/kitten/fetch-nodeshim
+License: MIT · Source: https://github.com/kitten/fetch-nodeshim
 
 ```text
 MIT License
@@ -8637,7 +9212,7 @@ SOFTWARE.
 
 ### finalhandler 1.1.2
 
-Lizenz: MIT · Quelle: pillarjs/finalhandler
+License: MIT · Source: pillarjs/finalhandler
 
 ```text
 (The MIT License)
@@ -8666,7 +9241,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### flow-enums-runtime 0.0.6
 
-Lizenz: MIT · Quelle: https://github.com/facebook/flow
+License: MIT · Source: https://github.com/facebook/flow
 
 ```text
 MIT License
@@ -8694,31 +9269,31 @@ SOFTWARE.
 
 ### flow-estree 0.327.0
 
-Lizenz: MIT · Quelle: https://github.com/facebook/flow
+License: MIT · Source: https://github.com/facebook/flow
 
 ### flow-estree 0.336.0
 
-Lizenz: MIT · Quelle: https://github.com/facebook/flow
+License: MIT · Source: https://github.com/facebook/flow
 
 ### flow-estree 0.340.0
 
-Lizenz: MIT · Quelle: https://github.com/meta/flow
+License: MIT · Source: https://github.com/meta/flow
 
 ### flow-parser 0.327.0
 
-Lizenz: MIT · Quelle: https://github.com/facebook/flow
+License: MIT · Source: https://github.com/facebook/flow
 
 ### flow-parser 0.336.0
 
-Lizenz: MIT · Quelle: https://github.com/facebook/flow
+License: MIT · Source: https://github.com/facebook/flow
 
 ### flow-parser 0.340.0
 
-Lizenz: MIT · Quelle: https://github.com/meta/flow
+License: MIT · Source: https://github.com/meta/flow
 
 ### fresh 0.5.2
 
-Lizenz: MIT · Quelle: jshttp/fresh
+License: MIT · Source: jshttp/fresh
 
 ```text
 (The MIT License)
@@ -8748,7 +9323,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### function-bind 1.1.2
 
-Lizenz: MIT · Quelle: https://github.com/Raynos/function-bind
+License: MIT · Source: https://github.com/Raynos/function-bind
 
 ```text
 Copyright (c) 2013 Raynos.
@@ -8774,7 +9349,7 @@ THE SOFTWARE.
 
 ### gensync 1.0.0-beta.2
 
-Lizenz: MIT · Quelle: https://github.com/loganfsmyth/gensync
+License: MIT · Source: https://github.com/loganfsmyth/gensync
 
 ```text
 Copyright 2018 Logan Smyth <loganfsmyth@gmail.com>
@@ -8788,7 +9363,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### get-caller-file 2.0.5
 
-Lizenz: ISC · Quelle: https://github.com/stefanpenner/get-caller-file
+License: ISC · Source: https://github.com/stefanpenner/get-caller-file
 
 ```text
 ISC License (ISC)
@@ -8801,7 +9376,7 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
 
 ### graceful-fs 4.2.12
 
-Lizenz: BlueOak-1.0.0 · Quelle: https://github.com/isaacs/node-graceful-fs
+License: BlueOak-1.0.0 · Source: https://github.com/isaacs/node-graceful-fs
 
 ```text
 # Blue Oak Model License
@@ -8863,7 +9438,7 @@ software or this license, under any kind of legal claim.***
 
 ### has-flag 3.0.0
 
-Lizenz: MIT · Quelle: sindresorhus/has-flag
+License: MIT · Source: sindresorhus/has-flag
 
 ```text
 MIT License
@@ -8879,7 +9454,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### has-flag 4.0.0
 
-Lizenz: MIT · Quelle: sindresorhus/has-flag
+License: MIT · Source: sindresorhus/has-flag
 
 ```text
 MIT License
@@ -8895,7 +9470,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### hasown 2.0.4
 
-Lizenz: MIT · Quelle: https://github.com/inspect-js/hasOwn
+License: MIT · Source: https://github.com/inspect-js/hasOwn
 
 ```text
 MIT License
@@ -8923,11 +9498,11 @@ SOFTWARE.
 
 ### hermes-compiler 260318099.0.5
 
-Lizenz: MIT · Quelle: ssh://git@github.com/facebook/hermes
+License: MIT · Source: ssh://git@github.com/facebook/hermes
 
 ### hosted-git-info 7.0.2
 
-Lizenz: ISC · Quelle: https://github.com/npm/hosted-git-info
+License: ISC · Source: https://github.com/npm/hosted-git-info
 
 ```text
 Copyright (c) 2015, Rebecca Turner
@@ -8947,7 +9522,7 @@ PERFORMANCE OF THIS SOFTWARE.
 
 ### http-errors 2.0.1
 
-Lizenz: MIT · Quelle: jshttp/http-errors
+License: MIT · Source: jshttp/http-errors
 
 ```text
 The MIT License (MIT)
@@ -8976,7 +9551,7 @@ THE SOFTWARE.
 
 ### https-proxy-agent 7.0.6
 
-Lizenz: MIT · Quelle: https://github.com/TooTallNate/proxy-agents
+License: MIT · Source: https://github.com/TooTallNate/proxy-agents
 
 ```text
 (The MIT License)
@@ -9005,7 +9580,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### ignore 5.3.2
 
-Lizenz: MIT · Quelle: git@github.com:kaelzhang/node-ignore
+License: MIT · Source: git@github.com:kaelzhang/node-ignore
 
 ```text
 Copyright (c) 2013 Kael Zhang <i@kael.me>, contributors
@@ -9033,7 +9608,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### inherits 2.0.4
 
-Lizenz: ISC · Quelle: git://github.com/isaacs/inherits
+License: ISC · Source: git://github.com/isaacs/inherits
 
 ```text
 The ISC License
@@ -9055,7 +9630,7 @@ PERFORMANCE OF THIS SOFTWARE.
 
 ### invariant 2.2.4
 
-Lizenz: MIT · Quelle: https://github.com/zertosh/invariant
+License: MIT · Source: https://github.com/zertosh/invariant
 
 ```text
 MIT License
@@ -9083,7 +9658,7 @@ SOFTWARE.
 
 ### is-core-module 2.19.0
 
-Lizenz: MIT · Quelle: https://github.com/inspect-js/is-core-module
+License: MIT · Source: https://github.com/inspect-js/is-core-module
 
 ```text
 The MIT License (MIT)
@@ -9110,7 +9685,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### is-docker 2.2.1
 
-Lizenz: MIT · Quelle: sindresorhus/is-docker
+License: MIT · Source: sindresorhus/is-docker
 
 ```text
 MIT License
@@ -9126,7 +9701,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### is-fullwidth-code-point 3.0.0
 
-Lizenz: MIT · Quelle: sindresorhus/is-fullwidth-code-point
+License: MIT · Source: sindresorhus/is-fullwidth-code-point
 
 ```text
 MIT License
@@ -9142,7 +9717,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### is-wsl 2.2.0
 
-Lizenz: MIT · Quelle: sindresorhus/is-wsl
+License: MIT · Source: sindresorhus/is-wsl
 
 ```text
 MIT License
@@ -9158,7 +9733,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### isexe 2.0.0
 
-Lizenz: ISC · Quelle: https://github.com/isaacs/isexe
+License: ISC · Source: https://github.com/isaacs/isexe
 
 ```text
 The ISC License
@@ -9180,7 +9755,7 @@ IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ### jest-get-type 29.6.3
 
-Lizenz: MIT · Quelle: https://github.com/jestjs/jest
+License: MIT · Source: https://github.com/jestjs/jest
 
 ```text
 MIT License
@@ -9208,7 +9783,7 @@ SOFTWARE.
 
 ### jest-util 29.7.0
 
-Lizenz: MIT · Quelle: https://github.com/jestjs/jest
+License: MIT · Source: https://github.com/jestjs/jest
 
 ```text
 MIT License
@@ -9236,7 +9811,7 @@ SOFTWARE.
 
 ### jest-validate 29.7.0
 
-Lizenz: MIT · Quelle: https://github.com/jestjs/jest
+License: MIT · Source: https://github.com/jestjs/jest
 
 ```text
 MIT License
@@ -9264,7 +9839,7 @@ SOFTWARE.
 
 ### jest-worker 29.7.0
 
-Lizenz: MIT · Quelle: https://github.com/jestjs/jest
+License: MIT · Source: https://github.com/jestjs/jest
 
 ```text
 MIT License
@@ -9292,11 +9867,11 @@ SOFTWARE.
 
 ### jimp-compact 0.16.1
 
-Lizenz: MIT · Quelle: nuxt-community/jimp-compact
+License: MIT · Source: nuxt-community/jimp-compact
 
 ### js-tokens 4.0.0
 
-Lizenz: MIT · Quelle: lydell/js-tokens
+License: MIT · Source: lydell/js-tokens
 
 ```text
 The MIT License (MIT)
@@ -9324,7 +9899,7 @@ THE SOFTWARE.
 
 ### js-yaml 4.3.3
 
-Lizenz: MIT · Quelle: nodeca/js-yaml
+License: MIT · Source: nodeca/js-yaml
 
 ```text
 (The MIT License)
@@ -9352,7 +9927,7 @@ THE SOFTWARE.
 
 ### jsc-safe-url 0.2.4
 
-Lizenz: 0BSD · Quelle: https://github.com/robhogan/jsc-safe-url
+License: 0BSD · Source: https://github.com/robhogan/jsc-safe-url
 
 ```text
 Zero-Clause BSD
@@ -9372,7 +9947,7 @@ OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ### jsesc 3.1.0
 
-Lizenz: MIT · Quelle: https://github.com/mathiasbynens/jsesc
+License: MIT · Source: https://github.com/mathiasbynens/jsesc
 
 ```text
 Copyright Mathias Bynens <https://mathiasbynens.be/>
@@ -9399,7 +9974,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### json5 2.2.3
 
-Lizenz: MIT · Quelle: https://github.com/json5/json5
+License: MIT · Source: https://github.com/json5/json5
 
 ```text
 MIT License
@@ -9429,7 +10004,7 @@ SOFTWARE.
 
 ### kleur 3.0.3
 
-Lizenz: MIT · Quelle: lukeed/kleur
+License: MIT · Source: lukeed/kleur
 
 ```text
 The MIT License (MIT)
@@ -9457,7 +10032,7 @@ THE SOFTWARE.
 
 ### lan-network 0.2.1
 
-Lizenz: MIT · Quelle: https://github.com/kitten/lan-network
+License: MIT · Source: https://github.com/kitten/lan-network
 
 ```text
 MIT License
@@ -9485,7 +10060,7 @@ SOFTWARE.
 
 ### leven 3.1.0
 
-Lizenz: MIT · Quelle: sindresorhus/leven
+License: MIT · Source: sindresorhus/leven
 
 ```text
 MIT License
@@ -9501,7 +10076,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### lightningcss 1.33.0
 
-Lizenz: MPL-2.0 · Quelle: https://github.com/parcel-bundler/lightningcss
+License: MPL-2.0 · Source: https://github.com/parcel-bundler/lightningcss
 
 ```text
 Mozilla Public License Version 2.0
@@ -9879,9 +10454,389 @@ This Source Code Form is "Incompatible With Secondary Licenses", as
 defined by the Mozilla Public License, v. 2.0.
 ```
 
-### lightningcss-darwin-arm64 1.33.0
+### lightningcss-linux-x64-gnu 1.33.0
 
-Lizenz: MPL-2.0 · Quelle: https://github.com/parcel-bundler/lightningcss
+License: MPL-2.0 · Source: https://github.com/parcel-bundler/lightningcss
+
+```text
+Mozilla Public License Version 2.0
+==================================
+
+1. Definitions
+--------------
+
+1.1. "Contributor"
+means each individual or legal entity that creates, contributes to
+the creation of, or owns Covered Software.
+
+1.2. "Contributor Version"
+means the combination of the Contributions of others (if any) used
+by a Contributor and that particular Contributor's Contribution.
+
+1.3. "Contribution"
+means Covered Software of a particular Contributor.
+
+1.4. "Covered Software"
+means Source Code Form to which the initial Contributor has attached
+the notice in Exhibit A, the Executable Form of such Source Code
+Form, and Modifications of such Source Code Form, in each case
+including portions thereof.
+
+1.5. "Incompatible With Secondary Licenses"
+means
+
+(a) that the initial Contributor has attached the notice described
+in Exhibit B to the Covered Software; or
+
+(b) that the Covered Software was made available under the terms of
+version 1.1 or earlier of the License, but not also under the
+terms of a Secondary License.
+
+1.6. "Executable Form"
+means any form of the work other than Source Code Form.
+
+1.7. "Larger Work"
+means a work that combines Covered Software with other material, in
+a separate file or files, that is not Covered Software.
+
+1.8. "License"
+means this document.
+
+1.9. "Licensable"
+means having the right to grant, to the maximum extent possible,
+whether at the time of the initial grant or subsequently, any and
+all of the rights conveyed by this License.
+
+1.10. "Modifications"
+means any of the following:
+
+(a) any file in Source Code Form that results from an addition to,
+deletion from, or modification of the contents of Covered
+Software; or
+
+(b) any new file in Source Code Form that contains any Covered
+Software.
+
+1.11. "Patent Claims" of a Contributor
+means any patent claim(s), including without limitation, method,
+process, and apparatus claims, in any patent Licensable by such
+Contributor that would be infringed, but for the grant of the
+License, by the making, using, selling, offering for sale, having
+made, import, or transfer of either its Contributions or its
+Contributor Version.
+
+1.12. "Secondary License"
+means either the GNU General Public License, Version 2.0, the GNU
+Lesser General Public License, Version 2.1, the GNU Affero General
+Public License, Version 3.0, or any later versions of those
+licenses.
+
+1.13. "Source Code Form"
+means the form of the work preferred for making modifications.
+
+1.14. "You" (or "Your")
+means an individual or a legal entity exercising rights under this
+License. For legal entities, "You" includes any entity that
+controls, is controlled by, or is under common control with You. For
+purposes of this definition, "control" means (a) the power, direct
+or indirect, to cause the direction or management of such entity,
+whether by contract or otherwise, or (b) ownership of more than
+fifty percent (50%) of the outstanding shares or beneficial
+ownership of such entity.
+
+2. License Grants and Conditions
+--------------------------------
+
+2.1. Grants
+
+Each Contributor hereby grants You a world-wide, royalty-free,
+non-exclusive license:
+
+(a) under intellectual property rights (other than patent or trademark)
+Licensable by such Contributor to use, reproduce, make available,
+modify, display, perform, distribute, and otherwise exploit its
+Contributions, either on an unmodified basis, with Modifications, or
+as part of a Larger Work; and
+
+(b) under Patent Claims of such Contributor to make, use, sell, offer
+for sale, have made, import, and otherwise transfer either its
+Contributions or its Contributor Version.
+
+2.2. Effective Date
+
+The licenses granted in Section 2.1 with respect to any Contribution
+become effective for each Contribution on the date the Contributor first
+distributes such Contribution.
+
+2.3. Limitations on Grant Scope
+
+The licenses granted in this Section 2 are the only rights granted under
+this License. No additional rights or licenses will be implied from the
+distribution or licensing of Covered Software under this License.
+Notwithstanding Section 2.1(b) above, no patent license is granted by a
+Contributor:
+
+(a) for any code that a Contributor has removed from Covered Software;
+or
+
+(b) for infringements caused by: (i) Your and any other third party's
+modifications of Covered Software, or (ii) the combination of its
+Contributions with other software (except as part of its Contributor
+Version); or
+
+(c) under Patent Claims infringed by Covered Software in the absence of
+its Contributions.
+
+This License does not grant any rights in the trademarks, service marks,
+or logos of any Contributor (except as may be necessary to comply with
+the notice requirements in Section 3.4).
+
+2.4. Subsequent Licenses
+
+No Contributor makes additional grants as a result of Your choice to
+distribute the Covered Software under a subsequent version of this
+License (see Section 10.2) or under the terms of a Secondary License (if
+permitted under the terms of Section 3.3).
+
+2.5. Representation
+
+Each Contributor represents that the Contributor believes its
+Contributions are its original creation(s) or it has sufficient rights
+to grant the rights to its Contributions conveyed by this License.
+
+2.6. Fair Use
+
+This License is not intended to limit any rights You have under
+applicable copyright doctrines of fair use, fair dealing, or other
+equivalents.
+
+2.7. Conditions
+
+Sections 3.1, 3.2, 3.3, and 3.4 are conditions of the licenses granted
+in Section 2.1.
+
+3. Responsibilities
+-------------------
+
+3.1. Distribution of Source Form
+
+All distribution of Covered Software in Source Code Form, including any
+Modifications that You create or to which You contribute, must be under
+the terms of this License. You must inform recipients that the Source
+Code Form of the Covered Software is governed by the terms of this
+License, and how they can obtain a copy of this License. You may not
+attempt to alter or restrict the recipients' rights in the Source Code
+Form.
+
+3.2. Distribution of Executable Form
+
+If You distribute Covered Software in Executable Form then:
+
+(a) such Covered Software must also be made available in Source Code
+Form, as described in Section 3.1, and You must inform recipients of
+the Executable Form how they can obtain a copy of such Source Code
+Form by reasonable means in a timely manner, at a charge no more
+than the cost of distribution to the recipient; and
+
+(b) You may distribute such Executable Form under the terms of this
+License, or sublicense it under different terms, provided that the
+license for the Executable Form does not attempt to limit or alter
+the recipients' rights in the Source Code Form under this License.
+
+3.3. Distribution of a Larger Work
+
+You may create and distribute a Larger Work under terms of Your choice,
+provided that You also comply with the requirements of this License for
+the Covered Software. If the Larger Work is a combination of Covered
+Software with a work governed by one or more Secondary Licenses, and the
+Covered Software is not Incompatible With Secondary Licenses, this
+License permits You to additionally distribute such Covered Software
+under the terms of such Secondary License(s), so that the recipient of
+the Larger Work may, at their option, further distribute the Covered
+Software under the terms of either this License or such Secondary
+License(s).
+
+3.4. Notices
+
+You may not remove or alter the substance of any license notices
+(including copyright notices, patent notices, disclaimers of warranty,
+or limitations of liability) contained within the Source Code Form of
+the Covered Software, except that You may alter any license notices to
+the extent required to remedy known factual inaccuracies.
+
+3.5. Application of Additional Terms
+
+You may choose to offer, and to charge a fee for, warranty, support,
+indemnity or liability obligations to one or more recipients of Covered
+Software. However, You may do so only on Your own behalf, and not on
+behalf of any Contributor. You must make it absolutely clear that any
+such warranty, support, indemnity, or liability obligation is offered by
+You alone, and You hereby agree to indemnify every Contributor for any
+liability incurred by such Contributor as a result of warranty, support,
+indemnity or liability terms You offer. You may include additional
+disclaimers of warranty and limitations of liability specific to any
+jurisdiction.
+
+4. Inability to Comply Due to Statute or Regulation
+---------------------------------------------------
+
+If it is impossible for You to comply with any of the terms of this
+License with respect to some or all of the Covered Software due to
+statute, judicial order, or regulation then You must: (a) comply with
+the terms of this License to the maximum extent possible; and (b)
+describe the limitations and the code they affect. Such description must
+be placed in a text file included with all distributions of the Covered
+Software under this License. Except to the extent prohibited by statute
+or regulation, such description must be sufficiently detailed for a
+recipient of ordinary skill to be able to understand it.
+
+5. Termination
+--------------
+
+5.1. The rights granted under this License will terminate automatically
+if You fail to comply with any of its terms. However, if You become
+compliant, then the rights granted under this License from a particular
+Contributor are reinstated (a) provisionally, unless and until such
+Contributor explicitly and finally terminates Your grants, and (b) on an
+ongoing basis, if such Contributor fails to notify You of the
+non-compliance by some reasonable means prior to 60 days after You have
+come back into compliance. Moreover, Your grants from a particular
+Contributor are reinstated on an ongoing basis if such Contributor
+notifies You of the non-compliance by some reasonable means, this is the
+first time You have received notice of non-compliance with this License
+from such Contributor, and You become compliant prior to 30 days after
+Your receipt of the notice.
+
+5.2. If You initiate litigation against any entity by asserting a patent
+infringement claim (excluding declaratory judgment actions,
+counter-claims, and cross-claims) alleging that a Contributor Version
+directly or indirectly infringes any patent, then the rights granted to
+You by any and all Contributors for the Covered Software under Section
+2.1 of this License shall terminate.
+
+5.3. In the event of termination under Sections 5.1 or 5.2 above, all
+end user license agreements (excluding distributors and resellers) which
+have been validly granted by You or Your distributors under this License
+prior to termination shall survive termination.
+
+************************************************************************
+* *
+* 6. Disclaimer of Warranty *
+* ------------------------- *
+* *
+* Covered Software is provided under this License on an "as is" *
+* basis, without warranty of any kind, either expressed, implied, or *
+* statutory, including, without limitation, warranties that the *
+* Covered Software is free of defects, merchantable, fit for a *
+* particular purpose or non-infringing. The entire risk as to the *
+* quality and performance of the Covered Software is with You. *
+* Should any Covered Software prove defective in any respect, You *
+* (not any Contributor) assume the cost of any necessary servicing, *
+* repair, or correction. This disclaimer of warranty constitutes an *
+* essential part of this License. No use of any Covered Software is *
+* authorized under this License except under this disclaimer. *
+* *
+************************************************************************
+
+************************************************************************
+* *
+* 7. Limitation of Liability *
+* -------------------------- *
+* *
+* Under no circumstances and under no legal theory, whether tort *
+* (including negligence), contract, or otherwise, shall any *
+* Contributor, or anyone who distributes Covered Software as *
+* permitted above, be liable to You for any direct, indirect, *
+* special, incidental, or consequential damages of any character *
+* including, without limitation, damages for lost profits, loss of *
+* goodwill, work stoppage, computer failure or malfunction, or any *
+* and all other commercial damages or losses, even if such party *
+* shall have been informed of the possibility of such damages. This *
+* limitation of liability shall not apply to liability for death or *
+* personal injury resulting from such party's negligence to the *
+* extent applicable law prohibits such limitation. Some *
+* jurisdictions do not allow the exclusion or limitation of *
+* incidental or consequential damages, so this exclusion and *
+* limitation may not apply to You. *
+* *
+************************************************************************
+
+8. Litigation
+-------------
+
+Any litigation relating to this License may be brought only in the
+courts of a jurisdiction where the defendant maintains its principal
+place of business and such litigation shall be governed by laws of that
+jurisdiction, without reference to its conflict-of-law provisions.
+Nothing in this Section shall prevent a party's ability to bring
+cross-claims or counter-claims.
+
+9. Miscellaneous
+----------------
+
+This License represents the complete agreement concerning the subject
+matter hereof. If any provision of this License is held to be
+unenforceable, such provision shall be reformed only to the extent
+necessary to make it enforceable. Any law or regulation which provides
+that the language of a contract shall be construed against the drafter
+shall not be used to construe this License against a Contributor.
+
+10. Versions of the License
+---------------------------
+
+10.1. New Versions
+
+Mozilla Foundation is the license steward. Except as provided in Section
+10.3, no one other than the license steward has the right to modify or
+publish new versions of this License. Each version will be given a
+distinguishing version number.
+
+10.2. Effect of New Versions
+
+You may distribute the Covered Software under the terms of the version
+of the License under which You originally received the Covered Software,
+or under the terms of any subsequent version published by the license
+steward.
+
+10.3. Modified Versions
+
+If you create software not governed by this License, and you want to
+create a new license for such software, you may create and use a
+modified version of this License if you rename the license and remove
+any references to the name of the license steward (except to note that
+such modified license differs from this License).
+
+10.4. Distributing Source Code Form that is Incompatible With Secondary
+Licenses
+
+If You choose to distribute Source Code Form that is Incompatible With
+Secondary Licenses under the terms of this version of the License, the
+notice described in Exhibit B of this License must be attached.
+
+Exhibit A - Source Code Form License Notice
+-------------------------------------------
+
+This Source Code Form is subject to the terms of the Mozilla Public
+License, v. 2.0. If a copy of the MPL was not distributed with this
+file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+If it is not possible or desirable to put the notice in a particular
+file, then You may include the notice in a location (such as a LICENSE
+file in a relevant directory) where a recipient would be likely to look
+for such a notice.
+
+You may add additional accurate notices of copyright ownership.
+
+Exhibit B - "Incompatible With Secondary Licenses" Notice
+---------------------------------------------------------
+
+This Source Code Form is "Incompatible With Secondary Licenses", as
+defined by the Mozilla Public License, v. 2.0.
+```
+
+### lightningcss-linux-x64-musl 1.33.0
+
+License: MPL-2.0 · Source: https://github.com/parcel-bundler/lightningcss
 
 ```text
 Mozilla Public License Version 2.0
@@ -10261,7 +11216,7 @@ defined by the Mozilla Public License, v. 2.0.
 
 ### lodash.debounce 4.0.8
 
-Lizenz: MIT · Quelle: lodash/lodash
+License: MIT · Source: lodash/lodash
 
 ```text
 Copyright jQuery Foundation and other contributors <https://jquery.org/>
@@ -10315,7 +11270,7 @@ terms above.
 
 ### lodash.throttle 4.1.1
 
-Lizenz: MIT · Quelle: lodash/lodash
+License: MIT · Source: lodash/lodash
 
 ```text
 Copyright jQuery Foundation and other contributors <https://jquery.org/>
@@ -10369,7 +11324,7 @@ terms above.
 
 ### log-symbols 2.2.0
 
-Lizenz: MIT · Quelle: sindresorhus/log-symbols
+License: MIT · Source: sindresorhus/log-symbols
 
 ```text
 MIT License
@@ -10385,7 +11340,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### loose-envify 1.4.0
 
-Lizenz: MIT · Quelle: git://github.com/zertosh/loose-envify
+License: MIT · Source: git://github.com/zertosh/loose-envify
 
 ```text
 The MIT License (MIT)
@@ -10413,7 +11368,7 @@ THE SOFTWARE.
 
 ### lru-cache 10.4.3
 
-Lizenz: ISC · Quelle: git://github.com/isaacs/node-lru-cache
+License: ISC · Source: git://github.com/isaacs/node-lru-cache
 
 ```text
 The ISC License
@@ -10435,7 +11390,7 @@ IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ### lru-cache 5.1.1
 
-Lizenz: ISC · Quelle: git://github.com/isaacs/node-lru-cache
+License: ISC · Source: git://github.com/isaacs/node-lru-cache
 
 ```text
 The ISC License
@@ -10457,7 +11412,7 @@ IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ### lucide-react-native 1.94.0
 
-Lizenz: ISC · Quelle: https://github.com/lucide-icons/lucide
+License: ISC · Source: https://github.com/lucide-icons/lucide
 
 ```text
 ISC License
@@ -10505,9 +11460,60 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+### marked 18.4.4
+
+License: MIT · Source: https://github.com/markedjs/marked
+
+```text
+# License information
+
+## Contribution License Agreement
+
+If you contribute code to this project, you are implicitly allowing your code
+to be distributed under the MIT license. You are also implicitly verifying that
+all code is your original work. `</legalese>`
+
+## Marked
+
+Copyright (c) 2018+, MarkedJS (https://github.com/markedjs/)
+Copyright (c) 2011-2018, Christopher Jeffrey (https://github.com/chjj/)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+## Markdown
+
+Copyright © 2004, John Gruber
+http://daringfireball.net/
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+* Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+* Neither the name “Markdown” nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
+
+This software is provided by the copyright holders and contributors “as is” and any express or implied warranties, including, but not limited to, the implied warranties of merchantability and fitness for a particular purpose are disclaimed. In no event shall the copyright owner or contributors be liable for any direct, indirect, incidental, special, exemplary, or consequential damages (including, but not limited to, procurement of substitute goods or services; loss of use, data, or profits; or business interruption) however caused and on any theory of liability, whether in contract, strict liability, or tort (including negligence or otherwise) arising in any way out of the use of this software, even if advised of the possibility of such damage.
+```
+
 ### mdn-data 2.0.14
 
-Lizenz: CC0-1.0 · Quelle: https://github.com/mdn/data
+License: CC0-1.0 · Source: https://github.com/mdn/data
 
 ```text
 CC0 1.0 Universal
@@ -10630,7 +11636,7 @@ For more information, please see
 
 ### memoize-one 5.2.1
 
-Lizenz: MIT · Quelle: https://github.com/alexreardon/memoize-one
+License: MIT · Source: https://github.com/alexreardon/memoize-one
 
 ```text
 MIT License
@@ -10658,7 +11664,7 @@ SOFTWARE.
 
 ### merge-stream 2.0.0
 
-Lizenz: MIT · Quelle: grncdr/merge-stream
+License: MIT · Source: grncdr/merge-stream
 
 ```text
 The MIT License (MIT)
@@ -10686,119 +11692,119 @@ THE SOFTWARE.
 
 ### metro 0.87.4
 
-Lizenz: MIT · Quelle: https://github.com/react/metro
+License: MIT · Source: https://github.com/react/metro
 
 ### metro 0.88.2
 
-Lizenz: MIT · Quelle: https://github.com/react/metro
+License: MIT · Source: https://github.com/react/metro
 
 ### metro-babel-transformer 0.87.4
 
-Lizenz: MIT · Quelle: https://github.com/react/metro
+License: MIT · Source: https://github.com/react/metro
 
 ### metro-babel-transformer 0.88.2
 
-Lizenz: MIT · Quelle: https://github.com/react/metro
+License: MIT · Source: https://github.com/react/metro
 
 ### metro-cache 0.87.4
 
-Lizenz: MIT · Quelle: https://github.com/react/metro
+License: MIT · Source: https://github.com/react/metro
 
 ### metro-cache 0.88.2
 
-Lizenz: MIT · Quelle: https://github.com/react/metro
+License: MIT · Source: https://github.com/react/metro
 
 ### metro-cache-key 0.87.4
 
-Lizenz: MIT · Quelle: https://github.com/react/metro
+License: MIT · Source: https://github.com/react/metro
 
 ### metro-cache-key 0.88.2
 
-Lizenz: MIT · Quelle: https://github.com/react/metro
+License: MIT · Source: https://github.com/react/metro
 
 ### metro-config 0.87.4
 
-Lizenz: MIT · Quelle: https://github.com/react/metro
+License: MIT · Source: https://github.com/react/metro
 
 ### metro-config 0.88.2
 
-Lizenz: MIT · Quelle: https://github.com/react/metro
+License: MIT · Source: https://github.com/react/metro
 
 ### metro-core 0.87.4
 
-Lizenz: MIT · Quelle: https://github.com/react/metro
+License: MIT · Source: https://github.com/react/metro
 
 ### metro-core 0.88.2
 
-Lizenz: MIT · Quelle: https://github.com/react/metro
+License: MIT · Source: https://github.com/react/metro
 
 ### metro-file-map 0.87.4
 
-Lizenz: MIT · Quelle: https://github.com/react/metro
+License: MIT · Source: https://github.com/react/metro
 
 ### metro-file-map 0.88.2
 
-Lizenz: MIT · Quelle: https://github.com/react/metro
+License: MIT · Source: https://github.com/react/metro
 
 ### metro-minify-terser 0.87.4
 
-Lizenz: MIT · Quelle: https://github.com/react/metro
+License: MIT · Source: https://github.com/react/metro
 
 ### metro-minify-terser 0.88.2
 
-Lizenz: MIT · Quelle: https://github.com/react/metro
+License: MIT · Source: https://github.com/react/metro
 
 ### metro-resolver 0.87.4
 
-Lizenz: MIT · Quelle: https://github.com/react/metro
+License: MIT · Source: https://github.com/react/metro
 
 ### metro-resolver 0.88.2
 
-Lizenz: MIT · Quelle: https://github.com/react/metro
+License: MIT · Source: https://github.com/react/metro
 
 ### metro-runtime 0.87.4
 
-Lizenz: MIT · Quelle: https://github.com/react/metro
+License: MIT · Source: https://github.com/react/metro
 
 ### metro-runtime 0.88.2
 
-Lizenz: MIT · Quelle: https://github.com/react/metro
+License: MIT · Source: https://github.com/react/metro
 
 ### metro-source-map 0.87.4
 
-Lizenz: MIT · Quelle: https://github.com/react/metro
+License: MIT · Source: https://github.com/react/metro
 
 ### metro-source-map 0.88.2
 
-Lizenz: MIT · Quelle: https://github.com/react/metro
+License: MIT · Source: https://github.com/react/metro
 
 ### metro-symbolicate 0.87.4
 
-Lizenz: MIT · Quelle: https://github.com/react/metro
+License: MIT · Source: https://github.com/react/metro
 
 ### metro-symbolicate 0.88.2
 
-Lizenz: MIT · Quelle: https://github.com/react/metro
+License: MIT · Source: https://github.com/react/metro
 
 ### metro-transform-plugins 0.87.4
 
-Lizenz: MIT · Quelle: https://github.com/react/metro
+License: MIT · Source: https://github.com/react/metro
 
 ### metro-transform-plugins 0.88.2
 
-Lizenz: MIT · Quelle: https://github.com/react/metro
+License: MIT · Source: https://github.com/react/metro
 
 ### metro-transform-worker 0.87.4
 
-Lizenz: MIT · Quelle: https://github.com/react/metro
+License: MIT · Source: https://github.com/react/metro
 
 ### metro-transform-worker 0.88.2
 
-Lizenz: MIT · Quelle: https://github.com/react/metro
+License: MIT · Source: https://github.com/react/metro
 
 ### mime 1.6.0
 
-Lizenz: MIT · Quelle: https://github.com/broofa/node-mime
+License: MIT · Source: https://github.com/broofa/node-mime
 
 ```text
 The MIT License (MIT)
@@ -10826,7 +11832,7 @@ THE SOFTWARE.
 
 ### mime-db 1.52.0
 
-Lizenz: MIT · Quelle: jshttp/mime-db
+License: MIT · Source: jshttp/mime-db
 
 ```text
 (The MIT License)
@@ -10856,7 +11862,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### mime-db 1.54.0
 
-Lizenz: MIT · Quelle: jshttp/mime-db
+License: MIT · Source: jshttp/mime-db
 
 ```text
 (The MIT License)
@@ -10886,7 +11892,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### mime-types 2.1.35
 
-Lizenz: MIT · Quelle: jshttp/mime-types
+License: MIT · Source: jshttp/mime-types
 
 ```text
 (The MIT License)
@@ -10916,7 +11922,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### mime-types 3.0.2
 
-Lizenz: MIT · Quelle: jshttp/mime-types
+License: MIT · Source: jshttp/mime-types
 
 ```text
 (The MIT License)
@@ -10946,7 +11952,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### mimic-fn 1.2.0
 
-Lizenz: MIT · Quelle: sindresorhus/mimic-fn
+License: MIT · Source: sindresorhus/mimic-fn
 
 ```text
 MIT License
@@ -10962,7 +11968,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### minimatch 10.2.6
 
-Lizenz: BlueOak-1.0.0 · Quelle: git@github.com:isaacs/minimatch
+License: BlueOak-1.0.0 · Source: git@github.com:isaacs/minimatch
 
 ```text
 # Blue Oak Model License
@@ -11024,7 +12030,7 @@ software or this license, under any kind of legal claim._**
 
 ### ms 2.0.0
 
-Lizenz: MIT · Quelle: zeit/ms
+License: MIT · Source: zeit/ms
 
 ```text
 The MIT License (MIT)
@@ -11052,7 +12058,7 @@ SOFTWARE.
 
 ### ms 2.1.3
 
-Lizenz: MIT · Quelle: vercel/ms
+License: MIT · Source: vercel/ms
 
 ```text
 The MIT License (MIT)
@@ -11080,7 +12086,7 @@ SOFTWARE.
 
 ### multitars 1.0.6
 
-Lizenz: MIT · Quelle: https://github.com/expo/multitars
+License: MIT · Source: https://github.com/expo/multitars
 
 ```text
 MIT License
@@ -11109,7 +12115,7 @@ SOFTWARE.
 
 ### nanoid 3.3.20
 
-Lizenz: MIT · Quelle: ai/nanoid
+License: MIT · Source: ai/nanoid
 
 ```text
 The MIT License (MIT)
@@ -11136,7 +12142,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### negotiator 0.6.5
 
-Lizenz: MIT · Quelle: jshttp/negotiator
+License: MIT · Source: jshttp/negotiator
 
 ```text
 (The MIT License)
@@ -11167,7 +12173,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### negotiator 1.1.0
 
-Lizenz: MIT · Quelle: jshttp/negotiator
+License: MIT · Source: jshttp/negotiator
 
 ```text
 (The MIT License)
@@ -11198,7 +12204,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### node-forge 1.4.5
 
-Lizenz: (BSD-3-Clause OR GPL-2.0) · Quelle: https://github.com/digitalbazaar/forge
+License: (BSD-3-Clause OR GPL-2.0) · Source: https://github.com/digitalbazaar/forge
 
 ```text
 You may use the Forge project under the terms of either the BSD License or the
@@ -11535,7 +12541,7 @@ POSSIBILITY OF SUCH DAMAGES.
 
 ### node-int64 0.4.0
 
-Lizenz: MIT · Quelle: https://github.com/broofa/node-int64
+License: MIT · Source: https://github.com/broofa/node-int64
 
 ```text
 Copyright (c) 2014 Robert Kieffer
@@ -11561,7 +12567,7 @@ THE SOFTWARE.
 
 ### node-releases 2.0.70
 
-Lizenz: MIT · Quelle: https://github.com/chicoxyzzy/node-releases
+License: MIT · Source: https://github.com/chicoxyzzy/node-releases
 
 ```text
 The MIT License
@@ -11589,7 +12595,7 @@ THE SOFTWARE.
 
 ### noxcturnal 0.2.3
 
-Lizenz: MIT · Quelle: https://github.com/expo/noxcturnal
+License: MIT · Source: https://github.com/expo/noxcturnal
 
 ```text
 The MIT License (MIT)
@@ -11620,7 +12626,7 @@ SOFTWARE.
 
 ### npm-package-arg 11.0.3
 
-Lizenz: ISC · Quelle: https://github.com/npm/npm-package-arg
+License: ISC · Source: https://github.com/npm/npm-package-arg
 
 ```text
 The ISC License
@@ -11642,7 +12648,7 @@ IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ### nth-check 2.1.1
 
-Lizenz: BSD-2-Clause · Quelle: https://github.com/fb55/nth-check
+License: BSD-2-Clause · Source: https://github.com/fb55/nth-check
 
 ```text
 Copyright (c) Felix Böhm
@@ -11660,7 +12666,7 @@ EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ### nullthrows 1.1.1
 
-Lizenz: MIT · Quelle: https://github.com/zertosh/nullthrows
+License: MIT · Source: https://github.com/zertosh/nullthrows
 
 ```text
 The MIT License (MIT)
@@ -11675,15 +12681,15 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### ob1 0.87.4
 
-Lizenz: MIT · Quelle: https://github.com/react/metro
+License: MIT · Source: https://github.com/react/metro
 
 ### ob1 0.88.2
 
-Lizenz: MIT · Quelle: https://github.com/react/metro
+License: MIT · Source: https://github.com/react/metro
 
 ### on-finished 2.3.0
 
-Lizenz: MIT · Quelle: jshttp/on-finished
+License: MIT · Source: jshttp/on-finished
 
 ```text
 (The MIT License)
@@ -11713,7 +12719,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### on-finished 2.4.2
 
-Lizenz: MIT · Quelle: jshttp/on-finished
+License: MIT · Source: jshttp/on-finished
 
 ```text
 (The MIT License)
@@ -11743,7 +12749,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### on-headers 1.1.0
 
-Lizenz: MIT · Quelle: jshttp/on-headers
+License: MIT · Source: jshttp/on-headers
 
 ```text
 (The MIT License)
@@ -11772,7 +12778,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### onetime 2.0.1
 
-Lizenz: MIT · Quelle: sindresorhus/onetime
+License: MIT · Source: sindresorhus/onetime
 
 ```text
 The MIT License (MIT)
@@ -11800,7 +12806,7 @@ THE SOFTWARE.
 
 ### open 8.4.2
 
-Lizenz: MIT · Quelle: sindresorhus/open
+License: MIT · Source: sindresorhus/open
 
 ```text
 MIT License
@@ -11816,7 +12822,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### ora 3.4.0
 
-Lizenz: MIT · Quelle: sindresorhus/ora
+License: MIT · Source: sindresorhus/ora
 
 ```text
 MIT License
@@ -11832,7 +12838,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### parse-png 2.1.0
 
-Lizenz: MIT · Quelle: kevva/parse-png
+License: MIT · Source: kevva/parse-png
 
 ```text
 MIT License
@@ -11848,7 +12854,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### parseurl 1.3.3
 
-Lizenz: MIT · Quelle: pillarjs/parseurl
+License: MIT · Source: pillarjs/parseurl
 
 ```text
 (The MIT License)
@@ -11878,7 +12884,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### path-key 3.1.1
 
-Lizenz: MIT · Quelle: sindresorhus/path-key
+License: MIT · Source: sindresorhus/path-key
 
 ```text
 MIT License
@@ -11894,7 +12900,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### path-parse 1.0.7
 
-Lizenz: MIT · Quelle: https://github.com/jbgutierrez/path-parse
+License: MIT · Source: https://github.com/jbgutierrez/path-parse
 
 ```text
 The MIT License (MIT)
@@ -11922,7 +12928,7 @@ SOFTWARE.
 
 ### picocolors 1.1.1
 
-Lizenz: ISC · Quelle: alexeyraspopov/picocolors
+License: ISC · Source: alexeyraspopov/picocolors
 
 ```text
 ISC License
@@ -11944,7 +12950,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ### picomatch 2.3.2
 
-Lizenz: MIT · Quelle: micromatch/picomatch
+License: MIT · Source: micromatch/picomatch
 
 ```text
 The MIT License (MIT)
@@ -11972,7 +12978,7 @@ THE SOFTWARE.
 
 ### picomatch 4.0.7
 
-Lizenz: MIT · Quelle: micromatch/picomatch
+License: MIT · Source: micromatch/picomatch
 
 ```text
 The MIT License (MIT)
@@ -12000,7 +13006,7 @@ THE SOFTWARE.
 
 ### plist 3.1.1
 
-Lizenz: MIT · Quelle: git://github.com/TooTallNate/node-plist
+License: MIT · Source: git://github.com/TooTallNate/node-plist
 
 ```text
 (The MIT License)
@@ -12031,7 +13037,7 @@ OTHER DEALINGS IN THE SOFTWARE.
 
 ### pngjs 3.4.0
 
-Lizenz: MIT · Quelle: git://github.com/lukeapage/pngjs2
+License: MIT · Source: git://github.com/lukeapage/pngjs2
 
 ```text
 pngjs2 original work Copyright (c) 2015 Luke Page & Original Contributors
@@ -12058,7 +13064,7 @@ THE SOFTWARE.
 
 ### postcss 8.5.35
 
-Lizenz: MIT · Quelle: postcss/postcss
+License: MIT · Source: postcss/postcss
 
 ```text
 The MIT License (MIT)
@@ -12085,7 +13091,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### pretty-format 29.7.0
 
-Lizenz: MIT · Quelle: https://github.com/jestjs/jest
+License: MIT · Source: https://github.com/jestjs/jest
 
 ```text
 MIT License
@@ -12113,7 +13119,7 @@ SOFTWARE.
 
 ### proc-log 4.2.0
 
-Lizenz: ISC · Quelle: https://github.com/npm/proc-log
+License: ISC · Source: https://github.com/npm/proc-log
 
 ```text
 The ISC License
@@ -12135,7 +13141,7 @@ IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ### progress 2.0.3
 
-Lizenz: MIT · Quelle: git://github.com/visionmedia/node-progress
+License: MIT · Source: git://github.com/visionmedia/node-progress
 
 ```text
 (The MIT License)
@@ -12164,7 +13170,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### promise 8.3.0
 
-Lizenz: MIT · Quelle: https://github.com/then/promise
+License: MIT · Source: https://github.com/then/promise
 
 ```text
 Copyright (c) 2014 Forbes Lindesay
@@ -12190,7 +13196,7 @@ THE SOFTWARE.
 
 ### prompts 2.4.2
 
-Lizenz: MIT · Quelle: terkelg/prompts
+License: MIT · Source: terkelg/prompts
 
 ```text
 MIT License
@@ -12218,7 +13224,7 @@ SOFTWARE.
 
 ### range-parser 1.2.1
 
-Lizenz: MIT · Quelle: jshttp/range-parser
+License: MIT · Source: jshttp/range-parser
 
 ```text
 (The MIT License)
@@ -12248,7 +13254,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### react 19.3.0
 
-Lizenz: MIT · Quelle: https://github.com/react/react
+License: MIT · Source: https://github.com/react/react
 
 ```text
 MIT License
@@ -12276,11 +13282,11 @@ SOFTWARE.
 
 ### react-devtools-core 6.1.5
 
-Lizenz: MIT · Quelle: https://github.com/facebook/react
+License: MIT · Source: https://github.com/facebook/react
 
 ### react-dom 19.3.0
 
-Lizenz: MIT · Quelle: https://github.com/react/react
+License: MIT · Source: https://github.com/react/react
 
 ```text
 MIT License
@@ -12308,7 +13314,7 @@ SOFTWARE.
 
 ### react-fast-compare 3.2.4
 
-Lizenz: MIT · Quelle: https://github.com/FormidableLabs/react-fast-compare
+License: MIT · Source: https://github.com/FormidableLabs/react-fast-compare
 
 ```text
 MIT License
@@ -12337,7 +13343,7 @@ SOFTWARE.
 
 ### react-freeze 1.0.4
 
-Lizenz: MIT · Quelle: software-mansion/react-freeze
+License: MIT · Source: software-mansion/react-freeze
 
 ```text
 The MIT License (MIT)
@@ -12365,7 +13371,7 @@ SOFTWARE.
 
 ### react-is 18.3.1
 
-Lizenz: MIT · Quelle: https://github.com/facebook/react
+License: MIT · Source: https://github.com/facebook/react
 
 ```text
 MIT License
@@ -12393,7 +13399,7 @@ SOFTWARE.
 
 ### react-is 19.3.1
 
-Lizenz: MIT · Quelle: https://github.com/react/react
+License: MIT · Source: https://github.com/react/react
 
 ```text
 MIT License
@@ -12421,7 +13427,7 @@ SOFTWARE.
 
 ### react-native 0.88.2
 
-Lizenz: MIT · Quelle: https://github.com/react/react-native
+License: MIT · Source: https://github.com/react/react-native
 
 ```text
 MIT License
@@ -12449,7 +13455,7 @@ SOFTWARE.
 
 ### react-native-drawer-layout 4.2.14
 
-Lizenz: MIT · Quelle: https://github.com/react-navigation/react-navigation
+License: MIT · Source: https://github.com/react-navigation/react-navigation
 
 ```text
 MIT License
@@ -12477,7 +13483,7 @@ SOFTWARE.
 
 ### react-native-gesture-handler 3.3.0
 
-Lizenz: MIT · Quelle: https://github.com/software-mansion/react-native-gesture-handler
+License: MIT · Source: https://github.com/software-mansion/react-native-gesture-handler
 
 ```text
 The MIT License (MIT)
@@ -12505,7 +13511,7 @@ SOFTWARE.
 
 ### react-native-is-edge-to-edge 1.3.1
 
-Lizenz: MIT · Quelle: https://github.com/zoontek/react-native-edge-to-edge
+License: MIT · Source: https://github.com/zoontek/react-native-edge-to-edge
 
 ```text
 MIT License
@@ -12533,7 +13539,7 @@ SOFTWARE.
 
 ### react-native-reanimated 4.7.1
 
-Lizenz: MIT · Quelle: https://github.com/software-mansion/react-native-reanimated
+License: MIT · Source: https://github.com/software-mansion/react-native-reanimated
 
 ```text
 The MIT License (MIT)
@@ -12561,7 +13567,7 @@ SOFTWARE.
 
 ### react-native-safe-area-context 5.11.1
 
-Lizenz: MIT · Quelle: https://github.com/appandflow/react-native-safe-area-context
+License: MIT · Source: https://github.com/appandflow/react-native-safe-area-context
 
 ```text
 MIT License
@@ -12589,7 +13595,7 @@ SOFTWARE.
 
 ### react-native-screens 4.31.0
 
-Lizenz: MIT · Quelle: https://github.com/software-mansion/react-native-screens
+License: MIT · Source: https://github.com/software-mansion/react-native-screens
 
 ```text
 The MIT License (MIT)
@@ -12617,7 +13623,7 @@ SOFTWARE.
 
 ### react-native-svg 15.16.0
 
-Lizenz: MIT · Quelle: https://github.com/software-mansion/react-native-svg
+License: MIT · Source: https://github.com/software-mansion/react-native-svg
 
 ```text
 The MIT License (MIT)
@@ -12645,7 +13651,7 @@ SOFTWARE.
 
 ### react-native-webview 14.0.1
 
-Lizenz: MIT · Quelle: https://github.com/react-native-webview/react-native-webview
+License: MIT · Source: https://github.com/react-native-webview/react-native-webview
 
 ```text
 MIT License
@@ -12673,7 +13679,7 @@ SOFTWARE.
 
 ### react-native-worklets 0.13.3
 
-Lizenz: MIT · Quelle: https://github.com/software-mansion/react-native-reanimated
+License: MIT · Source: https://github.com/software-mansion/react-native-reanimated
 
 ```text
 MIT License
@@ -12700,7 +13706,7 @@ SOFTWARE.
 
 ### react-refresh 0.14.2
 
-Lizenz: MIT · Quelle: https://github.com/facebook/react
+License: MIT · Source: https://github.com/facebook/react
 
 ```text
 MIT License
@@ -12728,7 +13734,7 @@ SOFTWARE.
 
 ### regenerate 1.5.0
 
-Lizenz: MIT · Quelle: https://github.com/mathiasbynens/regenerate
+License: MIT · Source: https://github.com/mathiasbynens/regenerate
 
 ```text
 Copyright Mathias Bynens <https://mathiasbynens.be/>
@@ -12755,7 +13761,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### regenerate-unicode-properties 10.3.0
 
-Lizenz: MIT · Quelle: https://github.com/mathiasbynens/regenerate-unicode-properties
+License: MIT · Source: https://github.com/mathiasbynens/regenerate-unicode-properties
 
 ```text
 Copyright Mathias Bynens <https://mathiasbynens.be/>
@@ -12782,7 +13788,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### regenerator-runtime 0.13.11
 
-Lizenz: MIT · Quelle: https://github.com/facebook/regenerator/tree/main/packages/runtime
+License: MIT · Source: https://github.com/facebook/regenerator/tree/main/packages/runtime
 
 ```text
 MIT License
@@ -12810,7 +13816,7 @@ SOFTWARE.
 
 ### regexpu-core 6.6.0
 
-Lizenz: MIT · Quelle: https://github.com/mathiasbynens/regexpu-core
+License: MIT · Source: https://github.com/mathiasbynens/regexpu-core
 
 ```text
 Copyright Mathias Bynens <https://mathiasbynens.be/>
@@ -12837,7 +13843,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### regjsgen 0.9.0
 
-Lizenz: MIT · Quelle: https://github.com/bnjmnt4n/regjsgen
+License: MIT · Source: https://github.com/bnjmnt4n/regjsgen
 
 ```text
 The MIT License (MIT)
@@ -12866,7 +13872,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### regjsparser 1.0.2
 
-Lizenz: BSD-2-Clause · Quelle: ssh://git@github.com/jviereck/regjsparser
+License: BSD-2-Clause · Source: ssh://git@github.com/jviereck/regjsparser
 
 ```text
 Copyright (c) Julian Viereck and Contributors, All Rights Reserved.
@@ -12894,7 +13900,7 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ### require-directory 2.1.1
 
-Lizenz: MIT · Quelle: git://github.com/troygoode/node-require-directory
+License: MIT · Source: git://github.com/troygoode/node-require-directory
 
 ```text
 The MIT License (MIT)
@@ -12923,7 +13929,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### resolve 1.22.14
 
-Lizenz: MIT · Quelle: ssh://github.com/browserify/resolve
+License: MIT · Source: ssh://github.com/browserify/resolve
 
 ```text
 MIT License
@@ -12951,7 +13957,7 @@ SOFTWARE.
 
 ### resolve-from 5.0.0
 
-Lizenz: MIT · Quelle: sindresorhus/resolve-from
+License: MIT · Source: sindresorhus/resolve-from
 
 ```text
 MIT License
@@ -12967,7 +13973,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### resolve-workspace-root 2.0.1
 
-Lizenz: MIT · Quelle: https://github.com/byCedric/resolve-workspace-root
+License: MIT · Source: https://github.com/byCedric/resolve-workspace-root
 
 ```text
 # The MIT License (MIT)
@@ -12995,7 +14001,7 @@ Copyright (c) 2024-present Cedric van Putten <me@cedric.dev>
 
 ### restore-cursor 2.0.0
 
-Lizenz: MIT · Quelle: sindresorhus/restore-cursor
+License: MIT · Source: sindresorhus/restore-cursor
 
 ```text
 The MIT License (MIT)
@@ -13023,7 +14029,7 @@ THE SOFTWARE.
 
 ### safe-buffer 5.2.1
 
-Lizenz: MIT · Quelle: git://github.com/feross/safe-buffer
+License: MIT · Source: git://github.com/feross/safe-buffer
 
 ```text
 The MIT License (MIT)
@@ -13051,7 +14057,7 @@ THE SOFTWARE.
 
 ### sandbox-cli-detector 0.2.0
 
-Lizenz: MIT · Quelle: https://github.com/davidmokos/sandbox-cli-detector
+License: MIT · Source: https://github.com/davidmokos/sandbox-cli-detector
 
 ```text
 MIT License
@@ -13079,7 +14085,7 @@ SOFTWARE.
 
 ### sax 2.0.0
 
-Lizenz: BlueOak-1.0.0 · Quelle: ssh://git@github.com/isaacs/sax-js
+License: BlueOak-1.0.0 · Source: ssh://git@github.com/isaacs/sax-js
 
 ```text
 # Blue Oak Model License
@@ -13141,7 +14147,7 @@ software or this license, under any kind of legal claim.***
 
 ### scheduler 0.28.0
 
-Lizenz: MIT · Quelle: https://github.com/react/react
+License: MIT · Source: https://github.com/react/react
 
 ```text
 MIT License
@@ -13169,7 +14175,7 @@ SOFTWARE.
 
 ### semver 6.3.2
 
-Lizenz: ISC · Quelle: https://github.com/npm/node-semver
+License: ISC · Source: https://github.com/npm/node-semver
 
 ```text
 The ISC License
@@ -13191,7 +14197,7 @@ IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ### semver 7.8.6
 
-Lizenz: ISC · Quelle: https://github.com/npm/node-semver
+License: ISC · Source: https://github.com/npm/node-semver
 
 ```text
 The ISC License
@@ -13213,7 +14219,7 @@ IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ### send 0.19.2
 
-Lizenz: MIT · Quelle: pillarjs/send
+License: MIT · Source: pillarjs/send
 
 ```text
 (The MIT License)
@@ -13243,7 +14249,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### serialize-error 2.1.0
 
-Lizenz: MIT · Quelle: sindresorhus/serialize-error
+License: MIT · Source: sindresorhus/serialize-error
 
 ```text
 The MIT License (MIT)
@@ -13271,7 +14277,7 @@ THE SOFTWARE.
 
 ### serve-static 1.16.3
 
-Lizenz: MIT · Quelle: expressjs/serve-static
+License: MIT · Source: expressjs/serve-static
 
 ```text
 (The MIT License)
@@ -13303,11 +14309,11 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### server-only 0.0.1
 
-Lizenz: MIT
+License: MIT
 
 ### setprototypeof 1.2.0
 
-Lizenz: ISC · Quelle: https://github.com/wesleytodd/setprototypeof
+License: ISC · Source: https://github.com/wesleytodd/setprototypeof
 
 ```text
 Copyright (c) 2015, Wes Todd
@@ -13327,7 +14333,7 @@ CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ### sf-symbols-typescript 2.2.0
 
-Lizenz: MIT · Quelle: https://github.com/nandorojo/typescript-sf-symbols
+License: MIT · Source: https://github.com/nandorojo/typescript-sf-symbols
 
 ```text
 MIT License
@@ -13355,7 +14361,7 @@ SOFTWARE.
 
 ### shebang-command 2.0.0
 
-Lizenz: MIT · Quelle: kevva/shebang-command
+License: MIT · Source: kevva/shebang-command
 
 ```text
 MIT License
@@ -13371,7 +14377,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### shebang-regex 3.0.0
 
-Lizenz: MIT · Quelle: sindresorhus/shebang-regex
+License: MIT · Source: sindresorhus/shebang-regex
 
 ```text
 MIT License
@@ -13387,7 +14393,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### shell-quote 1.12.0
 
-Lizenz: MIT · Quelle: http://github.com/ljharb/shell-quote
+License: MIT · Source: http://github.com/ljharb/shell-quote
 
 ```text
 The MIT License
@@ -13418,7 +14424,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### signal-exit 3.0.7
 
-Lizenz: ISC · Quelle: https://github.com/tapjs/signal-exit
+License: ISC · Source: https://github.com/tapjs/signal-exit
 
 ```text
 The ISC License
@@ -13441,7 +14447,7 @@ ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ### simple-plist 1.3.1
 
-Lizenz: MIT · Quelle: https://github.com/wollardj/simple-plist
+License: MIT · Source: https://github.com/wollardj/simple-plist
 
 ```text
 The MIT License (MIT)
@@ -13468,7 +14474,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### sisteransi 1.0.5
 
-Lizenz: MIT · Quelle: https://github.com/terkelg/sisteransi
+License: MIT · Source: https://github.com/terkelg/sisteransi
 
 ```text
 MIT License
@@ -13496,7 +14502,7 @@ SOFTWARE.
 
 ### slugify 1.6.9
 
-Lizenz: MIT · Quelle: https://github.com/simov/slugify
+License: MIT · Source: https://github.com/simov/slugify
 
 ```text
 The MIT License (MIT)
@@ -13524,7 +14530,7 @@ SOFTWARE.
 
 ### source-map 0.5.7
 
-Lizenz: BSD-3-Clause · Quelle: http://github.com/mozilla/source-map
+License: BSD-3-Clause · Source: http://github.com/mozilla/source-map
 
 ```text
 Copyright (c) 2009-2011, Mozilla Foundation and contributors
@@ -13558,7 +14564,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ### source-map 0.6.1
 
-Lizenz: BSD-3-Clause · Quelle: http://github.com/mozilla/source-map
+License: BSD-3-Clause · Source: http://github.com/mozilla/source-map
 
 ```text
 Copyright (c) 2009-2011, Mozilla Foundation and contributors
@@ -13592,7 +14598,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ### source-map-js 1.3.0
 
-Lizenz: BSD-3-Clause · Quelle: 7rulnik/source-map-js
+License: BSD-3-Clause · Source: 7rulnik/source-map-js
 
 ```text
 Copyright (c) 2009-2011, Mozilla Foundation and contributors
@@ -13626,7 +14632,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ### source-map-support 0.5.21
 
-Lizenz: MIT · Quelle: https://github.com/evanw/node-source-map-support
+License: MIT · Source: https://github.com/evanw/node-source-map-support
 
 ```text
 The MIT License (MIT)
@@ -13654,7 +14660,7 @@ SOFTWARE.
 
 ### stackframe 1.3.4
 
-Lizenz: MIT · Quelle: git://github.com/stacktracejs/stackframe
+License: MIT · Source: git://github.com/stacktracejs/stackframe
 
 ```text
 Copyright (c) 2017 Eric Wendelin and other contributors
@@ -13680,7 +14686,7 @@ SOFTWARE.
 
 ### stacktrace-parser 0.1.11
 
-Lizenz: MIT · Quelle: https://github.com/errwischt/stacktrace-parser
+License: MIT · Source: https://github.com/errwischt/stacktrace-parser
 
 ```text
 MIT License
@@ -13708,11 +14714,11 @@ SOFTWARE.
 
 ### standard-navigation 0.0.5
 
-Lizenz: MIT · Quelle: ssh://git@github.com/react-navigation/standard-navigation
+License: MIT · Source: ssh://git@github.com/react-navigation/standard-navigation
 
 ### statuses 1.5.0
 
-Lizenz: MIT · Quelle: jshttp/statuses
+License: MIT · Source: jshttp/statuses
 
 ```text
 The MIT License (MIT)
@@ -13741,7 +14747,7 @@ THE SOFTWARE.
 
 ### statuses 2.0.2
 
-Lizenz: MIT · Quelle: jshttp/statuses
+License: MIT · Source: jshttp/statuses
 
 ```text
 The MIT License (MIT)
@@ -13770,11 +14776,11 @@ THE SOFTWARE.
 
 ### stream-buffers 2.2.0
 
-Lizenz: Unlicense · Quelle: https://github.com/samcday/node-stream-buffer
+License: Unlicense · Source: https://github.com/samcday/node-stream-buffer
 
 ### string-width 4.2.3
 
-Lizenz: MIT · Quelle: sindresorhus/string-width
+License: MIT · Source: sindresorhus/string-width
 
 ```text
 MIT License
@@ -13790,7 +14796,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### strip-ansi 5.2.0
 
-Lizenz: MIT · Quelle: chalk/strip-ansi
+License: MIT · Source: chalk/strip-ansi
 
 ```text
 MIT License
@@ -13806,7 +14812,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### strip-ansi 6.0.1
 
-Lizenz: MIT · Quelle: chalk/strip-ansi
+License: MIT · Source: chalk/strip-ansi
 
 ```text
 MIT License
@@ -13822,11 +14828,11 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### structured-headers 0.4.1
 
-Lizenz: MIT · Quelle: ssh://git@github.com/evert/structured-header
+License: MIT · Source: ssh://git@github.com/evert/structured-header
 
 ### supports-color 5.5.0
 
-Lizenz: MIT · Quelle: chalk/supports-color
+License: MIT · Source: chalk/supports-color
 
 ```text
 MIT License
@@ -13842,7 +14848,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### supports-color 7.2.0
 
-Lizenz: MIT · Quelle: chalk/supports-color
+License: MIT · Source: chalk/supports-color
 
 ```text
 MIT License
@@ -13858,7 +14864,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### supports-color 8.1.1
 
-Lizenz: MIT · Quelle: chalk/supports-color
+License: MIT · Source: chalk/supports-color
 
 ```text
 MIT License
@@ -13874,7 +14880,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### supports-hyperlinks 2.3.0
 
-Lizenz: MIT · Quelle: jamestalmage/supports-hyperlinks
+License: MIT · Source: jamestalmage/supports-hyperlinks
 
 ```text
 MIT License
@@ -13890,7 +14896,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### supports-preserve-symlinks-flag 1.0.0
 
-Lizenz: MIT · Quelle: https://github.com/inspect-js/node-supports-preserve-symlinks-flag
+License: MIT · Source: https://github.com/inspect-js/node-supports-preserve-symlinks-flag
 
 ```text
 MIT License
@@ -13918,7 +14924,7 @@ SOFTWARE.
 
 ### terminal-link 2.1.1
 
-Lizenz: MIT · Quelle: sindresorhus/terminal-link
+License: MIT · Source: sindresorhus/terminal-link
 
 ```text
 MIT License
@@ -13934,7 +14940,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### terser 5.51.4
 
-Lizenz: BSD-2-Clause · Quelle: https://github.com/terser/terser
+License: BSD-2-Clause · Source: https://github.com/terser/terser
 
 ```text
 Copyright 2012-2018 (c) Mihai Bazon <mihai.bazon@gmail.com>
@@ -13966,9 +14972,37 @@ THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
 SUCH DAMAGE.
 ```
 
+### three 0.188.0
+
+License: MIT · Source: https://github.com/mrdoob/three.js
+
+```text
+The MIT License
+
+Copyright © 2010-2026 three.js authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
+
 ### throat 5.0.0
 
-Lizenz: MIT · Quelle: https://github.com/ForbesLindesay/throat
+License: MIT · Source: https://github.com/ForbesLindesay/throat
 
 ```text
 Copyright (c) 2013 Forbes Lindesay
@@ -13994,7 +15028,7 @@ THE SOFTWARE.
 
 ### tinyglobby 0.2.17
 
-Lizenz: MIT · Quelle: https://github.com/SuperchupuDev/tinyglobby
+License: MIT · Source: https://github.com/SuperchupuDev/tinyglobby
 
 ```text
 MIT License
@@ -14022,7 +15056,7 @@ SOFTWARE.
 
 ### toidentifier 1.0.1
 
-Lizenz: MIT · Quelle: component/toidentifier
+License: MIT · Source: component/toidentifier
 
 ```text
 MIT License
@@ -14050,7 +15084,7 @@ SOFTWARE.
 
 ### toqr 0.1.1
 
-Lizenz: MIT · Quelle: https://github.com/kitten/toqr
+License: MIT · Source: https://github.com/kitten/toqr
 
 ```text
 MIT License
@@ -14079,7 +15113,7 @@ SOFTWARE.
 
 ### type-fest 0.21.3
 
-Lizenz: (MIT OR CC0-1.0) · Quelle: sindresorhus/type-fest
+License: (MIT OR CC0-1.0) · Source: sindresorhus/type-fest
 
 ```text
 MIT License
@@ -14095,7 +15129,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### type-fest 0.7.1
 
-Lizenz: (MIT OR CC0-1.0) · Quelle: sindresorhus/type-fest
+License: (MIT OR CC0-1.0) · Source: sindresorhus/type-fest
 
 ```text
 MIT License
@@ -14111,7 +15145,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### typescript 6.0.3
 
-Lizenz: Apache-2.0 · Quelle: https://github.com/microsoft/TypeScript
+License: Apache-2.0 · Source: https://github.com/microsoft/TypeScript
 
 ```text
 Apache License
@@ -14173,7 +15207,7 @@ END OF TERMS AND CONDITIONS
 
 ### undici-types 8.9.0
 
-Lizenz: MIT · Quelle: https://github.com/nodejs/undici
+License: MIT · Source: https://github.com/nodejs/undici
 
 ```text
 MIT License
@@ -14201,7 +15235,7 @@ SOFTWARE.
 
 ### unicode-canonical-property-names-ecmascript 2.0.1
 
-Lizenz: MIT · Quelle: https://github.com/mathiasbynens/unicode-canonical-property-names-ecmascript
+License: MIT · Source: https://github.com/mathiasbynens/unicode-canonical-property-names-ecmascript
 
 ```text
 Copyright Mathias Bynens <https://mathiasbynens.be/>
@@ -14228,7 +15262,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### unicode-match-property-ecmascript 2.0.0
 
-Lizenz: MIT · Quelle: https://github.com/mathiasbynens/unicode-match-property-ecmascript
+License: MIT · Source: https://github.com/mathiasbynens/unicode-match-property-ecmascript
 
 ```text
 Copyright Mathias Bynens <https://mathiasbynens.be/>
@@ -14255,7 +15289,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### unicode-match-property-value-ecmascript 2.2.1
 
-Lizenz: MIT · Quelle: https://github.com/mathiasbynens/unicode-match-property-value-ecmascript
+License: MIT · Source: https://github.com/mathiasbynens/unicode-match-property-value-ecmascript
 
 ```text
 Copyright Mathias Bynens <https://mathiasbynens.be/>
@@ -14282,7 +15316,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### unicode-property-aliases-ecmascript 2.2.0
 
-Lizenz: MIT · Quelle: https://github.com/mathiasbynens/unicode-property-aliases-ecmascript
+License: MIT · Source: https://github.com/mathiasbynens/unicode-property-aliases-ecmascript
 
 ```text
 Copyright Mathias Bynens <https://mathiasbynens.be/>
@@ -14309,7 +15343,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### unpipe 1.0.0
 
-Lizenz: MIT · Quelle: stream-utils/unpipe
+License: MIT · Source: stream-utils/unpipe
 
 ```text
 (The MIT License)
@@ -14338,7 +15372,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### update-browserslist-db 1.4.0
 
-Lizenz: MIT · Quelle: browserslist/update-db
+License: MIT · Source: browserslist/update-db
 
 ```text
 The MIT License (MIT)
@@ -14365,7 +15399,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### use-latest-callback 0.2.6
 
-Lizenz: MIT · Quelle: https://github.com/satya164/use-latest-callback
+License: MIT · Source: https://github.com/satya164/use-latest-callback
 
 ```text
 MIT License
@@ -14393,7 +15427,7 @@ SOFTWARE.
 
 ### utils-merge 1.0.1
 
-Lizenz: MIT · Quelle: git://github.com/jaredhanson/utils-merge
+License: MIT · Source: git://github.com/jaredhanson/utils-merge
 
 ```text
 The MIT License (MIT)
@@ -14420,7 +15454,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### validate-npm-package-name 5.0.1
 
-Lizenz: ISC · Quelle: https://github.com/npm/validate-npm-package-name
+License: ISC · Source: https://github.com/npm/validate-npm-package-name
 
 ```text
 Copyright (c) 2015, npm, Inc
@@ -14433,7 +15467,7 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
 
 ### vary 1.1.2
 
-Lizenz: MIT · Quelle: jshttp/vary
+License: MIT · Source: jshttp/vary
 
 ```text
 (The MIT License)
@@ -14462,7 +15496,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### vlq 1.0.1
 
-Lizenz: MIT · Quelle: https://github.com/Rich-Harris/vlq
+License: MIT · Source: https://github.com/Rich-Harris/vlq
 
 ```text
 Copyright (c) 2017 [these people](https://github.com/Rich-Harris/vlq/graphs/contributors)
@@ -14476,7 +15510,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### warn-once 0.1.1
 
-Lizenz: MIT · Quelle: https://github.com/satya164/warn-once
+License: MIT · Source: https://github.com/satya164/warn-once
 
 ```text
 MIT License
@@ -14504,7 +15538,7 @@ SOFTWARE.
 
 ### wcwidth 1.0.1
 
-Lizenz: MIT · Quelle: https://github.com/timoxley/wcwidth
+License: MIT · Source: https://github.com/timoxley/wcwidth
 
 ```text
 wcwidth.js: JavaScript Portng of Markus Kuhn's wcwidth() Implementation
@@ -14540,7 +15574,7 @@ POSSIBILITY OF SUCH DAMAGE.
 
 ### whatwg-fetch 3.6.20
 
-Lizenz: MIT · Quelle: github/fetch
+License: MIT · Source: github/fetch
 
 ```text
 Copyright (c) 2014-2023 GitHub, Inc.
@@ -14567,7 +15601,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### whatwg-url-minimum 0.2.0
 
-Lizenz: MIT · Quelle: https://github.com/expo/whatwg-url-minimum
+License: MIT · Source: https://github.com/expo/whatwg-url-minimum
 
 ```text
 MIT License
@@ -14597,7 +15631,7 @@ SOFTWARE.
 
 ### which 2.0.2
 
-Lizenz: ISC · Quelle: git://github.com/isaacs/node-which
+License: ISC · Source: git://github.com/isaacs/node-which
 
 ```text
 The ISC License
@@ -14619,7 +15653,7 @@ IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ### wrap-ansi 7.0.0
 
-Lizenz: MIT · Quelle: chalk/wrap-ansi
+License: MIT · Source: chalk/wrap-ansi
 
 ```text
 MIT License
@@ -14635,7 +15669,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### ws 7.5.16
 
-Lizenz: MIT · Quelle: websockets/ws
+License: MIT · Source: websockets/ws
 
 ```text
 The MIT License (MIT)
@@ -14663,7 +15697,7 @@ SOFTWARE.
 
 ### ws 8.23.4
 
-Lizenz: MIT · Quelle: https://github.com/websockets/ws
+License: MIT · Source: https://github.com/websockets/ws
 
 ```text
 Copyright (c) 2011 Einar Otto Stangvik <einaros@gmail.com>
@@ -14690,7 +15724,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### xcode 4.0.0
 
-Lizenz: Apache-2.0 · Quelle: https://github.com/apache/cordova-node-xcode
+License: Apache-2.0 · Source: https://github.com/apache/cordova-node-xcode
 
 ```text
 Apache License
@@ -14904,7 +15938,7 @@ The Apache Software Foundation (http://www.apache.org/).
 
 ### xml2js 0.6.0
 
-Lizenz: MIT · Quelle: https://github.com/Leonidas-from-XIV/node-xml2js
+License: MIT · Source: https://github.com/Leonidas-from-XIV/node-xml2js
 
 ```text
 Copyright 2010, 2011, 2012, 2013. All rights reserved.
@@ -14930,7 +15964,7 @@ IN THE SOFTWARE.
 
 ### xmlbuilder 11.0.1
 
-Lizenz: MIT · Quelle: git://github.com/oozcitak/xmlbuilder-js
+License: MIT · Source: git://github.com/oozcitak/xmlbuilder-js
 
 ```text
 The MIT License (MIT)
@@ -14958,7 +15992,7 @@ THE SOFTWARE.
 
 ### xmlbuilder 15.1.1
 
-Lizenz: MIT · Quelle: git://github.com/oozcitak/xmlbuilder-js
+License: MIT · Source: git://github.com/oozcitak/xmlbuilder-js
 
 ```text
 The MIT License (MIT)
@@ -14986,7 +16020,7 @@ THE SOFTWARE.
 
 ### y18n 5.0.8
 
-Lizenz: ISC · Quelle: yargs/y18n
+License: ISC · Source: yargs/y18n
 
 ```text
 Copyright (c) 2015, Contributors
@@ -15006,7 +16040,7 @@ THIS SOFTWARE.
 
 ### yallist 3.1.1
 
-Lizenz: ISC · Quelle: https://github.com/isaacs/yallist
+License: ISC · Source: https://github.com/isaacs/yallist
 
 ```text
 The ISC License
@@ -15028,7 +16062,7 @@ IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ### yargs 17.7.3
 
-Lizenz: MIT · Quelle: https://github.com/yargs/yargs
+License: MIT · Source: https://github.com/yargs/yargs
 
 ```text
 MIT License
@@ -15056,7 +16090,7 @@ THE SOFTWARE.
 
 ### yargs-parser 21.1.1
 
-Lizenz: ISC · Quelle: https://github.com/yargs/yargs-parser
+License: ISC · Source: https://github.com/yargs/yargs-parser
 
 ```text
 Copyright (c) 2016, Contributors

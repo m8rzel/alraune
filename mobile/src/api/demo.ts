@@ -11,6 +11,12 @@ import type {
   Hello,
   Message,
   Project,
+  RunaLogEntry,
+  RunaLogKind,
+  RunaMandate,
+  RunaMandateInput,
+  RunaMessageMeta,
+  RunaOverview,
   RemoteChannel,
   RemoteEvent,
   RemoteStatus,
@@ -108,6 +114,16 @@ function macMiniWorld(): World {
       msg({ id: 'tp1', projectId: INBOX_PROJECT_ID, threadId: 't-pasta', role: 'user', content: t('How much pasta do I need for eight people?'), createdAt: ago(60 * 75 + 1) }),
       msg({ id: 'tp2', projectId: INBOX_PROJECT_ID, threadId: 't-pasta', role: 'thread', content: t('About one kilogram of dry pasta, so 125 g per person as a main course.'), createdAt: ago(60 * 75) }),
       msg({ id: 's1', projectId: S, role: 'user', content: t('Switch the prices on the landing page to 2027.'), createdAt: ago(60 * 27) }),
+      msg({
+        id: 's3', projectId: S, role: 'coordinator', content: t('One price is still old.'), createdAt: ago(20),
+        meta: {
+          runa: {
+            verdict: 'back', headline: t('One price is still old.'), text: t('I read the page like someone who has never seen it.'),
+            objections: [{ text: t('The footer still says 2026.'), evidence: 'src/footer.html:12' }],
+            toCoordinator: t('Please change the footer.'), handedOver: false, goalProposal: '', role: 'customer', harness: 'codex', called: true,
+          } satisfies RunaMessageMeta,
+        },
+      }),
       msg({ id: 's2', projectId: S, role: 'coordinator', content: t('Done, the new prices are on main.'), createdAt: ago(60 * 26) }),
     ],
     checklist: [
@@ -270,6 +286,37 @@ function demoDocumentHtml(): string {
 </body></html>`
 }
 
+const runaMandate = (m: Partial<RunaMandate> & Pick<RunaMandate, 'projectId' | 'goal'>): RunaMandate => ({
+  role: 'review', persona: '', tone: 'clear', done: [], met: [], rights: 'nudge', maxRounds: 6, round: 0, status: 'active', note: '', lastLookAt: ago(20), createdAt: ago(60 * 24), updatedAt: ago(20), ...m,
+})
+
+function demoRuna(macBook: boolean): RunaOverview {
+  const log = (projectId: string | null, kind: RunaLogKind, text: string, min: number): RunaLogEntry => ({ id: `rl-${projectId}-${min}`, projectId, kind, text, createdAt: ago(min) })
+  const settings = { intervalMinutes: 30, fromHour: 7, toHour: 22, maxRunsPerDay: 20, rights: 'nudge' as const, harness: null }
+  if (macBook) return { settings, mandates: [], log: [], busy: [], nextLookAt: null, runsToday: 0 }
+  const question = t('Should the old prices stay visible for existing customers?')
+  return {
+    settings,
+    mandates: [
+      runaMandate({
+        projectId: 'p-website', role: 'customer', goal: t('Every price on the website is right and easy to find.'), status: 'waiting', note: question, round: 2,
+        done: [t('All prices show 2027'), t('The price page can be read on the phone')], met: [true, false],
+      }),
+      runaMandate({ projectId: 'p-alraune', goal: t('The iPhone app can do everything I need on the go.'), done: [t('Threads can be started and stopped'), t('Decisions work with Face ID')], met: [true, false], round: 1 }),
+    ],
+    log: [
+      log('p-website', 'ask', question, 20),
+      log('p-alraune', 'back', t('The “Mac asleep” state is still missing.'), 50),
+      log('p-alraune', 'idle', '', 80),
+      log('p-website', 'fine', t('The new prices match your list.'), 110),
+      log('p-alraune', 'idle', '', 140),
+    ],
+    busy: [],
+    nextLookAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+    runsToday: 3,
+  }
+}
+
 export class DemoTransport implements Transport {
   readonly kind = 'demo' as const
   private world: World
@@ -296,8 +343,13 @@ export class DemoTransport implements Transport {
     { id: 'pl-game', name: 'gamedev', marketplace: 'claude-plugins', version: '1.1.0', description: t('Skills for game development'), enabled: false, missing: false },
   ]
 
+  private runa: RunaOverview
+  private goals = new Map<string, string>()
+
   constructor(readonly name: string) {
     this.world = name === 'MacBook Pro' ? macBookWorld() : macMiniWorld()
+    this.runa = demoRuna(name === 'MacBook Pro')
+    for (const m of this.runa.mandates) this.goals.set(m.projectId, m.goal)
   }
 
   async artifactCall(): Promise<unknown> {
@@ -364,6 +416,31 @@ export class DemoTransport implements Transport {
     const th = this.world.threads.find((x) => x.id === id)
     if (!th) throw new RemoteCallError(t('Thread not found'), 400)
     return th
+  }
+
+  private runaLog(projectId: string | null, kind: RunaLogKind, text: string) {
+    this.runa.log.unshift({ id: newId('rl'), projectId, kind, text, createdAt: new Date().toISOString() })
+  }
+
+  /** She looks for a moment, then `done` runs. */
+  private runaLooks(key: string, done: () => void) {
+    const projectId = key === '*' ? null : key
+    this.runa.busy.push(key)
+    this.emit({ type: 'runa.updated', projectId })
+    setTimeout(() => {
+      // Stopped in the meantime
+      if (!this.runa.busy.includes(key)) return
+      this.runa.busy = this.runa.busy.filter((x) => x !== key)
+      this.runa.runsToday += 1
+      done()
+      this.emit({ type: 'runa.updated', projectId })
+    }, 2500)
+  }
+
+  private mandate(projectId: string): RunaMandate {
+    const m = this.runa.mandates.find((x) => x.projectId === projectId)
+    if (!m) throw new RemoteCallError(t('Runa has no task in this project'), 400)
+    return m
   }
 
   private touchThread(th: Thread, patch: Partial<Thread>) {
@@ -544,6 +621,93 @@ export class DemoTransport implements Transport {
         if (th.unread) this.touchThread(th, { unread: false })
         return null
       }
+      case 'threads.deletePreview': {
+        const th = this.thread(s(0))
+        this.assertUnlocked(th.projectId)
+        return { running: th.status === 'running' || th.status === 'queued', unappliedFiles: th.status === 'review' ? 7 : 0 }
+      }
+      case 'threads.delete': {
+        const th = this.thread(s(0))
+        this.assertUnlocked(th.projectId)
+        w.threads = w.threads.filter((x) => x.id !== th.id)
+        w.messages = w.messages.filter((m) => m.threadId !== th.id && m.meta.threadId !== th.id)
+        w.decisions = w.decisions.filter((d) => d.threadId !== th.id)
+        this.emit({ type: 'thread.updated', projectId: th.projectId, threadId: th.id })
+        this.emit({ type: 'chat.changed', projectId: th.projectId })
+        return { trashedFolder: null }
+      }
+      case 'runa.overview':
+        return { ...this.runa, log: [...this.runa.log], busy: [...this.runa.busy], mandates: this.runa.mandates.map((m) => ({ ...m })) }
+      case 'runa.brief':
+        return {
+          goal: this.goals.get(s(0)) ?? null,
+          milestones: this.goals.has(s(0)) ? { done: 2, total: 5 } : { done: 0, total: 0 },
+          decided: null,
+          mandate: this.runa.mandates.find((m) => m.projectId === s(0)) ?? null,
+          heads: { builds: 'claude-code', checks: 'codex' },
+        }
+      case 'runa.ask': {
+        const projectId = s(0)
+        this.assertUnlocked(projectId)
+        this.runaLooks(projectId, () => {
+          const goal = this.goals.get(projectId)
+          const meta: RunaMessageMeta = {
+            verdict: 'back', headline: t('Almost. Two things are missing.'), text: '',
+            objections: [
+              { text: t('The empty state has no way out.'), evidence: t('Checked on the start page') },
+              { text: t('Nobody has tested it without a network yet.'), evidence: t('No test run in the last thread') },
+            ],
+            toCoordinator: t('Please add both.'), handedOver: false, goalProposal: goal ? '' : t('Everything works on the phone without explanation.'),
+            role: this.runa.mandates.find((m) => m.projectId === projectId)?.role ?? null, harness: 'codex', called: true,
+          }
+          this.addMessage(msg({ id: newId('m'), projectId, role: 'coordinator', content: meta.headline, meta: { runa: meta }, createdAt: new Date().toISOString() }))
+          this.emit({ type: 'chat.changed', projectId })
+          this.runaLog(projectId, 'back', meta.headline)
+        })
+        return null
+      }
+      case 'runa.tell':
+        this.runaLog(null, 'question', s(0))
+        this.runaLooks('*', () => this.runaLog(null, 'answer', t('I am only here as an example.\nOnce your Mac is connected, I look after your real projects.')))
+        return null
+      case 'runa.stop':
+        this.runa.busy = this.runa.busy.filter((x) => x !== s(0))
+        this.emit({ type: 'runa.updated', projectId: s(0) })
+        return null
+      case 'runa.handOver':
+      case 'runa.acceptGoal': {
+        const m = w.messages.find((x) => x.id === s(0))
+        const meta = m?.meta.runa as RunaMessageMeta | undefined
+        if (!m || !meta) throw new RemoteCallError(t('Message not found'), 400)
+        if (channel === 'runa.acceptGoal') this.goals.set(m.projectId, meta.goalProposal)
+        m.meta = { ...m.meta, runa: channel === 'runa.handOver' ? { ...meta, handedOver: true } : { ...meta, goalSaved: true } }
+        this.emit({ type: 'chat.changed', projectId: m.projectId })
+        return null
+      }
+      case 'runa.mandate.save': {
+        const input = a[0] as RunaMandateInput
+        this.assertUnlocked(input.projectId)
+        const old = this.runa.mandates.find((m) => m.projectId === input.projectId)
+        const m = runaMandate({ ...old, ...input, met: [], status: 'active', note: '', round: 0 })
+        this.runa.mandates = old ? this.runa.mandates.map((x) => (x === old ? m : x)) : [...this.runa.mandates, m]
+        this.goals.set(m.projectId, m.goal)
+        this.emit({ type: 'runa.updated', projectId: m.projectId })
+        return m
+      }
+      case 'runa.mandate.setActive': {
+        const m = this.mandate(s(0))
+        m.status = a[1] === true ? 'active' : 'paused'
+        this.emit({ type: 'runa.updated', projectId: m.projectId })
+        return { ...m }
+      }
+      case 'runa.mandate.end':
+        this.runa.mandates = this.runa.mandates.filter((m) => m.projectId !== s(0))
+        this.emit({ type: 'runa.updated', projectId: s(0) })
+        return null
+      case 'runa.settings.save':
+        Object.assign(this.runa.settings, a[0])
+        this.emit({ type: 'runa.updated', projectId: null })
+        return { ...this.runa.settings }
       case 'decisions.list':
         return w.decisions.filter((d) => d.projectId === s(0))
       case 'decisions.answer': {

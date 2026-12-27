@@ -12,6 +12,8 @@ import { useSettings } from '@/state/settings'
 import { fonts, useTheme } from '@/theme'
 import { BrandMark } from './BrandMark'
 import { matchesThread, PinnedRow, ThreadRow, useAllThreads, type ThreadEntry } from './ThreadList'
+import { ThreadMenu } from './ThreadMenu'
+import { RunaAvatar } from './runa/RunaFigure'
 import { Display, IconButton, Label, Txt } from './ui'
 import { t } from '@/i18n'
 export function DrawerOverlay() {
@@ -108,6 +110,7 @@ function DrawerPanel({ close }: { close: () => void }) {
   const { conns, demo } = useRemote()
   const { settings } = useSettings()
   const [q, setQ] = useState('')
+  const [picked, setPicked] = useState<ThreadEntry | null>(null)
 
   const all = useAllThreads('drawer-threads')
   const needle = q.trim().toLowerCase()
@@ -131,6 +134,7 @@ function DrawerPanel({ close }: { close: () => void }) {
       hideProject={hideProject}
       showDevice={conns.length > 1}
       onPress={() => go({ pathname: '/thread/[id]', params: { id: x.thread.id, mac: x.macId } })}
+      onLongPress={() => setPicked(x)}
     />
   )
 
@@ -162,6 +166,19 @@ function DrawerPanel({ close }: { close: () => void }) {
         </View>
       </View>
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 8, paddingBottom: 12 }} keyboardShouldPersistTaps="handled">
+        {needle ? null : (
+          <Pressable
+            onPress={() => go('/runa')}
+            accessibilityRole="button"
+            accessibilityLabel="Runa"
+            style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 12, borderRadius: 14, backgroundColor: pathname === '/runa' ? c.raised2 : pressed ? c.hover : 'transparent' })}
+          >
+            <RunaAvatar size={30} />
+            <Txt size={15} weight="medium">
+              Runa
+            </Txt>
+          </Pressable>
+        )}
         {!needle && all.pinned.length ? (
           <>
             <Label style={{ paddingTop: 12, paddingHorizontal: 14, paddingBottom: 4 }}>{t('Pinned')}</Label>
@@ -188,6 +205,7 @@ function DrawerPanel({ close }: { close: () => void }) {
           <MoreRow text={t('All threads ({count})', { count: all.threads.length })} label={t('Show all threads')} onPress={() => go('/threads')} />
         ) : null}
       </ScrollView>
+      <ThreadMenu target={picked && { thread: picked.thread, macId: picked.macId }} onClose={() => setPicked(null)} />
       <View style={{ borderTopWidth: 1, borderTopColor: c.line, paddingVertical: 6, paddingHorizontal: 8, flexDirection: 'row' }}>
         {LINKS.map(({ href, label, Icon }) => (
           <Pressable

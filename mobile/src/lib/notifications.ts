@@ -1,4 +1,4 @@
-// Local notifications from the Macs' event stream: new open decision, thread done/failed/needs you.
+// Local notifications from the Macs' event stream: new open decision, thread done/failed/needs you, Runa needs you.
 // Only works while the app is running (the long-poll loop only runs in the foreground). Real push notifications with the
 // app closed would need APNs and a server.
 import { useEffect, useRef } from 'react'
@@ -11,6 +11,7 @@ import type { Transport } from '@/api/transport'
 import { useSettings } from '@/state/settings'
 import type { MacEvent } from '@/state/remote'
 import { t } from '@/i18n'
+import { diary } from './runa'
 
 const CHANNEL = 'default'
 
@@ -103,6 +104,8 @@ export function useLocalNotifications(conns: Conn[], subscribe: (fn: (macId: str
   // per Mac: thread status, reported decisions, project names
   const statuses = useRef(new Map<string, Map<string, ThreadStatus>>())
   const seenDecisions = useRef(new Set<string>())
+  // Projects in which Runa was already waiting for the user
+  const runaWaiting = useRef(new Map<string, Set<string>>())
   const projectNames = useRef(new Map<string, Map<string, string>>())
 
   useEffect(() => {
@@ -124,6 +127,8 @@ export function useLocalNotifications(conns: Conn[], subscribe: (fn: (macId: str
         const lists = await Promise.all(projects.filter((p) => !p.archived).map((p) => c.transport.call('threads.list', p.id).catch(() => [] as Thread[])))
         const m = statusMap(c.mac.id)
         for (const list of lists) for (const th of list) m.set(th.id, th.status)
+        // Older Macs do not know Runa
+        await onRuna(c, false).catch(() => {})
       } catch {
         // Mac not reachable right now: try again at the next reset
       }
@@ -154,6 +159,17 @@ export function useLocalNotifications(conns: Conn[], subscribe: (fn: (macId: str
       await presentNotification(t(what, { title: th.title }), [where, th.stepText].filter(Boolean).join(' · ') + suffix(c), { macId: c.mac.id, projectId, threadId: th.id })
     }
 
+    /** Runa needs the user in another project than before. The first look only records the state. */
+    const onRuna = async (c: Conn, notify: boolean) => {
+      const o = await c.transport.call('runa.overview')
+      const before = runaWaiting.current.get(c.mac.id)
+      const now = o.mandates.filter((m) => m.status === 'waiting')
+      runaWaiting.current.set(c.mac.id, new Set(now.map((m) => m.projectId)))
+      if (!before || !notify) return
+      for (const m of now.filter((x) => !before.has(x.projectId)))
+        await presentNotification(t('Runa needs you in “{name}”', { name: projectName(c.mac.id, m.projectId) }) + suffix(c), diary(m.note).head, { macId: c.mac.id, projectId: m.projectId, threadId: null })
+    }
+
     // On startup or for new Macs record right away (the first reset can happen before the subscription)
     for (const c of conns) void prime(c)
 
@@ -164,6 +180,7 @@ export function useLocalNotifications(conns: Conn[], subscribe: (fn: (macId: str
       if (e.type === 'reset') void prime(c)
       else if (e.type === 'projects.changed') void c.transport.call('projects.list').then((p) => remember(macId, p), () => {})
       else if (e.type === 'decision.updated' && s.notifyDecisions) void onDecision(c, e.projectId, e.decisionId).catch(() => {})
+      else if (e.type === 'runa.updated') void onRuna(c, s.notifyDecisions).catch(() => {})
       else if (e.type === 'thread.updated' && s.notifyThreads) void onThread(c, e.projectId, e.threadId).catch(() => {})
     })
   }, [subscribe, conns])

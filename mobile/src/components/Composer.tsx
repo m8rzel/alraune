@@ -49,6 +49,7 @@ export function Composer({
   onPlusAction,
   plusExtra,
   onPlus,
+  overTabs,
   onSend,
   busy,
   onStop,
@@ -70,8 +71,10 @@ export function Composer({
   onPlusAction?: (id: string) => void
   /** Custom content at the end of the "+" sheet (e.g. target choice); `close` closes the sheet. */
   plusExtra?: (close: () => void) => ReactNode
-  /** Fallback without its own sheet: "+" only calls this. */
-  onPlus?: () => void
+  /** Fallback without its own sheet: "+" only calls this; null = no "+". */
+  onPlus?: (() => void) | null
+  /** Above the tab bar, which already keeps clear of the bottom edge. */
+  overTabs?: boolean
   /** Returns true if it was sent (then the field and attachments are cleared). */
   onSend: (text: string) => Promise<boolean>
   /** Is something running? Then send becomes a stop button (as long as the field is empty). */
@@ -244,9 +247,11 @@ export function Composer({
             style={{ fontFamily: fonts.regular, fontSize: 16, lineHeight: 22, color: c.ink, minHeight: 22 * minLines + 10, maxHeight: 160, paddingHorizontal: 8, paddingTop: 4, paddingBottom: 6 }}
           />
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <RoundButton label={t('Add')} onPress={plus} bordered>
-              <Plus size={20} color={c.text2} strokeWidth={1.9} />
-            </RoundButton>
+            {onPlus === null ? null : (
+              <RoundButton label={t('Add')} onPress={plus} bordered>
+                <Plus size={20} color={c.text2} strokeWidth={1.9} />
+              </RoundButton>
+            )}
             <View style={{ flex: 1 }} />
             <MicButton recording={dictation.recording} level={dictation.level} onPress={() => void dictation.toggle()} />
             <Pressable
@@ -321,7 +326,7 @@ export function Composer({
       </View>
     )
   return (
-    <View style={{ paddingHorizontal: 12, paddingTop: 6, paddingBottom: Math.max(insets.bottom, 12) + 2, backgroundColor: c.bg }}>
+    <View style={{ paddingHorizontal: 12, paddingTop: 6, paddingBottom: overTabs ? 4 : Math.max(insets.bottom, 12) + 2, backgroundColor: c.bg }}>
       {contextLine}
       {box}
       {plusSheet}

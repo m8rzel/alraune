@@ -186,6 +186,7 @@ export function Screen({
   fade = true,
   scrollRef,
   onContentSizeChange,
+  fill,
 }: {
   header: ReactNode
   children: ReactNode
@@ -197,6 +198,8 @@ export function Screen({
   fade?: boolean
   scrollRef?: React.RefObject<ScrollViewInstance | null>
   onContentSizeChange?: () => void
+  /** The content reaches at least to the bottom edge, without padding there (for a surface of its own). */
+  fill?: boolean
 }) {
   const { c } = useTheme()
   const insets = useSafeAreaInsets()
@@ -231,7 +234,7 @@ export function Screen({
           <ScrollView
             ref={scrollRef}
             style={{ flex: 1 }}
-            contentContainerStyle={{ paddingHorizontal: 18, paddingTop: topPad, paddingBottom: footer ? 16 : 28 + (inTabs ? 0 : insets.bottom), gap }}
+            contentContainerStyle={{ paddingHorizontal: 18, paddingTop: topPad, paddingBottom: fill ? 0 : footer ? 16 : 28 + (inTabs ? 0 : insets.bottom), gap, ...(fill ? { flexGrow: 1 } : null) }}
             keyboardDismissMode="interactive"
             keyboardShouldPersistTaps="handled"
             onContentSizeChange={sizeChanged}

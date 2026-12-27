@@ -25,16 +25,24 @@ const CAD = [/^brepjs$/, /^flatbush$/, /^flatqueue$/, /^opentype\.js$/, /^string
 // In the app, Vite also bundles these devDependencies into the renderer, so they are shipped too.
 const BUNDLED_DEV = target === 'app' ? [/^pdfjs-dist$/, /^@fontsource(-variable)?\//, ...CAD] : []
 
+// The app's 3D Runa is packed from the desktop's code (mobile/scripts/build-runa-figure.mjs), so its three.js is not in mobile/node_modules
+const FROM_ROOT = target === 'mobile' ? ['three'] : []
+
 const lock = JSON.parse(fs.readFileSync(path.join(conf.dir, 'package-lock.json'), 'utf8'))
 const LICENSE_FILE = /^((licen[cs]e|copying|notice)([._-]|$)|occt_lgpl_exception|source\.txt$)/i
 
 const rows = []
-for (const [key, meta] of Object.entries(lock.packages || {})) {
+const packages = Object.entries(lock.packages || {}).map(([key, meta]) => [conf.dir, key, meta])
+if (FROM_ROOT.length) {
+  const rootLock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8'))
+  for (const n of FROM_ROOT) packages.push([root, 'node_modules/' + n, { ...rootLock.packages['node_modules/' + n], dev: false }])
+}
+for (const [dir, key, meta] of packages) {
   if (!key || !key.includes('node_modules/')) continue
   const name = key.slice(key.lastIndexOf('node_modules/') + 'node_modules/'.length)
   if (meta.dev && !BUNDLED_DEV.some((re) => re.test(name))) continue
-  if (meta.optional && !fs.existsSync(path.join(conf.dir, key))) continue
-  const pkgDir = path.join(conf.dir, key)
+  if (meta.optional && !fs.existsSync(path.join(dir, key))) continue
+  const pkgDir = path.join(dir, key)
   let pkg = {}
   try { pkg = JSON.parse(fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8')) } catch {}
   let license = meta.license || pkg.license || (pkg.licenses && pkg.licenses.map((l) => l.type || l).join(' OR ')) || 'UNBEKANNT'

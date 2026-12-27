@@ -17,6 +17,7 @@ import { afterSheet } from '@/lib/afterSheet'
 import { effortLabel, harnessMeta } from '@/lib/format'
 import { plainStepText } from '@/lib/steps'
 import { useAction } from '@/lib/useAction'
+import { useDeleteThread } from '@/lib/useDeleteThread'
 import { useMacData } from '@/state/data'
 import { useLiveMessages } from '@/state/live'
 import { useSimulator } from '@/state/simulator'
@@ -31,6 +32,7 @@ export default function ThreadScreen() {
   const cn = conn(mac)
   const tp = cn?.transport
   const act = useAction()
+  const deleteThread = useDeleteThread()
   const scrollRef = useRef<ScrollViewInstance>(null)
   const [sheet, setSheet] = useState(false)
   const [quote, setQuote] = useState<{ text: string; seq: number } | null>(null)
@@ -193,6 +195,7 @@ export default function ThreadScreen() {
             ...threadActions,
             ...(sim?.available ? [{ id: 'sim', label: t('Simulator'), subtitle: sim.session?.name ?? null }] : []),
             { id: 'stop', label: t('Stop thread'), danger: true, disabledHint: running ? undefined : t('not running right now') },
+            { id: 'delete', label: th?.projectId === INBOX_PROJECT_ID ? t('Delete chat') : t('Delete thread'), danger: true, disabledHint: locked ? t('running on {device}', { device: locked }) : undefined },
           ]}
           onSelect={(k) => {
             setSheet(false)
@@ -200,6 +203,7 @@ export default function ThreadScreen() {
             if (k === 'project' && project) router.push({ pathname: '/project/[id]', params: { id: project.id, mac } })
             if (k === 'sim') afterSheet(openSimulator)
             if (k === 'stop') stop()
+            if (k === 'delete' && th && tp) afterSheet(() => void deleteThread(tp, th, () => router.back()))
             runThreadAction(k)
           }}
         />

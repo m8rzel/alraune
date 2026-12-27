@@ -7,9 +7,10 @@ import { Pressable, TextInput, View } from 'react-native'
 import * as Haptics from 'expo-haptics'
 import { router } from 'expo-router'
 import { ChevronDown, ChevronRight, CornerDownRight, File as FileIcon, MessageCircle, FileText, Image as ImageIcon } from 'lucide-react-native'
-import type { Artifact, Decision, Message, Thread } from '@/api/contract'
+import type { Artifact, Decision, Message, RunaOverview, Thread } from '@/api/contract'
 import { fileName, splitAttachments, type MessageAttachment } from '@/lib/attachments'
 import { harnessMeta, plainText, quoteFor, threadDot } from '@/lib/format'
+import { runaMeta, splitMentions } from '@/lib/runa'
 import { groupSteps, stepCount, stepRows, type StepRow } from '@/lib/steps'
 import { toolImageNote, toolLabel } from '@/lib/tool-labels'
 import { useAction } from '@/lib/useAction'
@@ -21,6 +22,7 @@ import { HOLD_DELAY, HoldContext } from './HoldScroll'
 import { Markdown } from './Markdown'
 import { attachedMedia, ChatMedia } from './ChatMedia'
 import { plainTitle, routedLabel, routedThreadsOf, withoutRoutedThreadCards } from '@/lib/threadRouting'
+import { RunaMessage } from './runa/RunaMessage'
 import { Button, Dot, HarnessBadge, Radio, Txt } from './ui'
 import { t, tn } from '@/i18n'
 
@@ -43,6 +45,7 @@ export function MessageList({
   onDecided,
   onReply,
   locked,
+  runa,
 }: {
   messages: Message[]
   macId: string
@@ -56,6 +59,8 @@ export function MessageList({
   onReply?: (quote: string) => void
   /** Runs on another device: only copy and select, no reactions, no changes. */
   locked?: boolean
+  /** Runa's state on this Mac, for the buttons below her messages; null = she cannot be steered from here. */
+  runa?: RunaOverview | null
 }) {
   const { c } = useTheme()
   const act = useAction()
@@ -78,6 +83,8 @@ export function MessageList({
     if (Array.isArray(item)) return <StepsLine key={`steps-${item[0].id}`} list={item} />
     const m = item
     const meta = m.meta ?? {}
+    const hers = runaMeta(meta)
+    if (hers) return <RunaMessage key={m.id} m={m} meta={hers} runa={writable ? runa : null} transport={transport} macId={macId} onLink={openLink} />
     if (m.role === 'user') {
       // Split off the attachment block: text as a bubble, attachments as small tiles below it
       const { text, attachments } = splitAttachments(m.content)
@@ -88,7 +95,15 @@ export function MessageList({
             <Hold onHold={hold(m, shown || m.content)} label={shown || m.content}>
               <View style={{ backgroundColor: c.accentSoft, borderRadius: 22, paddingVertical: 10, paddingHorizontal: 16 }}>
                 <Txt size={16} style={{ lineHeight: 23 }}>
-                  {shown || m.content}
+                  {splitMentions(shown || m.content).map((part, i) =>
+                    i % 2 ? (
+                      <Txt key={i} size={16} weight="semibold" color={c.runaInk}>
+                        {part}
+                      </Txt>
+                    ) : (
+                      part
+                    )
+                  )}
                 </Txt>
               </View>
             </Hold>

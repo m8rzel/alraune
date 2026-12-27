@@ -6,6 +6,7 @@ import { INBOX_LABEL, INBOX_PROJECT_ID, type Thread } from '@/api/contract'
 import { getLocale, t } from '@/i18n'
 import { needsYou, relTime, threadDot } from '@/lib/format'
 import type { ProjectRef } from '@/state/aggregate'
+import { useStableOrder } from '@/lib/stableOrder'
 import { useMacsData } from '@/state/data'
 import { useTheme } from '@/theme'
 import { Dot, Txt } from './ui'
@@ -26,6 +27,8 @@ interface MacThreads {
   pinned: PinnedProject[]
 }
 
+const isRunning = (x: ThreadEntry) => x.thread.status === 'running' || x.thread.status === 'queued'
+const entryKey = (x: ThreadEntry) => `${x.macId}:${x.thread.id}`
 const newestFirst = (a: ThreadEntry, b: ThreadEntry) => b.thread.updatedAt.localeCompare(a.thread.updatedAt)
 
 /** All threads (newest first) and pinned projects; locked projects come from the Mac they run on. */
@@ -52,7 +55,7 @@ export function useAllThreads(key: string) {
     },
     (e) => e.type === 'thread.updated' || e.type === 'projects.changed' || e.type === 'project.updated'
   )
-  const threads = r.results.flatMap((x) => x.data?.threads ?? []).sort(newestFirst)
+  const threads = useStableOrder(r.results.flatMap((x) => x.data?.threads ?? []).sort(newestFirst), entryKey, isRunning)
   // A project that is free on several Macs only once (like mergeProjects)
   const seen = new Set<string>()
   const pinned = r.results
@@ -71,7 +74,7 @@ export function useChats() {
       (await tp.call('threads.list', INBOX_PROJECT_ID)).map((thread) => ({ thread, project: t(INBOX_LABEL), chat: true, macId: conn.mac.id, deviceName: conn.mac.name })),
     (e) => e.type === 'thread.updated' || e.type === 'projects.changed'
   )
-  const threads = r.results.flatMap((x) => x.data ?? []).sort(newestFirst)
+  const threads = useStableOrder(r.results.flatMap((x) => x.data ?? []).sort(newestFirst), entryKey, isRunning)
   const error = r.results.find((x) => x.error)?.error ?? null
   return { threads, loading: r.loading, error, reload: r.reload }
 }
@@ -81,11 +84,13 @@ export function matchesThread(x: ThreadEntry, needle: string): boolean {
 }
 
 /** `hideProject`: in lists that only hold chats, "No project" on every row says nothing. */
-export function ThreadRow({ x, active, showDevice, hideProject, onPress }: { x: ThreadEntry; active?: boolean; showDevice: boolean; hideProject?: boolean; onPress: () => void }) {
+export function ThreadRow({ x, active, showDevice, hideProject, onPress, onLongPress }: { x: ThreadEntry; active?: boolean; showDevice: boolean; hideProject?: boolean; onPress: () => void; onLongPress?: () => void }) {
   const { c } = useTheme()
   return (
     <Pressable
       onPress={onPress}
+      onLongPress={onLongPress}
+      accessibilityHint={onLongPress ? t('Long press for more options') : undefined}
       accessibilityRole="button"
       accessibilityLabel={`${x.thread.title}, ${x.project}`}
       accessibilityState={{ selected: !!active }}

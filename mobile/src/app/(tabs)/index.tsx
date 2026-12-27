@@ -10,6 +10,7 @@ import { Header, Screen } from '@/components/Screen'
 import { SheetList } from '@/components/Sheet'
 import { Display, Dot, Label, Txt } from '@/components/ui'
 import { greeting, needsYou, relTime, threadDot, type DotKind } from '@/lib/format'
+import { useStableOrder } from '@/lib/stableOrder'
 import { useAction } from '@/lib/useAction'
 import { mergeProjects, type ProjectRef } from '@/state/aggregate'
 import { useMacsData } from '@/state/data'
@@ -75,16 +76,20 @@ export default function Home() {
     ),
   ]
 
-  const running: Item[] = status.results.flatMap((r) =>
-    (r.data?.activeThreads ?? [])
-      .filter((th) => th.status === 'running' || th.status === 'queued')
-      .map((th) => ({
-        key: `r:${r.conn.mac.id}:${th.id}`,
-        dot: threadDot(th),
-        title: th.title,
-        sub: [projectName(r.conn.mac.id, th.projectId), r.conn.mac.name, th.status === 'queued' ? t(THREAD_STATUS_LABELS.queued) : relTime(th.createdAt)].filter(Boolean).join(' · '),
-        open: () => openThread(th, r.conn.mac.id),
-      }))
+  const running: Item[] = useStableOrder<Item>(
+    status.results.flatMap((r) =>
+      (r.data?.activeThreads ?? [])
+        .filter((th) => th.status === 'running' || th.status === 'queued')
+        .map((th) => ({
+          key: `r:${r.conn.mac.id}:${th.id}`,
+          dot: threadDot(th),
+          title: th.title,
+          sub: [projectName(r.conn.mac.id, th.projectId), r.conn.mac.name, th.status === 'queued' ? t(THREAD_STATUS_LABELS.queued) : relTime(th.createdAt)].filter(Boolean).join(' · '),
+          open: () => openThread(th, r.conn.mac.id),
+        }))
+    ),
+    (x) => x.key,
+    () => true
   )
   const offline = conns.filter((x) => x.state === 'offline')
 
