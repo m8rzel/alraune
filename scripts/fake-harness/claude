@@ -265,13 +265,17 @@ function runaAnswer(prompt) {
   if (!/Why you are looking now:|The user asks you in the project chat:/.test(prompt)) return null
   const base = { verdict: 'fine', headline: 'Jetzt führt es zum Ziel.', text: '', objections: [], to_coordinator: '', goal_proposal: '' }
   if (/The coordinator has answered/.test(prompt)) return JSON.stringify(base)
+  // A goal that needs the user
+  if (/<goal>\nFreigabe/.test(prompt)) return JSON.stringify({ ...base, verdict: 'ask', headline: 'Das Exposé ist fertig. Soll es an die Kundin gehen?', text: 'Verschicken darfst nur du.' })
   return JSON.stringify({
     ...base,
     verdict: 'back',
     headline: 'B, aber mit dem Bild aus A.',
     text: 'Hier geht es um mehr Downloads. Bei A liegt der Knopf am Handy unter dem Bild.',
-    objections: [{ text: 'Der Download-Knopf ist am Handy erst nach dem Scrollen zu sehen.', evidence: 'index.html, Zeile 12: .hero { min-height: 100vh }' }],
+    objections: [{ text: 'Der Download-Knopf ist am Handy erst nach dem Scrollen zu sehen.', evidence: 'index.html, Zeile 12: .hero { min-height: 100vh }' }, ...(/Round \d+ of/.test(prompt) ? [{ text: 'Die Überschrift ist zu lang.', evidence: 'Im Chat von dir so entschieden.', withdrawn: true }] : [])],
     to_coordinator: 'Bitte Variante B mit dem Bild aus A bauen lassen.',
+    // Of the done list only the first point is proven
+    done: (/It is only done when:\n((?:- .*\n)+)/.exec(prompt)?.[1] ?? '').split('\n').filter(Boolean).map((_, i) => i === 0),
     goal_proposal: /has no goal yet/.test(prompt) ? 'Mehr Downloads über die Startseite.' : ''
   })
 }

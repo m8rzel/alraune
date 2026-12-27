@@ -14,7 +14,7 @@ import { useStickToBottom } from '../../lib/stickToBottom'
 import { useStore } from '../../lib/store'
 import { dayLabel } from '../../lib/format'
 import { latestThreadNotices } from '@shared/thread-result'
-import { RunaAvatar } from '../../components/runa/RunaFigure'
+import { RunaBadge } from '../../components/runa/RunaFigure'
 import { useRuna } from '../../components/runa/runaState'
 import { ChatMessage } from './ChatCards'
 import { withoutCoveredNotices } from '@shared/thread-digest'
@@ -209,7 +209,7 @@ export function ChatPane() {
           )}
           {runaBusy && (
             <div className="flex items-center gap-2 text-[13px] text-muted animate-fade-in">
-              <RunaAvatar size={30} className="animate-pulse" /> {t('Runa is having a look …')}
+              <RunaBadge size={44} mood="think" className="animate-pulse motion-reduce:animate-none" /> {t('Runa is having a look …')}
             </div>
           )}
           {busy && Object.keys(live).length === 0 && (

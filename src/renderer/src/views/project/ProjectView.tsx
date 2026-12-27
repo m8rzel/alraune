@@ -5,7 +5,7 @@ import { ResizeHandle } from '../../components/ResizeHandle'
 import { ErrorBoundary } from '../../components/ErrorBoundary'
 import { HeaderLead } from '../../components/HeaderLead'
 import { Button, IconButton } from '../../components/ui'
-import { run } from '../../lib/api'
+import { run, useApi } from '../../lib/api'
 import { withKeys } from '../../lib/shortcuts'
 import { isLooseChat, useCurrentProject, useStore, type RightTab } from '../../lib/store'
 import { cx } from '../../lib/format'
@@ -35,6 +35,7 @@ function ProjectHeader() {
     <header className="drag @container flex h-12 min-w-0 flex-none items-center gap-1.5 px-3">
       <HeaderLead />
       {/* Icon, name and menu of the project are in the title bar (TitleBar) */}
+      {project.id !== INBOX_PROJECT_ID && !narrow && <ProjectGoal projectId={project.id} />}
       <span className="ml-auto flex items-center gap-1">
         <ShowContentButton scope={project.id} />
         {project.id !== INBOX_PROJECT_ID && <ShareButton projectId={project.id} compact={narrow} />}
@@ -66,6 +67,17 @@ function ProjectHeader() {
         )}
       </span>
     </header>
+  )
+}
+
+/** What it is all for, next to the project's name. */
+function ProjectGoal({ projectId }: { projectId: string }) {
+  const goal = useApi('runa.brief', [projectId], (e) => e.type === 'runa.updated' || e.type === 'memory.updated').data?.goal
+  if (!goal) return null
+  return (
+    <span title={goal} className="hidden min-w-0 truncate border-l border-line2 pl-3 text-[13px] text-text2 @[620px]:inline" data-testid="project-goal">
+      {t('Goal: {goal}', { goal })}
+    </span>
   )
 }
 

@@ -27,6 +27,8 @@ export interface RunaMandate {
   maxRounds: number
   round: number
   status: RunaMandateStatus
+  /** For each entry of `done`: proven at her last look. Empty = she has not judged it yet. */
+  met: boolean[]
   /** What she needs or what came out last (one or two sentences). */
   note: string
   lastLookAt: string | null
@@ -34,7 +36,10 @@ export interface RunaMandate {
   updatedAt: string
 }
 
-export type RunaMandateInput = Pick<RunaMandate, 'projectId' | 'role' | 'persona' | 'tone' | 'goal' | 'done' | 'rights' | 'maxRounds'>
+export type RunaMandateInput = Pick<RunaMandate, 'projectId' | 'role' | 'persona' | 'tone' | 'goal' | 'done' | 'maxRounds'> & {
+  /** Without it the rights from the settings apply. */
+  rights?: RunaRights
+}
 
 /** idle: looked, nothing new. The others: a model run or something she did. */
 export type RunaLogKind = 'idle' | 'fine' | 'back' | 'ask' | 'reached' | 'next' | 'answer' | 'question' | 'limit' | 'error'
@@ -55,11 +60,13 @@ export interface RunaSettings {
   toHour: number
   /** Runs on her own per day; calling her by hand does not count. */
   maxRunsPerDay: number
+  /** What she may do on her own, the same in every project. */
+  rights: RunaRights
   /** Fixed harness for her reviews; null = a different one than the one that did the work, if available. */
   harness: HarnessId | null
 }
 
-export const RUNA_DEFAULTS: RunaSettings = { intervalMinutes: 30, fromHour: 8, toHour: 22, maxRunsPerDay: 20, harness: null }
+export const RUNA_DEFAULTS: RunaSettings = { intervalMinutes: 30, fromHour: 8, toHour: 22, maxRunsPerDay: 20, rights: 'nudge', harness: null }
 
 export interface RunaOverview {
   settings: RunaSettings
@@ -78,13 +85,19 @@ export interface RunaBrief {
   /** From the project's goal document; null = still the empty template. */
   goal: string | null
   milestones: { done: number; total: number }
+  /** Latest question the user has answered in the project, with their answer. */
+  decided: string | null
   mandate: RunaMandate | null
+  /** Who does the work here and who checks it; the same one if there is no second harness. */
+  heads: { builds: HarnessId; checks: HarnessId }
 }
 
 export type RunaVerdict = 'fine' | 'back' | 'ask' | 'reached'
 export interface RunaObjection {
   text: string
   evidence: string
+  /** She has raised it before and gives in: the coordinator's reason holds or it is done. */
+  withdrawn?: boolean
 }
 /** meta.runa on a message in the project chat. */
 export interface RunaMessageMeta {

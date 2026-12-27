@@ -43,6 +43,10 @@ describe('Runa: pure parts', () => {
     expect(parseRunaAnswer('{"verdict": "ba')).toBeNull()
     expect(parseRunaAnswer('')).toBeNull()
   })
+  it('a withdrawn objection sends nothing back; the done list is read point by point', () => {
+    const a = parseRunaAnswer(answer({ verdict: 'back', objections: [{ text: 'Zu klein', evidence: 'So entschieden.', withdrawn: true }], done: [true, 'ja'] }))!
+    expect(a).toMatchObject({ verdict: 'fine', objections: [{ withdrawn: true }], met: [true, false] })
+  })
   it('only passes tasks on to projects that exist, once each', () => {
     const a = parseOverviewAnswer(JSON.stringify({ headline: 'Ok', text: '', actions: [{ project: 'a', message: 'x' }, { project: 'a', message: 'y' }, { project: 'z', message: 'x' }] }), ['a'])!
     expect(a.actions).toEqual([{ projectId: 'a', message: 'x' }])
@@ -156,6 +160,26 @@ describe('Runa: flow with stub adapters', () => {
     await until(() => coordRuns().length === 2)
     expect(claude.origins).toEqual([false, true])
     await waitForCoordinatorIdle(p.id)
+  })
+
+  it('keeps per point of the done list whether it is proven; a new task starts without', async () => {
+    const p = project()
+    claude.runa.push(answer({ headline: 'Der Test fehlt.', done: [true, false] }))
+    mandate(p.id, { done: ['Bestellung geht durch', 'Fehler hat einen Test'] })
+    await until(() => getMandate(p.id)!.lastLookAt !== null)
+    expect(getMandate(p.id)!.met).toEqual([true, false])
+    expect(runaMeta({ runa: { verdict: 'fine', objections: [] } })).not.toHaveProperty('met')
+    claude.runa.push(answer())
+    expect(mandate(p.id).met).toEqual([])
+  })
+
+  it('what she may do on her own is one choice for all projects', () => {
+    const p = project()
+    mandate(p.id, { rights: undefined })
+    expect(getMandate(p.id)!.rights).toBe('nudge')
+    saveSettings({ rights: 'watch' })
+    expect(getMandate(p.id)!.rights).toBe('watch')
+    expect(mandate(p.id, { rights: undefined }).rights).toBe('watch')
   })
 
   it('asks another harness first, and always has the coordinator\'s as fallback', async () => {

@@ -31,6 +31,7 @@ const mapMandate = (r: Row): RunaMandate => ({
   tone: r.tone,
   goal: r.goal,
   done: JSON.parse(r.done || '[]') as string[],
+  met: JSON.parse(r.met || '[]') as boolean[],
   rights: r.rights,
   maxRounds: r.max_rounds,
   round: r.round,
@@ -64,7 +65,7 @@ export function saveMandate(input: RunaMandateInput): RunaMandate {
     .prepare(
       `INSERT INTO runa_mandates (project_id, role, persona, tone, goal, done, rights, max_rounds, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(project_id) DO UPDATE SET role=excluded.role, persona=excluded.persona, tone=excluded.tone, goal=excluded.goal, done=excluded.done, rights=excluded.rights,
-         max_rounds=excluded.max_rounds, round=0, status='active', note='', fingerprint=NULL, updated_at=excluded.updated_at`
+         max_rounds=excluded.max_rounds, round=0, status='active', note='', met='[]', fingerprint=NULL, updated_at=excluded.updated_at`
     )
     .run(
       input.projectId,
@@ -73,7 +74,7 @@ export function saveMandate(input: RunaMandateInput): RunaMandate {
       oneOf(RUNA_TONES, input.tone, 'clear'),
       goal.slice(0, 1200),
       JSON.stringify(done),
-      oneOf(RUNA_RIGHTS, input.rights, 'nudge'),
+      oneOf(RUNA_RIGHTS, input.rights, getRunaSettings().rights),
       rounds,
       now,
       now
@@ -82,13 +83,13 @@ export function saveMandate(input: RunaMandateInput): RunaMandate {
   return getMandate(input.projectId)!
 }
 
-export function patchMandate(projectId: string, patch: Partial<Pick<RunaMandate, 'round' | 'status' | 'note' | 'lastLookAt'>> & { fingerprint?: string | null }): RunaMandate | null {
-  const cols: Record<string, string> = { round: 'round', status: 'status', note: 'note', lastLookAt: 'last_look_at', fingerprint: 'fingerprint' }
+export function patchMandate(projectId: string, patch: Partial<Pick<RunaMandate, 'round' | 'status' | 'note' | 'lastLookAt' | 'met'>> & { fingerprint?: string | null }): RunaMandate | null {
+  const cols: Record<string, string> = { round: 'round', status: 'status', note: 'note', met: 'met', lastLookAt: 'last_look_at', fingerprint: 'fingerprint' }
   const keys = Object.keys(patch).filter((k) => k in cols)
   if (keys.length) {
     db()
       .prepare(`UPDATE runa_mandates SET ${keys.map((k) => `${cols[k]} = ?`).join(', ')}, updated_at = ? WHERE project_id = ?`)
-      .run(...keys.map((k) => (patch as Row)[k]), nowIso(), projectId)
+      .run(...keys.map((k) => (k === 'met' ? JSON.stringify(patch.met) : (patch as Row)[k])), nowIso(), projectId)
     runaChanged(projectId)
   }
   return getMandate(projectId)
@@ -131,6 +132,7 @@ function clean(s: Partial<RunaSettings>): RunaSettings {
     fromHour: hour(s.fromHour, RUNA_DEFAULTS.fromHour),
     toHour: hour(s.toHour, RUNA_DEFAULTS.toHour),
     maxRunsPerDay: Number.isInteger(s.maxRunsPerDay) ? Math.min(200, Math.max(1, s.maxRunsPerDay!)) : RUNA_DEFAULTS.maxRunsPerDay,
+    rights: oneOf(RUNA_RIGHTS, s.rights, RUNA_DEFAULTS.rights),
     harness: s.harness && HARNESS_IDS.includes(s.harness) ? s.harness : null
   }
 }
@@ -140,6 +142,8 @@ export const getRunaSettings = (): RunaSettings => clean(getRepo().getSetting<Pa
 export function saveRunaSettings(patch: Partial<RunaSettings>): RunaSettings {
   const next = clean({ ...getRunaSettings(), ...patch })
   getRepo().setSetting(SETTINGS_KEY, next)
+  // One choice for all projects
+  if (patch.rights) db().prepare('UPDATE runa_mandates SET rights = ?').run(next.rights)
   runaChanged()
   return next
 }

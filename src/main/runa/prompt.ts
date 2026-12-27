@@ -45,10 +45,11 @@ Rules:
 - Write like a friendly, sharp colleague: short, plain words, no greeting, no paths or commit names in headline and text. The user reads this in passing.
 
 Answer only with JSON, no code block and no other text:
-{"verdict": "fine|back|ask|reached", "headline": "…", "text": "…", "objections": [{"text": "…", "evidence": "…"}], "to_coordinator": "…", "goal_proposal": "…"}
+{"verdict": "fine|back|ask|reached", "headline": "…", "text": "…", "objections": [{"text": "…", "evidence": "…", "withdrawn": false}], "done": [], "to_coordinator": "…", "goal_proposal": "…"}
 - verdict: "fine" = on the right way, nothing to object. "back" = something has to change or be proven. "ask" = the user has to decide. "reached" = the goal is reached and every point of the done list is proven.
 - headline: your answer in one short sentence. text: one to three short sentences with the reason, tied to the goal.
-- objections: at most four, each with text (one short sentence) and evidence. Empty if there are none.
+- objections: at most four, each with text (one short sentence) and evidence. Empty if there are none. If you give in on one you raised before, list it once more with "withdrawn": true and the reason as evidence; it then no longer counts.
+- done: if the mandate has a done list, one true or false per point in its order; true only if it is proven. Otherwise empty.
 - to_coordinator: what the coordinator should do, complete and understandable on its own (here you may name files). Empty if there is nothing to do.
 - goal_proposal: only if the project has no goal: one or two sentences from what you see in the project. Otherwise empty.`
 }
@@ -120,7 +121,7 @@ export function buildCoordinatorMessage(input: { headline: string; objections: R
     '',
     input.headline
   ]
-  input.objections.forEach((o, i) => lines.push(`${i + 1}. ${o.text} (evidence: ${o.evidence})`))
+  input.objections.forEach((o, i) => lines.push(`${i + 1}. ${o.text} (${o.withdrawn ? 'withdrawn, nothing to do' : 'evidence'}: ${o.evidence})`))
   if (input.toCoordinator) lines.push('', input.toCoordinator)
   return `<runa>\n${lines.join('\n')}\n</runa>`
 }
@@ -135,6 +136,8 @@ export interface RunaAnswer {
   objections: RunaObjection[]
   toCoordinator: string
   goalProposal: string
+  /** Per point of the mandate's done list, in its order. */
+  met: boolean[]
 }
 
 const str = (v: unknown, max: number): string => (typeof v === 'string' ? v.trim().slice(0, max) : '')
@@ -154,9 +157,9 @@ function jsonOf(raw: string): Record<string, unknown> | null {
 /** null = not usable. Plain sentences instead of JSON are shown as an answer that triggers nothing. */
 export function parseRunaAnswer(raw: string): RunaAnswer | null {
   const j = jsonOf(raw)
-  if (!j) return raw.trim() && !raw.includes('{') ? { verdict: 'fine', headline: '', text: raw.trim().slice(0, 2000), objections: [], toCoordinator: '', goalProposal: '' } : null
+  if (!j) return raw.trim() && !raw.includes('{') ? { verdict: 'fine', headline: '', text: raw.trim().slice(0, 2000), objections: [], toCoordinator: '', goalProposal: '', met: [] } : null
   const objections = (Array.isArray(j.objections) ? j.objections : [])
-    .map((o) => ({ text: str((o as Record<string, unknown>)?.text, 500), evidence: str((o as Record<string, unknown>)?.evidence, 500) }))
+    .map((o) => ({ text: str((o as Record<string, unknown>)?.text, 500), evidence: str((o as Record<string, unknown>)?.evidence, 500), ...((o as Record<string, unknown>)?.withdrawn === true ? { withdrawn: true } : {}) }))
     // No objection without evidence
     .filter((o) => o.text && o.evidence)
     .slice(0, 4)
@@ -165,9 +168,9 @@ export function parseRunaAnswer(raw: string): RunaAnswer | null {
   const toCoordinator = str(j.to_coordinator, 4000)
   let verdict: RunaVerdict = ['fine', 'back', 'ask', 'reached'].includes(j.verdict as string) ? (j.verdict as RunaVerdict) : 'fine'
   // Nothing left to hand back once the unproven objections are gone
-  if (verdict === 'back' && !objections.length) verdict = 'fine'
+  if (verdict === 'back' && objections.every((o) => o.withdrawn)) verdict = 'fine'
   if (!headline && !text) return null
-  return { verdict, headline, text, objections, toCoordinator, goalProposal: str(j.goal_proposal, 800) }
+  return { verdict, headline, text, objections, toCoordinator, goalProposal: str(j.goal_proposal, 800), met: Array.isArray(j.done) ? j.done.map((x) => x === true) : [] }
 }
 
 export interface RunaOverviewAnswer {

@@ -2,7 +2,7 @@
 // The model only answers (run.ts); every consequence is decided here. Limits that keep her from running away:
 // rounds per mandate, runs per day, quiet hours, one run per project at a time, and she can never approve anything
 // (her turns with the coordinator have no user origin, see sendFromRuna).
-import { INBOX_PROJECT_ID, type Message, type Project } from '@shared/types'
+import { INBOX_PROJECT_ID, type HarnessId, type Message, type Project } from '@shared/types'
 import { runaMeta, type RunaBrief, type RunaMandate, type RunaMandateInput, type RunaMessageMeta, type RunaOverview, type RunaSettings } from '@shared/api/runa'
 import { t } from '@shared/i18n'
 import { emitUi, internal } from '../bus'
@@ -83,8 +83,11 @@ async function look(projectId: string, job: Job): Promise<void> {
     const thread = workThread(projectId, job.threadId)
     const harnesses = reviewerHarnesses(project, thread?.harness ?? coordinatorChoiceFor(project).harness, settings.harness)
     const prompt = buildLookPrompt(await lookMaterial(project, mandate, thread, job))
-    const { answer, harness } = await runRuna({ project, harnesses, system: runaRole(mandate), prompt, parse: parseRunaAnswer })
+    const { answer: full, harness } = await runRuna({ project, harnesses, system: runaRole(mandate), prompt, parse: parseRunaAnswer })
     if (!getRepo().getProject(projectId)) return
+    const { met, ...answer } = full
+    // Only for the list she was shown: it can have changed meanwhile
+    if (mandate?.done.length && met.length === mandate.done.length && getMandate(projectId)?.done.join('\n') === mandate.done.join('\n')) patchMandate(projectId, { met })
     const post = (handedOver: boolean): Message =>
       postMessage({
         projectId,
@@ -94,7 +97,7 @@ async function look(projectId: string, job: Job): Promise<void> {
       })
     if (job.called) {
       post(false)
-      addLog(projectId, answer.verdict === 'reached' ? 'fine' : answer.verdict, answer.headline || answer.text)
+      addLog(projectId, answer.verdict === 'reached' ? 'fine' : answer.verdict, diaryText(answer))
     } else applyVerdict(projectId, answer, seen, post)
   } catch (err) {
     if (err instanceof RunaStopped) return
@@ -106,9 +109,12 @@ async function look(projectId: string, job: Job): Promise<void> {
   }
 }
 
-function applyVerdict(projectId: string, answer: RunaAnswer, seen: string, post: (handedOver: boolean) => Message): void {
+/** First line = what the diary shows; the rest is what she says about the project in her own view. */
+const diaryText = (a: Pick<RunaAnswer, 'headline' | 'text'>): string => [a.headline, a.text].filter(Boolean).join('\n')
+
+function applyVerdict(projectId: string, answer: Omit<RunaAnswer, 'met'>, seen: string, post: (handedOver: boolean) => Message): void {
   const say = answer.headline || answer.text
-  const log = (kind: 'fine' | 'back' | 'ask' | 'reached' | 'next') => addLog(projectId, kind, say, { ownRun: true })
+  const log = (kind: 'fine' | 'back' | 'ask' | 'reached' | 'next') => addLog(projectId, kind, diaryText(answer), { ownRun: true })
   // Paused or ended while she was looking
   const mandate = getMandate(projectId)
   if (mandate?.status !== 'active') return log('fine')
@@ -327,8 +333,31 @@ function describeProject(p: Project): string {
 // ---------------------------------------------------------------------------------------------
 // Mandates, overview, start
 
+/** The user's latest answer to a question from the project, as one line. */
+function lastDecision(projectId: string): string | null {
+  const d = getRepo()
+    .listDecisions(projectId)
+    .filter((x) => x.kind === 'choice' && x.status === 'answered' && x.answer)
+    .sort((a, b) => (b.answeredAt ?? '').localeCompare(a.answeredAt ?? ''))[0]
+  return d ? `${d.question.trim()} ${d.options.find((o) => o.id === d.answer)?.label ?? d.answer}`.replace(/\s+/g, ' ').slice(0, 220) : null
+}
+
+/** Who really answered last: the first choice can be out of reach. null = nobody yet, or another one is fixed by now. */
+function lastChecker(projectId: string): HarnessId | null {
+  const last = getRepo().listMessages(projectId, null, 200).map((m) => runaMeta(m.meta)).filter((x) => !!x).at(-1)?.harness ?? null
+  const fixed = getRunaSettings().harness
+  return fixed && fixed !== last ? null : last
+}
+
 export function brief(projectId: string): RunaBrief {
-  return { ...readGoal(projectOf(projectId).id), mandate: getMandate(projectId) }
+  const project = projectOf(projectId)
+  const builds = workThread(projectId, null)?.harness ?? coordinatorChoiceFor(project).harness
+  return {
+    ...readGoal(projectId),
+    decided: lastDecision(projectId),
+    mandate: getMandate(projectId),
+    heads: { builds, checks: lastChecker(projectId) ?? reviewerHarnesses(project, builds, getRunaSettings().harness)[0] }
+  }
 }
 
 export function overview(): RunaOverview {

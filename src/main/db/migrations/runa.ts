@@ -34,5 +34,10 @@ export const migrations: FeatureMigration[] = [
   );
   CREATE INDEX runa_log_created ON runa_log(created_at);
   `
+  },
+  {
+    name: 'runa-2-met',
+    // Which points of the done list were proven at her last look (JSON list of booleans)
+    sql: `ALTER TABLE runa_mandates ADD COLUMN met TEXT NOT NULL DEFAULT '[]';`
   }
 ]

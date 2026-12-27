@@ -786,7 +786,8 @@ whether it leads there. The model only answers in JSON (`prompt.ts`), every cons
   coordinator and saving a suggested goal are clicks.
 - **Tag:** in the project chat the input field and your own messages show `@Runa` as a tag (`linkSegments` with `mentions`); the text itself stays
   `@Runa`.
-- **Mandate** (`runa_mandates`, one per project): role, tone, goal, done list, rights (`watch`, `nudge`, `lead`), rounds. She
+- **Mandate** (`runa_mandates`, one per project): role, tone, goal, done list (with `met`: which points were proven at the last look), rounds; the
+  rights (`watch`, `nudge`, `lead`) are one setting for all projects. She
   looks after a finished thread (40 s, after the coordinator's own report), after the coordinator's answer and with the
   heartbeat. "Nothing to object" only goes into the diary (`runa_log`).
 - **Heartbeat:** compares a fingerprint of threads, last message and goal without a model; only a change costs a run.
@@ -800,6 +801,10 @@ whether it leads there. The model only answers in JSON (`prompt.ts`), every cons
   one of the app; labels and buttons around it stay in the app's language.
 - **Harness:** the fixed one from her settings, else a different one than the one that did the work, else the coordinator's.
 - **Own view:** `runa.tell` answers across all projects and passes tasks on to coordinators if the user asks for it.
+- **Look:** follows the screen design of Runa: lilac tokens (`--c-runa*` in `styles.css`), building blocks in `components/runa/parts.tsx`.
+  Everywhere else in the app the main button stays black; only Runa's is blue. Her panel has two forms: calling in and sending away, and
+  from round 1 of a task on the round with done list and "two heads" (`runa.brief` → `heads`: who builds, who really checked last).
+- **Withdrawn objections** (`withdrawn`) stay visible in the message, but send nothing back.
 - **Figure:** `components/runa/figure.js` (three.js, loaded lazily, at most 30 frames per second, lowers its quality on slow
   devices); without WebGL a picture of the same mood stands there.
 - Mandates and diary belong to one device (not synced, not handed off). Runa reads files and changes, she cannot run or click
