@@ -24,7 +24,7 @@ export function RunaMessage({ m, meta, locked }: { m: Message; meta: RunaMessage
   }
   return (
     <div className="flex max-w-[600px] gap-3" data-testid="runa-message" data-verdict={meta.verdict}>
-      <RunaAvatar size={34} className="mt-0.5 self-start" />
+      <RunaAvatar size={44} className="-mt-1 self-start" />
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <span className="read-[12px] leading-[1.35] text-muted">{meta.role ? t('Runa as {role}', { role: roleInfo(meta.role).name }) : 'Runa'}</span>
         {meta.headline && <div className="selectable read-[15px] leading-[1.45] font-medium">{meta.headline}</div>}

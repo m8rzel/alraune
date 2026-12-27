@@ -471,7 +471,7 @@ export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean
         <div className="flex flex-col gap-px px-2 py-1">
           <NavItem icon={<Plus size={16} strokeWidth={1.8} />} label={t('New')} active={s.view === 'home'} onClick={() => s.go('home')} kbd={keysOf('new')} />
           <NavItem icon={<Search size={16} strokeWidth={1.8} />} label={t('Search')} onClick={() => s.setDialog({ kind: 'search' })} kbd={keysOf('search')} />
-          <NavItem icon={<RunaAvatar size={18} />} label="Runa" active={s.view === 'runa'} onClick={() => s.go('runa')} extra={<RunaWaiting />} />
+          <NavItem icon={<RunaAvatar size={22} className="-my-1 max-w-none" />} label="Runa" active={s.view === 'runa'} onClick={() => s.go('runa')} extra={<RunaWaiting />} />
           <NavItem icon={<SquareStack size={16} strokeWidth={1.8} />} label={t('Projects')} active={s.view === 'projects'} onClick={() => s.go('projects')} />
           {/* always there: "Import from link" works without an account too; the list itself only with a storage location and key */}
           <NavItem icon={<Users size={16} strokeWidth={1.8} />} label={t('Shared with me')} active={s.view === 'shared'} onClick={() => s.go('shared')} extra={<SharedCount />} />

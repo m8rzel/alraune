@@ -153,7 +153,7 @@ function RightPanel() {
       <div className="drag flex h-12 flex-none items-center gap-1 border-b border-line-soft px-2.5" role="tablist">
         {tab('threads', 'Threads', <ListTodo size={14} />)}
         {tab('context', t('Context'), <BookText size={14} />)}
-        {project.id !== INBOX_PROJECT_ID && tab('runa', 'Runa', <RunaAvatar size={16} />)}
+        {project.id !== INBOX_PROJECT_ID && tab('runa', 'Runa', <RunaAvatar size={22} className="-my-1" />)}
         <span className="ml-auto flex items-center gap-0.5">
           <IconButton label={withKeys(t('New thread'), 'new')} className="h-7 w-7 text-muted" onClick={() => s.setDialog({ kind: 'newThread', projectId: project.id })}>
             <Plus size={16} />

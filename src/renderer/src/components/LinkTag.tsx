@@ -17,7 +17,7 @@ export function linkIconSvg(icon: LinkIcon): string {
 /** "@Runa" as a tag: her picture and name. */
 export const MENTION_TAG_CLASS = LINK_TAG_CLASS.replace('border-line2 bg-raised', 'border-transparent bg-accent-soft')
 export const MENTION_LABEL = 'Runa'
-export const mentionIcon = `<img src="${avatar}" alt="" draggable="false" style="display:inline-block;width:1.25em;height:1.25em;object-fit:contain;vertical-align:-0.25em;margin-right:0.2em">`
+export const mentionIcon = `<img src="${avatar}" alt="" draggable="false" style="display:inline-block;max-width:none;width:1.25em;height:1.5em;object-fit:contain;vertical-align:-0.35em;margin:-0.15em 0.2em -0.15em 0">`
 
 function MentionTag({ text }: { text: string }) {
   return (
