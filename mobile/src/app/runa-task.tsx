@@ -123,7 +123,7 @@ function Fields({ macId, projectId, brief }: { macId: string; projectId: string;
             )
           })}
         </View>
-        <TextInput value={v.persona} onChangeText={(persona) => set({ persona })} multiline maxLength={600} accessibilityLabel={t('Describe the role in your own words (optional)')} placeholder={t('Describe the role in your own words (optional)')} placeholderTextColor={c.muted} style={input} />
+        <TextInput value={v.persona} onChangeText={(persona) => set({ persona })} multiline maxLength={600} accessibilityLabel={t('Describe the role in your own words (optional)')} placeholder={t('Describe the role in your own words (optional)')} placeholderTextColor={c.muted} style={[input, { minHeight: 64 }]} />
       </Section>
 
       <Section title={t('It is only done when')}>

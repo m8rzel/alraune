@@ -114,7 +114,7 @@ export default function Runa() {
           </Display>
         </View>
       ) : null}
-      <RunaFigure style={{ height: 290, marginHorizontal: -18 }} mood={o ? (talking ? 'think' : moodOf(o)) : 'sleep'} leaves={leaves.length ? leaves : ['calm', 'calm', 'calm']} cy={0.24} zoom={1.08} />
+      <RunaFigure style={{ height: 290, marginHorizontal: -18 }} mood={o ? (talking ? 'think' : moodOf(o)) : 'sleep'} leaves={leaves.length ? leaves : ['calm', 'calm', 'calm']} cy={0.45} zoom={0.9} />
 
       <View style={{ flexGrow: 1, marginHorizontal: -18, paddingHorizontal: 20, paddingTop: 22, paddingBottom: 18, gap: 18, borderTopLeftRadius: 28, borderTopRightRadius: 28, backgroundColor: c.bg }}>
         <MacSwitch conns={conns} value={macId} onChange={setChosen} />

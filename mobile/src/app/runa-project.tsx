@@ -103,6 +103,8 @@ export default function RunaProject() {
             mood={busy ? 'think' : m ? moodOfMandate(m, false, last) : moodOf(data.o, id)}
             role={m?.role}
             leaves={m ? [mandateState(m, busy).leaf] : ['work', 'work', 'wait', 'calm']}
+            cy={0.45}
+            zoom={0.9}
           />
           <View style={{ flexGrow: 1, marginHorizontal: -18, paddingHorizontal: 20, paddingTop: 22, paddingBottom: 40, gap: 20, borderTopLeftRadius: 28, borderTopRightRadius: 28, backgroundColor: c.bg }}>
             {locked ? <Notice text={t('Running on {device} – read-only here.', { device: data.project?.lockedByDevice ?? '' })} /> : null}

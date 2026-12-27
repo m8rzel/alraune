@@ -114,6 +114,7 @@ function macMiniWorld(): World {
       msg({ id: 'tp1', projectId: INBOX_PROJECT_ID, threadId: 't-pasta', role: 'user', content: t('How much pasta do I need for eight people?'), createdAt: ago(60 * 75 + 1) }),
       msg({ id: 'tp2', projectId: INBOX_PROJECT_ID, threadId: 't-pasta', role: 'thread', content: t('About one kilogram of dry pasta, so 125 g per person as a main course.'), createdAt: ago(60 * 75) }),
       msg({ id: 's1', projectId: S, role: 'user', content: t('Switch the prices on the landing page to 2027.'), createdAt: ago(60 * 27) }),
+      msg({ id: 's2', projectId: S, role: 'coordinator', content: t('Done, the new prices are on main.'), createdAt: ago(60 * 26) }),
       msg({
         id: 's3', projectId: S, role: 'coordinator', content: t('One price is still old.'), createdAt: ago(20),
         meta: {
@@ -124,7 +125,6 @@ function macMiniWorld(): World {
           } satisfies RunaMessageMeta,
         },
       }),
-      msg({ id: 's2', projectId: S, role: 'coordinator', content: t('Done, the new prices are on main.'), createdAt: ago(60 * 26) }),
     ],
     checklist: [
       { id: 'c1', threadId: 't-mobile', position: 1, text: t('Feature scope captured'), state: 'done' },
