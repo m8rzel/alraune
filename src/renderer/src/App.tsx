@@ -16,6 +16,7 @@ import { invoke, onUiEvent } from './lib/api'
 import { closeContent, contentVisible, getContent } from './lib/contentTabs'
 import { setIncomingLink } from './lib/incoming-link'
 import { StoreProvider, useStore } from './lib/store'
+import { ChatsView } from './views/ChatsView'
 import { DocsView } from './views/DocsView'
 import { HomeView } from './views/HomeView'
 import { LibraryView } from './views/LibraryView'
@@ -215,6 +216,7 @@ function Shell() {
         {s.view === 'home' && <HomeView />}
         {s.view === 'project' && <ProjectView />}
         {s.view === 'projects' && <ProjectsView />}
+        {s.view === 'chats' && <ChatsView />}
         {s.view === 'shared' && <SharedView />}
         {s.view === 'library' && <LibraryView />}
         {s.view === 'docs' && <DocsView />}

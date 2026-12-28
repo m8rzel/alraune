@@ -110,8 +110,11 @@ Denying is always the last option.
 - Status dots in the sidebar (`lib/statusDots.ts`, `lib/seen.ts`), same meaning for projects and chats: amber = needs you, gray and pulsing = working
   (gray without pulsing = running on another device), blue = finished with something unread. Working comes before unread. Threads become read
   while open in the focused window; opening a project clears its dot (`projectSeen`), its threads stay marked in the list.
-- Lists by last activity (`lib/stableOrder.ts`: recent items, chats, projects with a task, the other computers' projects, Threads tab, Projects page): entries working at the same time
+- Lists by last activity (`lib/stableOrder.ts`: recent items, chats, projects with a task, the other computers' projects, Threads tab, Projects page, Chats page): entries working at the same time
   keep their order among themselves, otherwise they would swap places with every message; nothing moves under the mouse.
+- Chats without a project: the sidebar shows the latest ten, "Show all" below them (only if there are more) opens the Chats page
+  (`views/ChatsView.tsx`) with every chat, the other computers' included, and a title search. Both read `useLooseChats`.
+  Check run: `scripts/check-all-chats.cjs`.
 - Default folder for projects (Settings → General, `projects/default-dir.ts`, setting `projects.defaultDir`): per device, never handed off,
   not changeable from the phone. If set, a project that is new on this device lands in `<folder>/<name>` on device handoff (`planImport`,
   `TargetRoots.projectsDir`; the receiving device decides, so older senders work too), clones and folder pickers start there. Without it, or

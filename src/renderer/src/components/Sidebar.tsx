@@ -37,7 +37,7 @@ import { INBOX_PROJECT_ID, type PeerDevice, type Project, type Thread } from '@s
 import { act, invoke, useApi } from '../lib/api'
 import { activityOf, useProjectActivity } from '../lib/activity'
 import { chatDot, isNewSince, isWorking, projectDot, type DotKind, type ProjectActivity } from '../lib/statusDots'
-import { cx, initials } from '../lib/format'
+import { agoShort, cx, initials } from '../lib/format'
 import { PREF, SIDEBAR_WIDTH, setPref, usePref } from '../lib/prefs'
 import { ResizeHandle } from './ResizeHandle'
 import { keysOf, pinnedKey, pinnedOrder } from '../lib/shortcuts'
@@ -51,6 +51,7 @@ import { confirmDeleteThread } from './deleteThread'
 import { MoveThreadDialog } from './MoveThreadDialog'
 import { ProjectIcon } from './ui'
 import { HarnessLogo } from './HarnessLogo'
+import { Highlight } from './hub/LibraryCard'
 import { mixRecents, togglePinned, type LibraryRef } from '../lib/library'
 import { docIdOf, noteOpened, useOpened, usePins } from './library/prefs'
 import { createTileEntries, TypeIcon } from './library/types'
@@ -63,6 +64,7 @@ import type { PeerProject } from '@shared/api/peers'
 import { ProjectSyncProgress } from './sync/SyncProgress'
 
 const row = 'group relative flex w-full items-center gap-2.5 rounded-lg px-2 py-[6px] text-left side-[14px] text-ink transition-colors hover:bg-hover'
+const pageRow = 'group relative flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-1.5 text-left text-[14.5px] text-ink transition-colors hover:bg-hover'
 const rowActive = 'bg-active hover:bg-active'
 
 function NavItem({ icon, label, active, onClick, kbd, extra, strong }: { icon: ReactNode; label: string; active?: boolean; onClick: () => void; kbd?: string; extra?: ReactNode; strong?: boolean }) {
@@ -263,8 +265,11 @@ function Group({ id, label, children, count }: { id: string; label: string; chil
   )
 }
 
-/** Chat without a project: click opens, "···" on hover (and right-click) with move and delete like claude.ai. */
-function ChatRow({ t: thread, active, rowRef }: { t: Thread & { device?: PeerDevice }; active: boolean; rowRef: (el: HTMLElement | null) => void }) {
+type LooseChat = Thread & { device?: PeerDevice }
+
+/** Chat without a project: click opens, "···" on hover (and right-click) with move and delete like claude.ai.
+ * page: row on the Chats page (views/ChatsView.tsx) – text size of the page, time of the last activity, search hits marked. */
+export function ChatRow({ t: thread, active, rowRef, page }: { t: LooseChat; active?: boolean; rowRef: (el: HTMLElement | null) => void; page?: { q: string } }) {
   const s = useStore()
   const [menuOpen, setMenuOpen] = useState(false)
   const [moving, setMoving] = useState(false)
@@ -280,7 +285,7 @@ function ChatRow({ t: thread, active, rowRef }: { t: Thread & { device?: PeerDev
   return (
     <div
       ref={rowRef}
-      className={cx(row, active && rowActive, (menuOpen || ctx.open) && !active && 'bg-hover')}
+      className={cx(page ? pageRow : row, active && rowActive, (menuOpen || ctx.open) && !active && 'bg-hover')}
       role="button"
       tabIndex={0}
       aria-label={t('Chat {title}', { title: thread.title })}
@@ -290,10 +295,11 @@ function ChatRow({ t: thread, active, rowRef }: { t: Thread & { device?: PeerDev
       onContextMenu={ctx.onContextMenu}
     >
       <HarnessLogo harness={thread.harness} size={18} />
-      <span className={cx('min-w-0 flex-1 truncate', thread.status === 'needs_you' && 'font-semibold')}>{thread.title}</span>
+      <span className={cx('min-w-0 flex-1 truncate', thread.status === 'needs_you' && 'font-semibold')}>{page ? <Highlight text={thread.title} q={page.q} /> : thread.title}</span>
       {thread.device && <DeviceMark device={thread.device} />}
       <span className={cx('flex items-center gap-1.5', menuOpen || ctx.open ? 'hidden' : 'group-hover:hidden')}>
         <StatusDot kind={dot} title={chatDotTitle(dot, thread)} />
+        {page && <span className="text-[12.5px] text-muted">{agoShort(thread.updatedAt)}</span>}
       </span>
       <span className={cx(menuOpen ? 'flex' : 'hidden group-hover:flex')} onClick={(e) => e.stopPropagation()}>
         <MenuButton label={t('More options')} items={items} width={240} onOpenChange={setMenuOpen} className="flex h-5 w-6 items-center justify-center rounded-md text-muted hover:bg-active hover:text-ink">
@@ -310,8 +316,8 @@ function ChatRow({ t: thread, active, rowRef }: { t: Thread & { device?: PeerDev
   )
 }
 
-/** Chats without a project (built-in project "Ohne Projekt"): the last ten, newest first. */
-function ChatsGroup() {
+/** All chats without a project (built-in project "Ohne Projekt"), newest first – for the sidebar and the Chats page. */
+export function useLooseChats(): { chats: LooseChat[]; loading: boolean; error: string | null } {
   const s = useStore()
   const threads = useApi(
     'threads.list',
@@ -322,16 +328,31 @@ function ChatsGroup() {
   // Those of the other computers too; a chat handed off from here comes from there instead of as a locked copy
   const there = useApi('peers.chats', [], (e) => e.type === 'peers.updated' || e.type === 'projects.changed').data ?? []
   const own = (threads.data ?? []).filter((th) => !there.some((x) => x.id === th.id))
-  const list = [...own, ...there].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 10)
-  const { ordered, listProps, itemRef } = useStableOrder(list, (th) => th.id, (th) => chatDot(th) === 'running')
+  const chats = [...own, ...there].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+  return { chats, loading: !threads.data && threads.loading, error: threads.data ? null : threads.error }
+}
+
+const CHAT_ROWS = 10
+
+/** The latest chats without a project; the rest is behind "Show all" on the Chats page. */
+function ChatsGroup() {
+  const s = useStore()
+  const { chats } = useLooseChats()
+  const { ordered, listProps, itemRef } = useStableOrder(chats.slice(0, CHAT_ROWS), (th) => th.id, (th) => chatDot(th) === 'running')
   return (
-    <Group id="chats" label={t('Chats')} count={list.length}>
+    <Group id="chats" label={t('Chats')} count={chats.length}>
       <div className="flex flex-col gap-px" {...listProps}>
       {ordered.map((th) => {
         const active = s.view === 'project' && s.projectId === th.projectId && s.threadId === th.id
         return <ChatRow key={th.id} t={th} active={active} rowRef={itemRef(th.id)} />
       })}
       </div>
+      {chats.length > CHAT_ROWS && (
+        <button aria-label={t('Show all chats')} className={cx(row, 'text-muted', s.view === 'chats' && rowActive)} onClick={() => s.go('chats')}>
+          <span className="w-[18px]" />
+          {t('Show all')}
+        </button>
+      )}
     </Group>
   )
 }
