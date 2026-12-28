@@ -2,6 +2,8 @@
 // and in your own messages (here, clickable).
 import { BRAND_ICONS } from '../lib/brand-icons'
 import { isMention, linkLook, linkSegments, type LinkIcon } from '../lib/links'
+import { parsePullRequestUrl } from '@shared/pull-requests'
+import { usePullRequestLook } from './PullRequestLink'
 import avatar from './runa/img/avatar.webp'
 
 export const LINK_TAG_CLASS =
@@ -33,12 +35,13 @@ function MentionTag({ text }: { text: string }) {
 
 function LinkTag({ url }: { url: string }) {
   const look = linkLook(url)
+  const pr = usePullRequestLook(parsePullRequestUrl(url))
   return (
     <>
       {/* Without size, but part of a selection: copying or quoting the message yields the full address, not the short name */}
       <span aria-hidden className="text-[0px]">{url}</span>
-      <a href={url} target="_blank" rel="noreferrer" title={url} aria-label={url} className={`${LINK_TAG_CLASS} inline-block truncate select-none hover:bg-hover`}>
-        <span dangerouslySetInnerHTML={{ __html: linkIconSvg(look.icon) }} />
+      <a href={url} target="_blank" rel="noreferrer" title={pr?.title ?? url} aria-label={url} className={`${LINK_TAG_CLASS} inline-block truncate select-none hover:bg-hover`}>
+        {pr ? pr.icon : <span dangerouslySetInnerHTML={{ __html: linkIconSvg(look.icon) }} />}
         {look.label}
       </a>
     </>

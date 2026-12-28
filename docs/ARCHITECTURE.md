@@ -46,7 +46,9 @@ src/main/dictation/        Dictation via the native Swift helper (native/dictati
                            or its recording plus a downloaded local model in an own process (worker.ts, model.ts),
                            one process at a time, ends on stop, window close/reload, app quit or after 10 min
 src/main/github/           GitHub via the user's gh CLI: status, repos (read-only), clone as project, add repo as remote
-                           (origin, or "github" next to a foreign origin, with a check for shared history); never signs in, never pushes
+                           (origin, or "github" next to a foreign origin, with a check for shared history); never signs in, never pushes; pull-requests.ts: state of the
+                           pull requests linked in the chat, one GraphQL request for all shown ones (every 15 s while open,
+                           every 5 min once merged or closed, right away when the window gets the focus; lib/pullRequestStore.ts)
 src/main/hub/              Library (artifact versions, comments), docs, scheduled tasks, connectors
                            (import from CLI configs read-only, OAuth with PKCE/loopback, tool permissions per connector,
                            scope per connector: all projects with per-project opt-out, or only selected ones, incl. "No project"),

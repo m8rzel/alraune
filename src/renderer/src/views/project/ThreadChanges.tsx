@@ -10,6 +10,8 @@ import { DiscardDialog, FileStatusMark, MergeDialog, PlusMinus, PrDialog } from 
 import { friendlyError, invoke, useApi } from '../../lib/api'
 import { cx, relTime } from '../../lib/format'
 import { toast } from '../../lib/toast'
+import { PullRequestLink } from '../../components/PullRequestLink'
+import { parsePullRequestUrl } from '@shared/pull-requests'
 import { t, tn } from '@shared/i18n'
 
 const PAGE = 400
@@ -116,10 +118,11 @@ function FileBlock({ threadId, file, defaultOpen }: { threadId: string; file: Di
 function OutcomeBanner({ d }: { d: ThreadDiff }) {
   const o = d.outcome
   if (!o) return null
-  const text = o.kind === 'merged' ? (o.detail ? t('Merged into {branch}', { branch: o.detail }) : t('Merged into the project branch')) : o.kind === 'discarded' ? t('Discarded') : o.detail ? t('Pull request created: {detail}', { detail: o.detail }) : t('Pull request created')
+  const pr = o.kind === 'pr' ? parsePullRequestUrl(o.detail ?? undefined) : null
+  const text = o.kind === 'merged' ? (o.detail ? t('Merged into {branch}', { branch: o.detail }) : t('Merged into the project branch')) : o.kind === 'discarded' ? t('Discarded') : pr ? null : o.detail ? t('Pull request created: {detail}', { detail: o.detail }) : t('Pull request created')
   return (
     <div className="rounded-lg border border-line-soft bg-raised px-3 py-1.5 text-xs text-text2" data-testid="thread-outcome">
-      {text} · {relTime(o.at)}
+      {pr && o.detail ? <PullRequestLink href={o.detail} pr={pr} /> : text} · {relTime(o.at)}
     </div>
   )
 }

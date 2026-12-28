@@ -11,6 +11,8 @@ import { useProjectData } from './ProjectData'
 import { requestThreadTab } from './ThreadChanges'
 import { calmNotice, stripFinishedHead } from '@shared/notice-text'
 import { briefResult, threadResultState } from '@shared/thread-result'
+import { PullRequestLink } from '../../components/PullRequestLink'
+import { parsePullRequestUrl } from '@shared/pull-requests'
 import { t } from '@shared/i18n'
 
 /** Text of a completion message without the head line (the title is already above it); longer older ones are shortened. */
@@ -35,6 +37,7 @@ export function ApplyQuestion({ threadId, at, latest }: { threadId: string; at: 
   const diff = useApi('threads.diff', threadId && latest ? [threadId] : null, (e: { type: string; threadId?: string | null }) => e.type === 'thread.updated' && e.threadId === threadId)
   const state = latest ? threadResultState(th?.status, diff.data, at) : null
   const outcome = diff.data?.outcome
+  const pr = outcome?.kind === 'pr' ? parsePullRequestUrl(outcome.detail ?? undefined) : null
 
   const openChanges = () => {
     if (!th) return
@@ -57,7 +60,7 @@ export function ApplyQuestion({ threadId, at, latest }: { threadId: string; at: 
       )}
       {state === 'settled' && outcome && (
         <span className="read-[12px] leading-[1.35] text-muted">
-          {outcome.kind === 'merged' ? (outcome.detail ? t('Merged into {branch}', { branch: outcome.detail }) : t('Merged into the project branch')) : outcome.kind === 'discarded' ? t('Discarded') : t('Pull request created')} · {relTime(outcome.at)}
+          {outcome.kind === 'merged' ? (outcome.detail ? t('Merged into {branch}', { branch: outcome.detail }) : t('Merged into the project branch')) : outcome.kind === 'discarded' ? t('Discarded') : pr && outcome.detail ? <PullRequestLink href={outcome.detail} pr={pr} /> : t('Pull request created')} · {relTime(outcome.at)}
         </span>
       )}
     </>

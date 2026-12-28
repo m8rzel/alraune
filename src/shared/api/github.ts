@@ -1,6 +1,7 @@
 // GitHub via the user's existing gh CLI: list repos, clone, bind to a project.
 // Leitstand never signs in by itself, creates no repos on GitHub and pushes nothing here.
 
+import type { PullRequestInfo } from '../pull-requests'
 import type { Project } from '../types'
 
 export interface GithubStatus {
@@ -44,6 +45,8 @@ export interface GithubApi {
   'github.binding': (projectId: string) => GithubBinding
   /** Adds the GitHub repo as a remote (origin, or "github" next to a foreign origin; local only, nothing pushed). */
   'github.bind': (projectId: string, nameWithOwner: string) => GithubBinding
+  /** Current state of pull requests by key (owner/repo#12), at most 50; unreadable ones are missing. */
+  'github.pullRequests': (keys: string[]) => Record<string, PullRequestInfo>
   /** Suggestion for the target folder when cloning (parent folder of known projects, otherwise ~/Projekte or ~). */
   'github.defaultCloneDir': () => string
 }

@@ -1,5 +1,12 @@
 // German catalog for this area (English source → German). Keep keys unique across catalogs where possible.
 export default {
+  'pull request\u0004Open': 'Offen',
+  'pull request\u0004Draft': 'Entwurf',
+  'pull request\u0004Merged': 'Gemerged',
+  'pull request\u0004Closed': 'Geschlossen',
+  'Checks passed': 'Prüfungen bestanden',
+  'Checks failed': 'Prüfungen fehlgeschlagen',
+  'Checks running': 'Prüfungen laufen',
   'Something went wrong here': 'Hier ist etwas schiefgelaufen',
   '{area} could not be displayed: {message}': '{area} konnte nicht angezeigt werden: {message}',
   'This area': 'Dieser Bereich',

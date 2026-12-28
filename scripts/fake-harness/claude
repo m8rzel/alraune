@@ -26,6 +26,9 @@ if (process.env.FAKE_HARNESS_OLD_CLI === '1' && args.includes('--replay-user-mes
   process.exit(1)
 }
 const session = 'ersatz-' + process.pid
+// Scenario "pr-links": answer that mentions pull requests (scripts/check-pr-links.cjs)
+const pr = (n) => `https://github.com/m8rzel/zwumi/pull/${n}`
+const PR_LINKS_TEXT = `[PR 61](${pr(61)}), [62](${pr(62)}) und [63](${pr(63)}) warten auf dich.\n\n- **Wochencheck:** Soll ich [PR 64](${pr(64)}) mergen? Damit ist die Änderung vor dem Wochencheck da.\n- Nicht lesbar: ${pr(99)}`
 let buf = ''
 let done = false
 // Thread runs (with --replay-user-messages) go through the input stream; pre-warmed coordinator runs send only one
@@ -61,7 +64,7 @@ function answer(raw) {
   }
   // The coordinator's own acknowledgement (auto-reply.ts): short message from the first event line
   const event = /<ereignisse>\n- ([^\n]+)/.exec(prompt)
-  const text = event
+  const text = process.env.FAKE_HARNESS_SCENARIO === 'pr-links' && !event ? PR_LINKS_TEXT : event
     ? `Ersatz-Harness (Kurzmeldung): ${event[1].slice(0, 160)}`
     : `Ersatz-Harness: Auftrag erhalten (${prompt.replace(/\s+/g, ' ').slice(-80)})`
   out({ type: 'assistant', message: { id: 'msg_ersatz', role: 'assistant', content: [{ type: 'text', text }] }, parent_tool_use_id: null, session_id: session })
@@ -145,7 +148,7 @@ async function runTurns() {
     }
     // FAKE_HARNESS_ANSWER_MS: delay the answer after the last step (anything arriving now becomes its own turn)
     if (Number(process.env.FAKE_HARNESS_ANSWER_MS ?? 0) > 0) await sleep(Number(process.env.FAKE_HARNESS_ANSWER_MS))
-    const text = `Ersatz-Harness: Zug ${turnNo} fertig (${batch.map(textOf).join(' | ').replace(/\s+/g, ' ').slice(-120)})`
+    const text = process.env.FAKE_HARNESS_SCENARIO === 'pr-links' ? PR_LINKS_TEXT : `Ersatz-Harness: Zug ${turnNo} fertig (${batch.map(textOf).join(' | ').replace(/\s+/g, ' ').slice(-120)})`
     out({ type: 'assistant', message: { id: `msg_ersatz_${turnNo}`, role: 'assistant', content: [{ type: 'text', text }] }, parent_tool_use_id: null, session_id: session })
     cost += 0.01
     out({ type: 'result', subtype: 'success', is_error: false, duration_ms: 1, result: text, session_id: session, total_cost_usd: cost, ...(noAck ? {} : { user_message_uuids: batch.map((m) => m.uuid).filter(Boolean) }) })

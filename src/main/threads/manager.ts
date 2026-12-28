@@ -320,6 +320,7 @@ function threadRules(projectId: string): string {
 - Other files you produce as a result (PDFs, exports, spreadsheets – not HTML drafts, those are artifacts) you attach with
   result_attach too – they appear as tiles with a preview. Do not just list paths; at most mention files by name.
 - After creating or changing an artifact, link it at the start of your reply with the reference from the tool response (Markdown link, leitstand://…); do not show IDs to the user.
+- Mention GitHub pull requests as a Markdown link with a short text, e.g. [PR 12](https://github.com/owner/repo/pull/12): ${PRODUCT_NAME} shows next to it live whether it is open, merged or closed.
 ${MID_RUN_RULE}
 - Notes in the <notes> block come from ${PRODUCT_NAME} (e.g. the user's reactions to your replies), not as a new task.
 - Reactions as in Claude: if the user writes something in the thread that needs work first, react with message_react 👀 and remove it with

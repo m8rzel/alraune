@@ -61,6 +61,10 @@
   --c-danger-bg2: #fbe4e3;
   --c-danger-line: #f4cdcb;
   --c-info: #3e63ff;
+  /* Pull requests: the colors known from GitHub */
+  --c-pr-open: #1a7f37;
+  --c-pr-merged: #8250df;
+  --c-pr-closed: #cf222e;
   /* Runa: lilac like the figure, only in her views */
   --c-runa: #f1eefb;
   --c-runa2: #e2dbf7;
@@ -108,6 +112,9 @@
   --c-danger-bg2: rgba(240, 82, 79, 0.18);
   --c-danger-line: rgba(240, 82, 79, 0.35);
   --c-info: #7b93ff;
+  --c-pr-open: #3fb950;
+  --c-pr-merged: #ab7df8;
+  --c-pr-closed: #f85149;
   --c-runa: #27233a;
   --c-runa2: #3a3358;
   --c-runa-line: #7c68d6;
@@ -281,6 +288,15 @@ input:focus-visible, textarea:focus-visible { outline: none; }
 .md code { overflow-wrap: anywhere; }
 .md-code { margin: 0 0 0.8em; border-radius: 10px; background: var(--c-raised); border: 1px solid var(--c-line); overflow: hidden; }
 .md .md-thread-link svg { display: inline-block; width: 1em; height: 1em; vertical-align: -0.16em; margin-right: 0.27em; }
+.pr-icon { display: inline-block; width: 1em; height: 1em; vertical-align: -0.14em; margin-right: 0.3em; color: var(--c-muted); animation: pr-icon-in 0.35s ease-out; }
+.pr-icon[data-state='open'] { color: var(--c-pr-open); }
+.pr-icon[data-state='merged'] { color: var(--c-pr-merged); }
+.pr-icon[data-state='closed'] { color: var(--c-pr-closed); }
+@keyframes pr-icon-in { from { opacity: 0; transform: scale(0.6); } }
+@media (prefers-reduced-motion: reduce) { .pr-icon { animation: none; } }
+/* The symbol carries the color, the text stays calm */
+.pr-link, .md .pr-link { color: inherit; text-decoration: underline; text-decoration-color: var(--c-line3); text-underline-offset: 3px; }
+.pr-link:hover, .md .pr-link:hover { text-decoration-color: currentColor; }
 .md-code-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 6px 4px 12px; font-size: calc(12px * var(--read-scale)); color: var(--c-muted); border-bottom: 1px solid var(--c-line); }
 .md-code-head button { display: flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: 6px; color: var(--c-muted); }
 .md-code-head button:hover { background: var(--c-hover); color: var(--c-ink); }

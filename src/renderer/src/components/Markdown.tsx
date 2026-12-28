@@ -7,6 +7,8 @@ import remarkGfm from 'remark-gfm'
 import { cx } from '../lib/format'
 import { ARTIFACT_LINK_PREFIX, parseArtifactLink } from '@shared/artifact-links'
 import { parseThreadLink, remarkThreadTitles, THREAD_LINK_PREFIX, type ThreadRef } from '@shared/thread-links'
+import { parsePullRequestUrl } from '@shared/pull-requests'
+import { PullRequestLink } from './PullRequestLink'
 import { ThreadAnchor } from './ThreadAnchor'
 import { remarkArtifactTitles, useArtifactLinks, useLinkedBoards } from '../lib/artifactLinks'
 import { FileMark } from './ResultFiles'
@@ -64,6 +66,17 @@ function ArtifactAnchor({ href, children }: { href: string; children?: ReactNode
   )
 }
 
+/** Address on the web. Pull requests show their state; a bare address becomes "PR 12". */
+function WebAnchor({ href, children }: { href?: string; children?: ReactNode }) {
+  const pr = parsePullRequestUrl(href)
+  if (href && pr) return <PullRequestLink href={href} pr={pr}>{textOf(children) === href ? undefined : children}</PullRequestLink>
+  return (
+    <a href={href} target="_blank" rel="noreferrer">
+      {children}
+    </a>
+  )
+}
+
 function safeDecode(s: string): string {
   try {
     return decodeURI(s)
@@ -86,11 +99,7 @@ const components: Components = {
     ) : (
       <FileMark
         raw={href && !/^[a-z][a-z0-9+.-]*:/i.test(href) && !href.startsWith('#') ? safeDecode(href) : ''}
-        fallback={
-          <a href={href} target="_blank" rel="noreferrer">
-            {children}
-          </a>
-        }
+        fallback={<WebAnchor href={href}>{children}</WebAnchor>}
       >
         {children}
       </FileMark>
