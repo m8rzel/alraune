@@ -57,6 +57,8 @@ export interface BrowserDriver {
   windowIdOf?(key: string): Promise<number | null>
   /** Tab mode: ID of the tab for the extension's tab group; null = own window or built-in browser. */
   tabMarkerOf?(key: string): string | null
+  /** Is this tab the selected one in a window the user also uses? false = no or unknown. */
+  inView?(key: string): Promise<boolean>
 }
 
 let driver: BrowserDriver | null = null

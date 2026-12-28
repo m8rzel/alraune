@@ -652,6 +652,18 @@ export class ChromeDriver implements BrowserDriver {
     return this.has(key) ? this.tabs.get(key)!.marker : null
   }
 
+  /** Only the extension reports `active`. A window of its own always has its tab selected, so that says nothing there. */
+  async inView(key: string): Promise<boolean> {
+    const marker = this.tabMarkerOf(key)
+    if (!marker || !this.viaExtension) return false
+    try {
+      const r = await this.conn!.send<{ targetInfo: { active?: boolean } }>('Target.getTargetInfo', { targetId: this.tabs.get(key)!.targetId }, undefined, 5_000)
+      return r.targetInfo.active === true
+    } catch {
+      return false
+    }
+  }
+
   /** Open keys (for switching the setting). */
   keys(): string[] {
     return [...this.tabs.keys()]

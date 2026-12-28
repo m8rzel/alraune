@@ -30,6 +30,7 @@ import { ChromeDriver } from './chrome-driver'
 import { CHROME_INSPECT_URL, findChrome } from './chrome-launch'
 import { TestChromeInstaller } from './chrome-for-testing'
 import { RoutingBrowserDriver } from './router'
+import { closeUnneededTabs, ownerOfThread, type TabOwner } from './tab-cleanup'
 import { extensionReloadNeeded, isExtensionId, type ExtensionStatus } from '@shared/extension-bridge'
 import { createBridgeHandlers, hostInstalled, installNativeHost, readBridgeConfig, refreshNativeHost, startBridgeServer, type BridgeServer } from './extension-bridge'
 import { browserHostTargets } from './native-host-targets'
@@ -85,6 +86,7 @@ export function registerBrowserIpc(): void {
   internal.on('ui', (ev: UiEvent) => {
     if (ev.type === 'project.updated') router.enforceNetwork()
   })
+  startTabCleanup(router)
   // On quit only close our own tabs; always quit our own test Chrome (if need be via kill in chrome-launch.ts),
   // not the user's Chrome
   app.on('will-quit', () => void router.shutdown())
@@ -139,6 +141,46 @@ export function registerBrowserIpc(): void {
   handle('appControl.openSettings', async () => {
     if (process.platform === 'darwin') await shell.openExternal(SETTINGS_URL)
   })
+}
+
+/** Whose tab is it? Keys as in windowKeyOf (service.ts): thread ID or project:<id>. */
+function tabOwner(key: string): TabOwner {
+  const repo = getRepo()
+  const thread = key.startsWith('project:') ? null : repo.getThread(key)
+  const project = repo.getProject(thread ? thread.projectId : key.replace(/^project:/, ''))
+  if (!project || project.archived) return 'gone'
+  if (!thread) return key.startsWith('project:') ? 'resting' : 'gone'
+  const owner = ownerOfThread(thread.status)
+  // Setup chats for connectors: the user signs in and creates keys in the tab themselves
+  return owner === 'resting' && getConnectorSetup(key) ? 'waiting' : owner
+}
+
+/** Close Chrome tabs agents no longer need: every minute and shortly after a thread or project changes. */
+function startTabCleanup(router: RoutingBrowserDriver): void {
+  let busy = false
+  let soon: NodeJS.Timeout | null = null
+  const run = async () => {
+    if (busy) return
+    busy = true
+    try {
+      await closeUnneededTabs({ keys: () => router.chromeKeys(), owner: tabOwner, inView: (k) => router.inView(k), close: (k) => router.close(k) })
+    } catch (err) {
+      console.warn('[browser] Tab cleanup failed:', err instanceof Error ? err.message : err)
+    } finally {
+      busy = false
+    }
+  }
+  const timer = setInterval(() => void run(), 60_000)
+  timer.unref()
+  internal.on('ui', (ev: UiEvent) => {
+    if (soon || (ev.type !== 'thread.updated' && ev.type !== 'projects.changed')) return
+    soon = setTimeout(() => {
+      soon = null
+      void run()
+    }, 1_000)
+    soon.unref()
+  })
+  app.on('will-quit', () => clearInterval(timer))
 }
 
 // ---------- Chrome-Erweiterung (extension-bridge.ts) ----------

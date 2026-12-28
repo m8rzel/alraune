@@ -172,6 +172,16 @@ export class RoutingBrowserDriver implements BrowserDriver {
     return c?.d.tabMarkerOf ? c.d.tabMarkerOf(key) : null
   }
 
+  async inView(key: string): Promise<boolean> {
+    const c = this.current(key)
+    return c?.d.inView ? c.d.inView(key) : false
+  }
+
+  /** Keys currently open in Chrome (not the built-in browser). */
+  chromeKeys(): string[] {
+    return [...this.owned].filter(([key, o]) => o.engine !== 'builtin' && this.driver(o.engine).has(key)).map(([key]) => key)
+  }
+
   /** Close Chrome tabs of projects that are now set to "deny". */
   enforceNetwork(): void {
     for (const key of [...this.owned.keys()]) this.current(key)

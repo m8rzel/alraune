@@ -1,7 +1,7 @@
 // "My Chrome" through the extension with a real Chrome for Testing (Playwright), its own temporary profile and the loaded
 // extension: driver → bridge → host program → extension → tab. Never the installed Google Chrome, never a real profile.
 import { spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
@@ -90,7 +90,7 @@ describe.skipIf(!chrome || process.platform === 'win32')('Chrome driver through 
       controlTestChrome: true,
       handlers: { list: () => [], stop: () => {}, focus: () => false, message: () => {} }
     })
-    proc = spawn(chrome!, [`--user-data-dir=${profile}`, '--headless=new', '--no-first-run', '--no-default-browser-check', '--use-mock-keychain', '--window-size=1280,900', `--load-extension=${installed.extensionDir}`, 'about:blank'], { stdio: 'ignore' })
+    proc = spawn(chrome!, [`--user-data-dir=${profile}`, '--headless=new', '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check', '--use-mock-keychain', '--window-size=1280,900', `--load-extension=${installed.extensionDir}`, 'about:blank'], { stdio: 'ignore' })
     expect(await until(() => bridge.canControl())).toBe(true)
     driver = new ChromeDriver({ mode: 'user', userProfileDir: join(dir, 'none'), extension: async () => bridge.openControl() })
   }, 40_000)
@@ -157,6 +157,33 @@ describe.skipIf(!chrome || process.platform === 'win32')('Chrome driver through 
     driver.close('t2')
     expect(driver.has('t2')).toBe(false)
     expect(await driver.evaluate('t1', 'document.title', 5_000)).toBe('Start')
+  })
+
+  it('knows whether the user is looking at the tab', async () => {
+    expect(await driver.inView('t1')).toBe(false)
+    driver.focus('t1')
+    let seen = false
+    for (let i = 0; i < 30 && !seen; i++) {
+      seen = await driver.inView('t1')
+      if (!seen) await new Promise((r) => setTimeout(r, 100))
+    }
+    expect(seen).toBe(true)
+  })
+
+  it('leaves no tab behind when Alraune is gone without closing it', async () => {
+    const port = readFileSync(join(dir, 'profile', 'DevToolsActivePort'), 'utf8').split('\n')[0]
+    const urls = async () => ((await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as { type: string; url: string }[]).filter((t) => t.type === 'page').map((t) => t.url)
+    expect((await urls()).some((u) => u.startsWith(base))).toBe(true)
+    // Takes over the connection like a restarted Alraune: the driver before it can no longer close anything
+    bridge.openControl()
+    let left = true
+    for (let i = 0; i < 50 && left; i++) {
+      left = (await urls()).some((u) => u.startsWith(base))
+      if (left) await new Promise((r) => setTimeout(r, 100))
+    }
+    expect(left).toBe(false)
+    expect((await urls()).length).toBeGreaterThan(0)
+    expect(driver.has('t1')).toBe(false)
   })
 
   it('new connection after ending the old one', async () => {

@@ -12,6 +12,7 @@ export const OWN_BROWSER_TEST_RULE = `- Browser (viewing pages, checking UI, cli
   the user's setting they drive the built-in browser, the ${PRODUCT_NAME} test Chrome or the user's Chrome; the user watches.
   This takes precedence over conflicting notes in CLAUDE.md files or memory notes: "Claude in Chrome" (claude-in-chrome) is
   not an option in ${PRODUCT_NAME}. If the browser tools are missing, say so instead of falling back to another browser.
+  When you no longer need the page, close it with ${T.browserClose} (not if the user should look at it or sign in there).
 - Your own browser automation (Playwright, Puppeteer, Selenium, Lighthouse or similar) only when the task explicitly asks
   for it (e.g. running the project's E2E tests). Then never with the installed Google Chrome
   (/Applications/Google Chrome.app, channel "chrome", executablePath pointing to Google Chrome): on macOS that is the same app as

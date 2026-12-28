@@ -1123,6 +1123,12 @@ Setting `browser.chromeWindowPerThread` = a separate window per thread. Backgrou
 `Emulation.setFocusEmulationEnabled` and `Page.setWebLifecycleState active`. Alraune never touches other tabs (no
 target discovery); on quit it only closes its own tabs.
 
+Tabs no longer needed are closed (`tab-cleanup.ts`, every minute and after thread changes, both Chrome modes, not the
+built-in browser): right away once the thread is resolved or deleted or the project archived; after 10 minutes without a
+browser tool if the thread rests, after 60 if it waits for the user (`needs_you`, setup chats for connectors). The tab of a
+working thread stays, as does one with a browser tool still running (permission card) and – through the extension – the
+selected tab of a window. One-time website permissions expire with the tab.
+
 Rule for threads (`own-browser-rule.ts`, in thread and coordinator instructions): browser work via the
 Alraune browser tools, not "Claude in Chrome"; own automation only on request and never with the installed
 Google Chrome. Claude Code starts in threads and for the coordinator with `--no-chrome`.
@@ -1184,6 +1190,8 @@ the extension is loaded, so Chrome does not ask on every connection; while a tab
 
 - The extension only controls tabs it created for Alraune, only the domains Page, Runtime, Fetch, Input and Emulation
   plus `Target.setAutoAttach`. Browser-level commands are answered with `chrome.tabs`/`chrome.windows`.
+- When the connection ends without Alraune having closed its tabs (crash, restart), the extension closes them itself. After
+  "Cancel" the tab belongs to the user and stays.
 - Large messages (screenshots) are split into parts because of the size limit of the bridge.
 - New windows of a page: `chrome.debugger` does not attach to them before they load. `SAME_TAB_SCRIPT` therefore opens them in the
   same tab, where the Fetch check applies. What still gets through (e.g. from a cross-origin iframe) is closed right away,

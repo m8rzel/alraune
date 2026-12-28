@@ -85,6 +85,7 @@ LEITSTAND_DATA_DIR=/tmp/leitstand-b LEITSTAND_DEVICE_NAME=TestDevice npm run dev
   (Claude Code runs in threads with `--no-chrome`). Either in the built-in browser or in "Chrome with Alraune profile"
   (Chrome for Testing with its own profile, downloaded on demand). Each thread gets a tab there in the
   "Alraune" group without stealing focus; "Separate window per thread" can be enabled.
+  Tabs a thread no longer needs are closed automatically.
 - **Simulator for iPhone (Mac only) and Android:** the "Simulator" tab next to the chat shows an iPhone or an Android phone live and takes clicks, typing, gestures,
   the device buttons, pictures and videos. Threads can build an app, start it there, look at it, tap and type. A card asks first,
   per project and device. Alraune only shuts down devices it has started itself; for a device started elsewhere, for example in

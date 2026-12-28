@@ -113,14 +113,23 @@ describe('Extension: control of our own tabs', () => {
     expect((await call('Page.fail', {}, t.sessionId)).error).toEqual({ message: 'Cannot find context' })
   })
 
-  it('reports "Cancel" in the bar and lets go of everything when Alraune is gone', async () => {
+  it('reports "Cancel" in the bar; when Alraune is gone only its own tabs are closed', async () => {
     const a = await open()
     const b = await open()
     f.fire('detach', { tabId: a.tabId }, 'canceled_by_user')
     expect(out.at(-1)).toMatchObject({ method: 'Target.detachedFromTarget', params: { sessionId: a.sessionId, reason: 'canceled_by_user' } })
     control.stop()
-    expect(f.calls.filter((c) => c[0] === 'detach')).toEqual([['detach', b.tabId]])
-    expect(f.tabs_.has(b.tabId)).toBe(true)
+    // b goes; a now belongs to the user, 1 always did
+    expect([f.tabs_.has(b.tabId), f.tabs_.has(a.tabId), f.tabs_.has(1)]).toEqual([false, true, true])
+  })
+
+  it('closes its tabs when Alraune reconnects and reports the selected tab', async () => {
+    const t = await open()
+    expect((await call('Target.getTargetInfo', { targetId: t.targetId })).result.targetInfo.active).toBe(false)
+    f.tabs_.get(t.tabId).active = true
+    expect((await call('Target.getTargetInfo', { targetId: t.targetId })).result.targetInfo.active).toBe(true)
+    control.handle({ type: 'control', channel: 'c2' })
+    expect([f.tabs_.has(t.tabId), f.tabs_.has(1)]).toEqual([false, true])
   })
 
   it('closes new windows of its own tabs, not those of the user', async () => {

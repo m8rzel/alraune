@@ -97,7 +97,7 @@ export function createControl(chrome, post) {
       case 'Target.getTargetInfo': {
         const [tabId] = tabByTarget(params.targetId)
         const tab = await chrome.tabs.get(tabId)
-        return { targetInfo: { targetId: params.targetId, type: 'page', url: tab.url ?? '', title: tab.title ?? '' } }
+        return { targetInfo: { targetId: params.targetId, type: 'page', url: tab.url ?? '', title: tab.title ?? '', active: tab.active === true } }
       }
       case 'Target.activateTarget':
         await chrome.tabs.update(tabByTarget(params.targetId)[0], { active: true })
@@ -147,12 +147,16 @@ export function createControl(chrome, post) {
     if (channel === forChannel) send(answer)
   }
 
-  /** End control: let go of all tabs (they stay open; Alraune closes its tabs itself beforehand). */
+  /**
+   * End control (Alraune quit, crashed or reconnected) and close the tabs created for it: nobody can use them any more, they
+   * would only pile up. Tabs the user took over with "Cancel" are no longer in `own` and stay.
+   */
   function stop() {
     channel = null
     incoming = ''
-    for (const [tabId, t] of own) if (t.sessionId) chrome.debugger.detach({ tabId }).catch(() => {})
+    const tabIds = [...own.keys()]
     own.clear()
+    for (const tabId of tabIds) chrome.tabs.remove(tabId).catch(() => {})
   }
 
   chrome.debugger.onEvent.addListener((source, method, params) => {
