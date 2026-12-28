@@ -154,7 +154,6 @@ export default {
   'Folders can only be created for SSH locations.': 'Ordner anlegen geht nur für SSH-Orte.',
   'Could not create the folder: {error}': 'Ordner konnte nicht angelegt werden: {error}',
   'Project folder {path} is missing.': 'Projektordner {path} fehlt.',
-  'No internet connection – {label} cannot reach its provider. Send the message again once you are back online.': 'Keine Internetverbindung – {label} erreicht seinen Anbieter nicht. Sobald du wieder online bist, schick die Nachricht erneut.',
   'What the coordinator and the threads should know about this project.': 'Was der Koordinator und die Threads über dieses Projekt wissen sollen.',
   'doc\u0004Goal': 'Zielbild',
   'What should exist in the end, in two or three sentences.': 'Was am Ende stehen soll, in zwei, drei Sätzen.',

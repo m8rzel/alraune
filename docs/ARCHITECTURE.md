@@ -175,6 +175,12 @@ Sending: `internal.emit('thread.finished', { projectId, threadId, status, summar
 - `threads/interrupted.ts`: on quit, `rememberRunningAtQuit` records running threads; on start,
   `collectInterruptedAtStartup` collects them (plus crash leftovers) as a notice in the sidebar; threads that are resumed, viewed individually
   or paused for device handoff drop out.
+- `threads/reconnect.ts`: threads that lose the internet (lid closed, Wi-Fi gone) do not fail. `runOnce` recognises the lost
+  connection (offline according to the system, a connection error of the CLI, or an abort after sleep), sets the thread to `queued` with the
+  step "No internet – continues by itself" and resumes the session once `net.isOnline()` is true again. If the network is there but
+  the provider stays unreachable, there are 10 attempts with growing pauses, then the thread fails as usual. `powerMonitor`
+  (`threads/startup.ts`) reports sleep and wake-up: a run without a sign of life 3 minutes after waking up, with no open tool step,
+  is ended and continued. The waiting list lives in memory only; after an app restart these threads appear in the notice above.
 - Long lists (thread transcript, project chat) use `components/VirtualList.tsx` (`@tanstack/react-virtual`);
   state that has to survive unmounting (expanded tool groups, free text in cards) lives outside the row.
   The list compensates height changes above the viewport itself, so the scroll container needs `overflow-anchor: none`

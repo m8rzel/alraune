@@ -129,6 +129,15 @@ async function runTurns() {
     }
     if (process.env.FAKE_HARNESS_SCENARIO === 'attach-media' && (await attachMediaScenario(textOf(batch[0]), true))) continue
     if (process.env.FAKE_HARNESS_SCENARIO === 'tool-calls' && (await toolCallsScenario(textOf(batch[0]), true))) continue
+    // Scenario "offline" (scripts/check-reconnect.cjs): first half an answer, then the connection is gone
+    if (process.env.FAKE_HARNESS_SCENARIO === 'offline') {
+      await sleep(Number(process.env.FAKE_HARNESS_STEP_MS ?? 1500))
+      const error = 'API Error: Unable to connect to API (ENOTFOUND)'
+      out({ type: 'assistant', message: { id: `msg_ersatz_${turnNo}`, role: 'assistant', content: [{ type: 'text', text: 'Ich fange an.' }] }, parent_tool_use_id: null, session_id: session })
+      out({ type: 'assistant', error: 'unknown', isApiErrorMessage: true, message: { id: `msg_ersatz_${turnNo}_e`, model: '<synthetic>', role: 'assistant', content: [{ type: 'text', text: error }] }, parent_tool_use_id: null, session_id: session })
+      out({ type: 'result', subtype: 'success', is_error: true, duration_ms: 1, result: error, session_id: session, total_cost_usd: cost })
+      continue
+    }
     const steps = process.env.FAKE_HARNESS_SCENARIO === 'steps' ? Number(process.env.FAKE_HARNESS_STEPS ?? 3) : 0
     const stepMs = Number(process.env.FAKE_HARNESS_STEP_MS ?? 1500)
     const lateReads = []

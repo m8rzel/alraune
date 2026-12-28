@@ -17,7 +17,6 @@ import { AsyncQueue } from '../src/main/harness/util'
 import { onThreadAttention, type ThreadAttention } from '../src/main/threads/events'
 import { reservedMcpThreadProject, setMcpEndpointResolver } from '../src/main/mcp/endpoint'
 import { ensureInbox } from '../src/main/threads/inbox'
-import { setOnlineProbe } from '../src/main/net/online'
 import {
   prewarmNewChat,
   recoverCrashedThreads,
@@ -307,30 +306,6 @@ describe('ThreadManager', () => {
     expect(msgs.filter((m) => m.content === 'API Error: Connection refused')).toHaveLength(1)
     expect(ui.some((e) => e.type === 'thread.updated')).toBe(true)
     expect(repo.getThread(t.id)!.status).toBe('failed')
-  })
-
-  it('computer offline: error names the cause up front, step text says "Keine Internetverbindung"', async () => {
-    const repo = getRepo()
-    const p = repo.createProject({ name: 'Demo', path: mkdtempSync(join(tmpdir(), 'leitstand-plain-')) })
-    claude.scripts.push([
-      { type: 'session', sessionId: 'sess-o' },
-      { type: 'retry', attempt: 1, maxRetries: 3 },
-      { type: 'error', message: 'API Error: getaddrinfo ENOTFOUND' },
-      { type: 'exit', code: 1 }
-    ])
-    setOnlineProbe(() => false)
-    try {
-      const t = await startThread({ projectId: p.id, title: 'O', prompt: 'x' })
-      await waitForThreadIdle(t.id)
-      const msgs = repo.listMessages(p.id, t.id)
-      expect(msgs.find((m) => m.meta.retry === true)?.content).toMatch(/^Keine Internetverbindung/)
-      const err = msgs.find((m) => m.kind === 'error')!
-      expect(err.content).toMatch(/^Keine Internetverbindung – Claude Code erreicht seinen Anbieter nicht/)
-      expect(err.content).toContain('API Error: getaddrinfo ENOTFOUND')
-      expect(err.meta.offline).toBe(true)
-    } finally {
-      setOnlineProbe(null)
-    }
   })
 
   it('open cards are aborted when no run is waiting for them anymore (stop, crash)', async () => {

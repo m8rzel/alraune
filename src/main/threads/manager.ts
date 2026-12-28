@@ -31,7 +31,8 @@ import { availabilityForLocation, clearHarnessLimit, getHarnessAvailability, har
 import { savedRemoteHarnesses } from '../locations/remote-harness'
 import { isForeign, neutralizeForeign, ownAccount } from '../sync/authorship'
 import { applyHarnessPolicy, harnessPolicyBlock } from '../sync/harness-policy'
-import { isOnline, offlineRunError } from '../net/online'
+import { isOnline } from '../net/online'
+import { cancelWaiting, hurryWaiting, isConnectionError, isWaitingForConnection, mayRetry, reconnectTiming, waitForConnection, waitingForConnection } from './reconnect'
 import { fallbackStatusText, pickFallbackHarness } from '../routing/fallback'
 import { buildCatchUpNote, buildHandoverContext, gitChanges } from '../routing/handover'
 import { DEFAULT_ORDER } from '../routing/router'
@@ -105,6 +106,14 @@ interface ActiveRun {
   /** Account the current process runs under (null = not started yet). */
   accountId: string | null
   stopping: boolean
+  /** The computer went to sleep during the current run: its connections are dead, an abort afterwards is no real error. */
+  slept: boolean
+  /** Last time the computer woke up during this run (ms, 0 = never). */
+  wokeAt: number
+  /** Hung on a dead connection after waking up and was ended for that reason (continues by itself). */
+  stalled: boolean
+  /** Last sign of life of the process (ms). */
+  lastEventAt: number
   /** Promise that resolves after the run ends (incl. queue). */
   done: Promise<void>
 }
@@ -422,6 +431,8 @@ interface RunOptions {
   tried?: HarnessId[]
   /** Messages (IDs) this run delivers: marked as "zugestellt" at start. */
   deliverIds?: string[]
+  /** Continues after a lost connection: how many attempts in a row have failed so far. */
+  reconnects?: number
   /** Start of a prewarmed new chat: context without title and branch name (not yet fixed at prewarm time). */
   warmStart?: boolean
 }
@@ -431,7 +442,7 @@ function launch(threadId: string, opts: RunOptions): ActiveRun {
   assertNotMoving(threadId)
   const t = getRepo().getThread(threadId)!
   let resolveDone!: () => void
-  const ar: ActiveRun = { threadId, projectId: t.projectId, run: null, queue: [], injected: [], interrupting: false, openTools: new Set(), turnEnded: false, nudge: null, accountId: null, stopping: false, done: new Promise((r) => (resolveDone = r)) }
+  const ar: ActiveRun = { threadId, projectId: t.projectId, run: null, queue: [], injected: [], interrupting: false, openTools: new Set(), turnEnded: false, nudge: null, accountId: null, stopping: false, slept: false, wokeAt: 0, stalled: false, lastEventAt: Date.now(), done: new Promise((r) => (resolveDone = r)) }
   active.set(threadId, ar)
   void (async () => {
     let next: RunOptions | null = opts
@@ -478,7 +489,7 @@ function launch(threadId: string, opts: RunOptions): ActiveRun {
       }
       resolveDone()
       // Next message without CLI startup time: prewarm the process right away (not after stop or device switch)
-      if (!ar.stopping) void prewarmThread(threadId)
+      if (!ar.stopping && !isWaitingForConnection(threadId)) void prewarmThread(threadId)
     }
   })()
   return ar
@@ -780,6 +791,10 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   if (adapter.midRunInput === 'stream' && !run.inject) for (const q of ar.queue) setDelivery(q.messageId, 'end')
   ar.openTools.clear()
   ar.turnEnded = false
+  ar.slept = false
+  ar.wokeAt = 0
+  ar.stalled = false
+  ar.lastEventAt = Date.now()
 
   // State of this run
   let streamMsg: { id: string; text: string; savedAt: number } | null = null
@@ -787,6 +802,8 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   let result: { text: string; isError: boolean } | null = null
   let exitCode: number | null = null
   const errors: string[] = []
+  /** Connection errors: only shown if the thread does not continue by itself. */
+  const heldErrors: string[] = []
   // SSH targets have their own network (LAN often works without internet too) – no offline interpretation there
   const offlineHere = () => location.kind !== 'ssh' && !isOnline()
   let limitHit = false
@@ -845,13 +862,29 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
     }
   }
 
+  /** Did this run end because the network was gone? Remote machines: only if it had been working before. */
+  const connectionLost = (): boolean => {
+    if (ar.stalled) return true
+    const res = result as { text: string; isError: boolean } | null
+    if (!(res ? res.isError : exitCode !== 0 || errors.length > 0)) return false
+    if (offlineHere()) return true
+    const texts = [...errors, res?.text ?? '']
+    if (location.kind === 'ssh' && !sawOutput && !ar.slept && opts.reconnects === undefined) return false
+    return texts.some(isConnectionError) || (ar.slept && !texts.some((m) => AUTH_ERROR_RE.test(m)))
+  }
+
   const handle = (e: HarnessEvent) => {
     // After a successful retry it continues: don't leave "Keine Verbindung" standing
     if (retrying && e.type !== 'retry' && e.type !== 'error' && e.type !== 'exit') {
       retrying = false
       patchThread(t.id, { stepText: tr('Connection back – working …') })
     }
-    if (e.type === 'text' || e.type === 'tool_use') sawOutput = true
+    if (e.type === 'text' || e.type === 'tool_use') {
+      if (!sawOutput && opts.reconnects !== undefined) statusLine(t, tr('Connection is back – continuing.'), { reconnect: 'back' })
+      sawOutput = true
+      // Still producing output a while after waking up: the connection works again, later errors have another cause
+      if (ar.slept && ar.wokeAt && Date.now() - ar.wokeAt > reconnectTiming.aliveMs) ar.slept = false
+    }
     switch (e.type) {
       case 'session':
         mark(t.id, 'session')
@@ -963,9 +996,8 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
         // The CLI's abort message after the intended interruption is not an error of the thread
         if (ar.interrupting) break
         errors.push(e.message)
-        // Run on this Mac (local or Docker) without network: name the cause up front instead of only the CLI's error message
-        const offline = offlineHere()
-        addMsg({ projectId: t.projectId, threadId: t.id, role: 'system', kind: 'error', content: offline ? offlineRunError(HARNESS_LABELS[t.harness], e.message) : e.message, ...(offline ? { meta: { offline: true } } : {}) })
+        if (offlineHere() || ar.slept || isConnectionError(e.message)) heldErrors.push(e.message)
+        else addMsg({ projectId: t.projectId, threadId: t.id, role: 'system', kind: 'error', content: e.message })
         break
       }
       case 'limit': {
@@ -1020,6 +1052,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   }
 
   for await (const e of run.events) {
+    ar.lastEventAt = Date.now()
     try {
       handle(e)
     } catch (err) {
@@ -1093,6 +1126,15 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
     const next = await planLimitFallback(cur, opts, limitResetsAt)
     if (next) return { next }
   }
+  // Connection gone (lid closed, Wi-Fi off): the thread waits and continues by itself instead of failing
+  const lost = !limitHit && connectionLost()
+  if (lost) {
+    const ranWell = ar.slept || (sawOutput && Date.now() - Date.parse(runStartedAt) >= reconnectTiming.healthyMs)
+    const attempt = ranWell ? 0 : (opts.reconnects ?? 0)
+    if (offlineHere() || mayRetry(attempt)) return holdForConnection(ar, cur, opts, { attempt, sawOutput, offline: offlineHere() })
+  }
+  const runFailed = result ? (result as { isError: boolean }).isError : exitCode !== 0 || errors.length > 0
+  if (runFailed) for (const m of heldErrors) addMsg({ projectId: t.projectId, threadId: t.id, role: 'system', kind: 'error', content: m })
   // The session may contain parts only the previous account can use: start fresh once, with the history as text
   if (accountChanged && !sawOutput && !limitHit && !ar.queue.length && (result ? (result as { isError: boolean }).isError : exitCode !== 0) && !errors.concat((result as { text: string } | null)?.text ?? '').some((m) => AUTH_ERROR_RE.test(m))) {
     statusLine(t, tr('The session could not be continued with this account – starting a new one with a summary of the chat.'), { account: accountId })
@@ -1138,6 +1180,78 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   })
   emitThreadAttention({ kind: failed ? 'failed' : 'finished', thread: done, text: firstLine(stripArtifactLinks(summary)) || (failed ? 'Fehlgeschlagen' : 'Fertig') })
   emitFinished(done, done.status, summary)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Lost connection (closed lid, no network): wait and continue by itself, see reconnect.ts
+
+/** Parks the thread as "queued" until the network is back. Counts as running everywhere, Stop works as usual. */
+function holdForConnection(ar: ActiveRun, t: Thread, opts: RunOptions, o: { attempt: number; sawOutput: boolean; offline: boolean }): void {
+  const waiting = ar.queue.splice(0)
+  // Nothing came back yet: the task may never have reached the provider, so it goes out again
+  const task = o.sawOutput && t.sessionId ? 'The connection was interrupted. Continue where you left off.' : opts.prompt
+  const base: RunOptions = t.sessionId ? { prompt: task, resume: true, tried: opts.tried } : { ...opts, prompt: task }
+  const next: RunOptions = { ...base, prompt: [task, ...waiting.map((q) => q.prompt)].join('\n\n'), deliverIds: waiting.map((q) => q.messageId) }
+  patchThread(t.id, { status: 'queued', stepText: o.offline ? tr('No internet – continues by itself') : tr('Connection lost – continues by itself') })
+  // Once per interruption, not once per attempt
+  if (opts.reconnects === undefined || o.sawOutput) statusLine(t, tr('Connection lost. The thread continues by itself as soon as the internet is back.'), { reconnect: 'waiting' })
+  heldPrompts.set(t.id, next)
+  waitForConnection(t.id, o.attempt, (wasOffline) => {
+    const cur = getRepo().getThread(t.id)
+    const held = heldPrompts.get(t.id)
+    heldPrompts.delete(t.id)
+    if (!held || !cur || cur.status !== 'queued' || active.has(t.id) || shuttingDown) return
+    try {
+      assertProjectUnlocked(cur.projectId)
+      assertThreadUnlocked(cur.id)
+      // Really offline in between: that was no failed attempt
+      launch(cur.id, { ...held, reconnects: wasOffline ? 0 : o.attempt + 1 })
+    } catch (err) {
+      patchThread(cur.id, { status: 'stopped', stepText: (err as Error).message })
+    }
+  })
+}
+
+/** What a waiting thread continues with. */
+const heldPrompts = new Map<string, RunOptions>()
+
+/** Something else happens to the thread (message, stop, resume): it no longer waits. Returns what it would have continued with. */
+function releaseHeld(threadId: string): RunOptions | null {
+  const held = heldPrompts.get(threadId) ?? null
+  heldPrompts.delete(threadId)
+  cancelWaiting(threadId)
+  return held
+}
+
+/** The computer goes to sleep: remember which runs lose their connections. */
+export function noteSleep(): void {
+  for (const ar of active.values()) ar.slept = true
+}
+
+/**
+ * The computer woke up. Waiting threads get going right away. Runs that survived the sleep but wait for an answer on a dead
+ * connection would hang until the CLI gives up: without any sign of life they are ended and continued.
+ */
+export function noteWake(): void {
+  hurryWaiting()
+  const wokeAt = Date.now()
+  for (const ar of active.values()) {
+    if (!ar.slept) continue
+    ar.wokeAt = wokeAt
+    if (!ar.run) continue
+    const run = ar.run
+    const check = (): void => {
+      if (ar.run !== run || ar.stopping || ar.interrupting || ar.turnEnded) return
+      // Lines from before the sleep may still trickle in right after waking up; only later ones count as a sign of life
+      if (ar.lastEventAt >= wokeAt + reconnectTiming.settleMs) return
+      // Commands on this computer simply go on, and an open question waits for the user
+      if (ar.openTools.size || getRepo().getThread(ar.threadId)?.status !== 'running') return
+      if (!isOnline()) return void setTimeout(check, reconnectTiming.tickMs).unref?.()
+      ar.stalled = true
+      void run.stop().catch(() => {})
+    }
+    setTimeout(check, reconnectTiming.stallMs).unref?.()
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1417,6 +1531,8 @@ export async function sendToThread(
   if (opts?.accountId) chooseThreadAccount(threadId, opts.harness ?? t.harness, opts.accountId)
   if (!active.has(threadId)) startClock(threadId) // queued message: don't reset the clock of the running run
   closeChecklistTurn(t)
+  // Was waiting for the internet: this message starts it now, together with what has not gone out yet
+  const held = releaseHeld(threadId)
   const userWords = opts?.from === 'coordinator' ? cleanUserWords(opts.userWords) : undefined
   const userMsg = addMsg({ projectId: t.projectId, threadId, role: opts?.from === 'coordinator' ? 'coordinator' : 'user', kind: 'text', content: text, meta: userWords ? { userWords } : opts?.from === 'schedule' ? { scheduled: true } : undefined })
   // Written directly in the thread: the coordinator gets a sentence about it on the next turn (never the thread history).
@@ -1454,12 +1570,12 @@ export async function sendToThread(
       ),
       { switch: true, from, to, mode, resumed: prep.resume }
     )
-    launch(threadId, prep.resume ? { prompt: prep.prompt, resume: true } : { prompt: prep.prompt, resume: false, history: prep.history })
+    launch(threadId, { ...(prep.resume ? { prompt: prep.prompt, resume: true } : { prompt: prep.prompt, resume: false, history: prep.history }), deliverIds: held?.deliverIds })
     return { delivery: 'started' }
   }
 
   // The user's 👍/👎 on earlier answers goes along as a note (only its text stays stored)
-  const prompt = withReactionHints(t.projectId, threadId, text)
+  const prompt = [held?.prompt, withReactionHints(t.projectId, threadId, text)].filter(Boolean).join('\n\n')
   const ar = active.get(threadId)
   if (ar && !ar.stopping) {
     // Input stream (Claude Code): directly into the running process, the CLI reads it after the tool step
@@ -1485,7 +1601,7 @@ export async function sendToThread(
   }
   if (ar) await ar.done
   t = repo.getThread(threadId)!
-  launch(threadId, t.sessionId ? { prompt, resume: true } : { prompt, resume: false, history: buildHistorySummary(threadId) })
+  launch(threadId, { ...(t.sessionId ? { prompt, resume: true } : { prompt, resume: false, history: buildHistorySummary(threadId) }), deliverIds: held?.deliverIds })
   return { delivery: 'started' }
 }
 
@@ -1509,6 +1625,7 @@ export async function stopThread(threadId: string, opts?: { reason?: string; /**
   if (!t) throw new Error(tr('Thread not found'))
   // Stopped or paused for the device switch: no prewarmed process stays around
   await discardWarmRuns(threadId)
+  for (const id of releaseHeld(threadId)?.deliverIds ?? []) setDelivery(id, 'dropped')
   const wasRunning = await stopRun(threadId)
   if (!wasRunning && !['running', 'queued', 'needs_you'].includes(t.status)) return
   if (opts?.forHandoff) {
@@ -1536,6 +1653,7 @@ export async function resumeThread(threadId: string, note?: string, context?: st
   const paused = repo.getSetting<string[]>(HANDOFF_KEY, [])
   if (paused.includes(threadId)) repo.setSetting(HANDOFF_KEY, paused.filter((id) => id !== threadId))
   if (active.has(threadId)) return
+  releaseHeld(threadId)
   // After a device switch where the thread had to wait: pass the file list along once
   const pendingCtx = context ?? repo.getSetting<string | null>(handoffContextKey(threadId), null) ?? undefined
   if (pendingCtx) repo.deleteSetting(handoffContextKey(threadId))
@@ -1577,9 +1695,10 @@ function assertNotMoving(threadId: string): void {
   if (moving.has(threadId)) throw new Error(tr('The thread is being moved to another project – please try again in a moment.'))
 }
 
-/** All running threads of a project (for device switch); includeStopping also counts runs that are just ending. */
+/** All running threads of a project (for device switch), also those waiting for the internet; includeStopping also counts runs that are just ending. */
 export function runningThreadIds(projectId: string, includeStopping = false): string[] {
-  return [...active.values()].filter((a) => a.projectId === projectId && (includeStopping || !a.stopping)).map((a) => a.threadId)
+  const waiting = waitingForConnection().filter((id) => getRepo().getThread(id)?.projectId === projectId)
+  return [...[...active.values()].filter((a) => a.projectId === projectId && (includeStopping || !a.stopping)).map((a) => a.threadId), ...waiting]
 }
 
 /** For tests: waits until the thread has no run anymore. */
