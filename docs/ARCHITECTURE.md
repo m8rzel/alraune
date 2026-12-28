@@ -112,6 +112,9 @@ Denying is always the last option.
   while open in the focused window; opening a project clears its dot (`projectSeen`), its threads stay marked in the list.
 - Lists by last activity (`lib/stableOrder.ts`: recent items, chats, projects with a task, the other computers' projects, Threads tab, Projects page, Chats page): entries working at the same time
   keep their order among themselves, otherwise they would swap places with every message; nothing moves under the mouse.
+- Pinned projects and artifacts are sorted by dragging them in the sidebar (`lib/dragSort.ts`, each kind among its own). The project order
+  (`projectOrder`) stays on this device and also sets ⌘1–⌘9; artifacts keep theirs in the time of their pin, which syncs.
+  Project menu → "Reorder" does the same without dragging. Check run: `scripts/check-drag-sort.cjs`.
 - Chats without a project: the sidebar shows the latest ten, "Show all" below them (only if there are more) opens the Chats page
   (`views/ChatsView.tsx`) with every chat, the other computers' included, and a title search. Both read `useLooseChats`.
   Check run: `scripts/check-all-chats.cjs`.
