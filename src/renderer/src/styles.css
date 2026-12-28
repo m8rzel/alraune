@@ -215,6 +215,10 @@ html, body, #root { height: 100%; margin: 0; overflow: clip; }
 /* While columns are being dragged: cursor everywhere, no selecting, no width animation */
 body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-select: none !important; }
 body.col-resizing .resizable-col { transition: none !important; }
+/* While a row is being dragged to sort (lib/dragSort.ts) */
+body.row-dragging, body.row-dragging * { cursor: grabbing !important; }
+.drag-row[data-dragging] { position: relative; z-index: 1; border-radius: 8px; background: var(--c-sidebar); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.16); }
+.drag-row[data-dragging] > * { background: var(--c-hover); }
 body {
   font-family: var(--font-sans);
   color: var(--c-ink);

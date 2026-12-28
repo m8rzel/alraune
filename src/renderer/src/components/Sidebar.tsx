@@ -52,10 +52,11 @@ import { MoveThreadDialog } from './MoveThreadDialog'
 import { ProjectIcon } from './ui'
 import { HarnessLogo } from './HarnessLogo'
 import { Highlight } from './hub/LibraryCard'
-import { mixRecents, togglePinned, type LibraryRef } from '../lib/library'
+import { arrangePins, mixRecents, togglePinned, type LibraryRef } from '../lib/library'
 import { docIdOf, noteOpened, useOpened, usePins } from './library/prefs'
 import { createTileEntries, TypeIcon } from './library/types'
 import { useStableOrder } from '../lib/stableOrder'
+import { useDragSort } from '../lib/dragSort'
 import { PRODUCT_NAME } from '@shared/brand'
 import { onShareEvent, useSyncReady } from './share/shareApi'
 import { ShareMark, useShareBadges } from './share/ShareMark'
@@ -480,11 +481,26 @@ function ActiveRows({ projects, activity, shares, leaves, marked }: { projects: 
   )
 }
 
+/** Rows in an order of their own that can be changed by dragging (lib/dragSort.ts) */
+function SortableRows<T>({ items, keyOf, row, onSort }: { items: T[]; keyOf: (item: T) => string; row: (item: T, i: number) => ReactNode; onSort: (keys: string[]) => void }) {
+  const { listProps, itemRef } = useDragSort(items.map(keyOf), onSort)
+  if (!items.length) return null
+  return (
+    <div className="flex flex-col gap-px" {...listProps}>
+      {items.map((item, i) => (
+        <div key={keyOf(item)} ref={itemRef(keyOf(item))} className="drag-row">
+          {row(item, i)}
+        </div>
+      ))}
+    </div>
+  )
+}
+
 /** overlay: collapsed sidebar that slides in over the content (TitleBar/usePeek). */
 export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean } = {}) {
   const s = useStore()
   // Redraw when the order of the pinned projects changes
-  usePref<string[]>(PREF.projectOrder, [])
+  const [, setProjectOrder] = usePref<string[]>(PREF.projectOrder, [])
   usePref<Record<string, boolean>>(PREF.projectUnread, {})
   // Handed off from here and reachable: the row stays in its place and shows the project as it runs over there
   const peerOf = new Map(s.peerProjects.map((p) => [p.id, p]))
@@ -493,7 +509,7 @@ export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean
   const peerGroups = groupByDevice(s.peerProjects.filter((p) => !liveOwn.has(p.id)))
   const activity = useProjectActivity([...live, ...peerGroups.flatMap((g) => g.projects)])
   const [width, setWidth] = usePref<number>(PREF.sidebarWidth, SIDEBAR_WIDTH.default)
-  const [artPins] = usePins()
+  const [artPins, setArtPins] = usePins()
   const [artOpened] = useOpened()
   const shares = useShareBadges()
 
@@ -576,12 +592,13 @@ export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean
           <ActiveRows projects={tasked} activity={activity} shares={shares} leaves={leaves} />
         </Group>
         <Group id="pinned" label={t('Pinned')} count={pinned.length + pinnedArts.length}>
-          {pinned.map((p, i) => (
-            <ProjectRow key={p.id} p={p} a={activityOf(activity, p.id)} hotkey={pinnedKey(i)} share={shares[p.id]} leaf={leaves[p.id]} />
-          ))}
-          {pinnedArts.map((r) => (
-            <ArtifactRow key={'a:' + r.key} r={r} pinned />
-          ))}
+          <SortableRows
+            items={pinned}
+            keyOf={(p) => p.id}
+            onSort={setProjectOrder}
+            row={(p, i) => <ProjectRow p={p} a={activityOf(activity, p.id)} hotkey={pinnedKey(i)} share={shares[p.id]} leaf={leaves[p.id]} />}
+          />
+          <SortableRows items={pinnedArts} keyOf={(r) => r.key} onSort={(keys) => setArtPins(arrangePins(artPins, keys))} row={(r) => <ArtifactRow r={r} pinned />} />
         </Group>
         <ChatsGroup />
         <Group id="recent" label={t('Recent items')} count={recentMixed.length}>

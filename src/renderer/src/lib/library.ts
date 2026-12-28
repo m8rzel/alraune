@@ -195,6 +195,20 @@ export function togglePinned(pins: LibraryRef[], ref: Omit<LibraryRef, 'at'>, no
   return pins.some((p) => p.key === ref.key) ? pins.filter((p) => p.key !== ref.key) : [...pins, { ...ref, at: now }]
 }
 
+/** Pinned entries in the order of `keys`; entries not listed there keep their place. The order is that of `at`, so the times are dealt out again. */
+export function arrangePins(pins: LibraryRef[], keys: string[]): LibraryRef[] {
+  const byKey = new Map(pins.map((p) => [p.key, p]))
+  const queue = keys.filter((k) => byKey.has(k))
+  const listed = new Set(queue)
+  let i = 0
+  let last = -Infinity
+  const times = pins.map((p) => Date.parse(p.at) || 0).sort((a, b) => a - b)
+  return pins.map((p, n) => {
+    last = Math.max(times[n], last + 1)
+    return { ...(listed.has(p.key) ? byKey.get(queue[i++])! : p), at: new Date(last).toISOString() }
+  })
+}
+
 /** Remembers "recently opened" (newest first, at most max entries). */
 export function recordOpened(list: LibraryRef[], ref: Omit<LibraryRef, 'at'>, now: string, max = 60): LibraryRef[] {
   const prev = list.find((r) => r.key === ref.key)
