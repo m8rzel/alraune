@@ -62,7 +62,8 @@ export class BillingStore {
   }
 
   /** processes an event exactly once: 'duplicate' if the event ID is already known,
-   *  'unknown_account' if the account is missing or cannot be resolved via the subscription (event is recorded anyway),
+   *  'unknown_account' if the account is missing (event is recorded anyway) or cannot be resolved via the subscription
+   *  (not recorded: usually an invoice of another product in the same Stripe account),
    *  'stale' if it is older than the last applied one (S-4: out-of-order webhooks; also recorded –
    *  an included invoice is stored anyway).
    *  graceMs: grace period from the first failed payment; afterwards free applies (see LimitChecker.effective). */
@@ -74,12 +75,13 @@ export class BillingStore {
         const r = await one<{ account_id: string }>(t, 'SELECT account_id FROM subscriptions WHERE provider = ? AND provider_ref = ?', [provider, e.providerRef])
         accountId = r?.account_id ?? null
       }
+      if (!accountId) return { result: 'unknown_account', accountId: null }
       const ins = await t.run(
         'INSERT INTO billing_events (provider, id, type, account_id, received_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (provider, id) DO NOTHING',
         [provider, e.id, e.type, accountId, now],
       )
       if (ins === 0) return { result: 'duplicate', accountId }
-      if (!accountId || !(await one(t, 'SELECT id FROM accounts WHERE id = ?', [accountId]))) return { result: 'unknown_account', accountId }
+      if (!(await one(t, 'SELECT id FROM accounts WHERE id = ?', [accountId]))) return { result: 'unknown_account', accountId }
 
       if (e.invoice) await this.putInvoice(t, provider, accountId, e.invoice)
 
@@ -88,15 +90,33 @@ export class BillingStore {
       const at = e.createdAt ?? null
       const payment = e.type === 'payment.succeeded' || e.type === 'payment.failed'
       if (cur) {
+        const sameSub = e.providerRef !== null && e.providerRef === cur.provider_ref
         // older than the last applied event → discard
-        if (at !== null && cur.event_at !== null && at < cur.event_at) return { result: 'stale', accountId }
+        // (same second as the checkout and not yet paid: "created" was only the beginning, too)
+        const beginning = sameSub && cur.renews_at === null && cur.status === 'active' && e.status === 'past_due' && at === cur.event_at
+        if (at !== null && cur.event_at !== null && (at < cur.event_at || beginning)) {
+          // Stripe dates "subscription created" before "checkout completed" but may deliver it afterwards: only it knows the
+          // end of the period, so take over what is still missing (the status stays that of the newer event)
+          if (!sameSub || payment || cur.status === 'canceled' || cur.renews_at !== null || !e.renewsAt) return { result: 'stale', accountId }
+          await t.run('UPDATE subscriptions SET renews_at = ?, billing_interval = COALESCE(billing_interval, ?), seats = COALESCE(seats, ?), updated_at = ? WHERE account_id = ?', [
+            e.renewsAt,
+            e.interval ?? null,
+            e.seats ?? null,
+            now,
+            accountId,
+          ])
+          return { result: 'applied', accountId }
+        }
         // a canceled subscription does not come back to life at the provider: simultaneous or timeless events of the same subscription
         // must not set it back to active (Stripe timestamps only have seconds)
-        const sameSub = e.providerRef !== null && e.providerRef === cur.provider_ref
         if (sameSub && cur.status === 'canceled' && (payment || e.status !== 'canceled') && (at === null || cur.event_at === null || at === cur.event_at))
           return { result: 'stale', accountId }
         // payment for a different (old, superseded) subscription does not change the state
-        if (payment && e.providerRef !== null && cur.provider_ref !== null && e.providerRef !== cur.provider_ref) return { result: 'applied', accountId }
+        const otherSub = e.providerRef !== null && cur.provider_ref !== null && e.providerRef !== cur.provider_ref
+        if (payment && otherSub) return { result: 'applied', accountId }
+        // canceled at period end and already bought anew: the end (or a late change) of the old subscription must not take the new one away
+        if (otherSub && cur.status !== 'canceled' && (e.status === 'canceled' || (e.cancelAtPeriodEnd === true && cur.cancel_at_period_end === 0)))
+          return { result: 'applied', accountId }
       }
 
       let next: Omit<SubscriptionRow, 'account_id' | 'provider' | 'updated_at'>

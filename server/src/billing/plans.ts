@@ -40,6 +40,12 @@ export interface BillingConfig {
   stripeWebhookSecret: string | null
   /** EU VAT via Stripe Tax (STRIPE_AUTOMATIC_TAX=true): automatic_tax + address/VAT ID in checkout */
   stripeAutomaticTax: boolean
+  /** Own customer portal configuration (STRIPE_PORTAL_CONFIGURATION, bpc_…) and the one for subscriptions with several
+   *  seats (STRIPE_PORTAL_CONFIGURATION_SEATS); null = portal not available, never the account's default */
+  stripePortalConfiguration: string | null
+  stripePortalConfigurationSeats: string | null
+  /** BILLING_CHECKOUT=off: no new subscriptions, existing ones keep running */
+  checkoutEnabled: boolean
   /** public address of the server for return/checkout links; null = derive from the request */
   publicUrl: string | null
 }
@@ -182,6 +188,11 @@ export function loadBillingConfig(env: NodeJS.ProcessEnv, opts: { production: bo
       throw new Error(`TIERS_FILE "${env.TIERS_FILE.trim()}" cannot be read`)
     }
   }
+  const portalConfiguration = (name: 'STRIPE_PORTAL_CONFIGURATION' | 'STRIPE_PORTAL_CONFIGURATION_SEATS'): string | null => {
+    const v = env[name]?.trim() || null
+    if (v && !v.startsWith('bpc_')) throw new Error(`${name} must be a portal configuration ID (bpc_…)`)
+    return v
+  }
   const stripeSecretKey = env.STRIPE_SECRET_KEY || null
   // Protection against accidental real charges: live keys only with explicit approval
   if (stripeSecretKey && !stripeSecretKey.startsWith('sk_test_') && !stripeSecretKey.startsWith('rk_test_') && !truthy(env.STRIPE_LIVE))
@@ -196,6 +207,9 @@ export function loadBillingConfig(env: NodeJS.ProcessEnv, opts: { production: bo
     stripeSecretKey,
     stripeWebhookSecret: env.STRIPE_WEBHOOK_SECRET || null,
     stripeAutomaticTax: truthy(env.STRIPE_AUTOMATIC_TAX),
+    stripePortalConfiguration: portalConfiguration('STRIPE_PORTAL_CONFIGURATION'),
+    stripePortalConfigurationSeats: portalConfiguration('STRIPE_PORTAL_CONFIGURATION_SEATS'),
+    checkoutEnabled: !/^(0|false|no|off)$/i.test(env.BILLING_CHECKOUT?.trim() ?? ''),
     publicUrl: publicUrl ? publicUrl.replace(/\/+$/, '') : null,
   }
 }

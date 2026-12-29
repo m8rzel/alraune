@@ -104,7 +104,12 @@ function invoiceOf(o: Obj, failed: boolean): InvoiceInfo | null {
   }
 }
 
-/** Stripe event → BillingEvent. Expects metadata.accountId and metadata.tier on the checkout or subscription (set by createCheckout). */
+/** metadata.app on everything Alraune creates at Stripe. The Stripe account is shared with other products, and a webhook
+ *  endpoint receives the events of the whole account: only objects with this mark (or with one of our prices) are ours. */
+export const APP_MARK = 'alraune'
+
+/** Stripe event → BillingEvent; null = irrelevant or from another product in the same Stripe account.
+ *  Expects metadata.app, accountId and tier on the checkout or subscription (set by createCheckout). */
 export function mapStripeEvent(evt: Obj, plans: Plan[] = []): BillingEvent | null {
   const id = s(evt.id)
   const type = s(evt.type)
@@ -113,6 +118,7 @@ export function mapStripeEvent(evt: Obj, plans: Plan[] = []): BillingEvent | nul
   const createdAt = typeof evt.created === 'number' ? evt.created * 1000 : null
   if (!id || !type) return null
   if (type === 'checkout.session.completed') {
+    if (meta.app !== APP_MARK) return null
     const accountId = s(o.client_reference_id) ?? s(meta.accountId)
     const tier = tierOf(meta.tier)
     if (!accountId || !tier) return null
@@ -138,6 +144,8 @@ export function mapStripeEvent(evt: Obj, plans: Plan[] = []): BillingEvent | nul
     // Tier from the price ID (a change in the customer portal does not change the metadata), otherwise from the metadata
     const priceId = s(obj(obj((obj(o.items).data as unknown[] | undefined)?.[0]).price).id)
     const byPrice = priceId ? plans.find((p) => p.stripePriceMonthly === priceId || p.stripePriceYearly === priceId)?.tier : undefined
+    // foreign subscription: marked by another product, or neither our mark nor one of our prices (subscriptions from before the mark)
+    if (meta.app !== undefined ? meta.app !== APP_MARK : !byPrice) return null
     const tier = byPrice ?? tierOf(meta.tier)
     if (!accountId || !tier) return null
     const deleted = type === 'customer.subscription.deleted'
@@ -162,11 +170,13 @@ export function mapStripeEvent(evt: Obj, plans: Plan[] = []): BillingEvent | nul
     const subMeta = { ...obj(parentDetails.metadata), ...obj(details.metadata) }
     const providerRef = ref(o.subscription) ?? ref(parentDetails.subscription)
     if (!providerRef) return null // one-off invoice without subscription – irrelevant for us
+    if (subMeta.app !== undefined && subMeta.app !== APP_MARK) return null
     const failed = type === 'invoice.payment_failed'
     return {
       id,
       type: failed ? 'payment.failed' : 'payment.succeeded',
-      accountId: s(subMeta.accountId),
+      // without our mark the account in the metadata does not count: the store resolves it via the known subscription, or ignores it
+      accountId: subMeta.app === APP_MARK ? s(subMeta.accountId) : null,
       tier: null,
       status: null,
       providerRef,
@@ -185,6 +195,9 @@ export interface StripeOptions {
   plans: Plan[]
   automaticTax: boolean
   proration: ProrationBehavior
+  /** Customer portal configurations (bpc_…); without them no portal – the account's default belongs to other products */
+  portalConfiguration?: string | null
+  portalConfigurationSeats?: string | null
   /** tests only: local replica instead of api.stripe.com */
   fetch?: FetchLike
   apiBase?: string
@@ -216,7 +229,7 @@ export class StripeProvider implements BillingProvider {
   async createCheckout(req: CheckoutRequest): Promise<{ url: string }> {
     const api = this.client()
     const price = this.priceId(req.tier, req.interval)
-    const meta = { accountId: req.accountId, tier: req.tier, interval: req.interval, seats: String(req.seats) }
+    const meta = { app: APP_MARK, accountId: req.accountId, tier: req.tier, interval: req.interval, seats: String(req.seats) }
     const tax = this.opts.automaticTax
     const session = await api.request('POST', '/v1/checkout/sessions', {
       mode: 'subscription',
@@ -245,7 +258,11 @@ export class StripeProvider implements BillingProvider {
 
   async createPortal(req: PortalRequest): Promise<{ url: string }> {
     if (!req.customerRef) throw new HttpError(409, 'conflict', 'No Stripe customer is known for this subscription')
-    const portal = await this.client().request('POST', '/v1/billing_portal/sessions', { customer: req.customerRef, return_url: `${req.baseUrl}/billing/return?status=portal` })
+    // Stripe keeps the quantity when switching plans in the portal: with several seats a switch to a plan without seats
+    // would charge that plan several times – such subscriptions get the configuration without a plan switch
+    const configuration = req.seats > 1 ? this.opts.portalConfigurationSeats : this.opts.portalConfiguration
+    if (!configuration) throw new HttpError(503, 'conflict', 'The billing portal is not configured (STRIPE_PORTAL_CONFIGURATION, STRIPE_PORTAL_CONFIGURATION_SEATS)')
+    const portal = await this.client().request('POST', '/v1/billing_portal/sessions', { customer: req.customerRef, configuration, return_url: `${req.baseUrl}/billing/return?status=portal` })
     const url = s(portal.url)
     if (!url) throw new HttpError(502, 'conflict', 'Stripe did not return a billing portal page')
     return { url }
@@ -257,12 +274,13 @@ export class StripeProvider implements BillingProvider {
     const current = await api.request('GET', `/v1/subscriptions/${encodeURIComponent(sub.providerRef)}`)
     const item = ref((obj(current.items).data as unknown[] | undefined)?.[0])
     if (!item) throw new HttpError(502, 'conflict', 'Subscription at the payment provider has no line item')
-    await api.request(
-      'POST',
-      `/v1/subscriptions/${encodeURIComponent(sub.providerRef)}`,
-      { items: [{ id: item, quantity: seats }], proration_behavior: this.opts.proration, metadata: { seats: String(seats) } },
-      `seats-${sub.providerRef}-${seats}-${Math.floor(this.now() / 60_000)}`,
-    )
+    // no fixed idempotency key: with one per number of seats, 2 → 3 → 2 → 3 within its lifetime would silently stay at 2.
+    // Repeating the same number changes and charges nothing at Stripe.
+    await api.request('POST', `/v1/subscriptions/${encodeURIComponent(sub.providerRef)}`, {
+      items: [{ id: item, quantity: seats }],
+      proration_behavior: this.opts.proration,
+      metadata: { seats: String(seats) },
+    })
   }
 
   async setCancelAtPeriodEnd(sub: SubscriptionRef, cancel: boolean): Promise<void> {

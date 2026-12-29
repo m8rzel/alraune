@@ -271,7 +271,7 @@ function stripeSuite(kind: 'sqlite' | 'postgres'): void {
   const start = async (env: Record<string, string> = {}) => {
     h = await harness(
       kind,
-      { HOSTED: 'true', BILLING_PROVIDER: 'stripe', STRIPE_SECRET_KEY: 'sk_test_fake', STRIPE_WEBHOOK_SECRET: WHSEC, TIERS_JSON: PLANS, ...env },
+      { HOSTED: 'true', BILLING_PROVIDER: 'stripe', STRIPE_SECRET_KEY: 'sk_test_fake', STRIPE_WEBHOOK_SECRET: WHSEC, TIERS_JSON: PLANS, STRIPE_PORTAL_CONFIGURATION: 'bpc_plans', STRIPE_PORTAL_CONFIGURATION_SEATS: 'bpc_seats', ...env },
       { stripeHttp: { apiBase: fake.base } },
     )
     fake.clock = () => Math.floor(h!.clock.t / 1000)
@@ -307,6 +307,7 @@ function stripeSuite(kind: 'sqlite' | 'postgres'): void {
       'line_items[0][quantity]': '4',
       client_reference_id: s.accountId,
       customer_email: 'stripe-team@example.org',
+      'subscription_data[metadata][app]': 'alraune',
       'subscription_data[metadata][accountId]': s.accountId,
       'subscription_data[metadata][tier]': 'team',
       'automatic_tax[enabled]': 'true',
@@ -332,7 +333,8 @@ function stripeSuite(kind: 'sqlite' | 'postgres'): void {
     // portal with the Stripe customer
     const p = await req(s, 'POST', '/v1/billing/portal')
     expect(p.json().url).toMatch(/^https:\/\/billing\.stripe\.com\/p\/session\//)
-    expect(fake.requests.find((q) => q.path === '/v1/billing_portal/sessions')!.params.customer).toBe(customer)
+    // several seats: the configuration without a plan switch
+    expect(fake.requests.find((q) => q.path === '/v1/billing_portal/sessions')!.params).toMatchObject({ customer, configuration: 'bpc_seats' })
 
     // change seats: item ID from the subscription, billed prorated immediately
     h!.clock.t += 15 * DAY
@@ -373,6 +375,119 @@ function stripeSuite(kind: 'sqlite' | 'postgres'): void {
     expect(b).toMatchObject({ tier: 'pro', status: 'past_due', interval: 'year' })
     expect(Date.parse(b.graceUntil)).toBe(h!.clock.t + 3 * DAY)
     expect((await req(s, 'GET', '/v1/billing/invoices')).json()[0]).toMatchObject({ status: 'failed' })
+  })
+
+  it('canceled at period end and bought anew: the end of the old subscription does not take the new one away', async () => {
+    await start()
+    const s = await login(h!, 'stripe-switch@example.org')
+    const buy = async (body: object) => {
+      const r = await req(s, 'POST', '/v1/billing/checkout', body)
+      expect(r.statusCode).toBe(200)
+      return fake.completeCheckout(new URL(r.json().url).pathname.split('/').pop()!).subscription
+    }
+    const old = await buy({ tier: 'team', seats: 2 })
+    await deliver()
+    await req(s, 'POST', '/v1/billing/cancel')
+    await deliver()
+    h!.clock.t += 1000
+    const next = await buy({ tier: 'pro' })
+    await deliver()
+    h!.clock.t += 60_000
+    fake.endPeriod(old)
+    await deliver()
+    expect((await req(s, 'GET', '/v1/billing')).json()).toMatchObject({ tier: 'pro', status: 'active' })
+    // also when the new one is canceled at period end as well
+    const again = await login(h!, 'stripe-switch@example.org')
+    await req(again, 'POST', '/v1/billing/cancel')
+    await deliver()
+    h!.clock.t += 60_000
+    fake.endPeriod(old)
+    await deliver()
+    expect((await req(again, 'GET', '/v1/billing')).json()).toMatchObject({ tier: 'pro', cancelAtPeriodEnd: true })
+    // the end of the current one still counts
+    h!.clock.t += 60_000
+    fake.endPeriod(next)
+    await deliver()
+    expect((await req(s, 'GET', '/v1/billing')).json()).toMatchObject({ tier: 'free', status: 'canceled' })
+  })
+
+  it.each([2, 0])('subscription created dated %i s before checkout completed but delivered after it: the renewal date is taken over', async (seconds) => {
+    await start()
+    const s = await login(h!, 'stripe-order@example.org')
+    const r = await req(s, 'POST', '/v1/billing/checkout', { tier: 'team', seats: 2 })
+    fake.completeCheckout(new URL(r.json().url).pathname.split('/').pop()!)
+    const [checkout, created, paid] = fake.drain()
+    created.created = (checkout.created as number) - seconds
+    ;(created.data as { object: { status: string } }).object.status = 'incomplete'
+    fake.events.push(checkout, created, paid)
+    await deliver()
+    const b = (await req(s, 'GET', '/v1/billing')).json()
+    expect(b).toMatchObject({ tier: 'team', status: 'active', seats: 2, interval: 'month' })
+    expect(Date.parse(b.renewsAt)).toBe(T0 + 30 * DAY)
+  })
+
+  it('BILLING_CHECKOUT=off: no new subscriptions', async () => {
+    await start({ BILLING_CHECKOUT: 'off' })
+    const s = await login(h!, 'stripe-off@example.org')
+    expect((await req(s, 'POST', '/v1/billing/checkout', { tier: 'pro' })).statusCode).toBe(503)
+    expect(fake.requests).toHaveLength(0)
+  })
+
+  it('portal: own configuration, never the default of the shared Stripe account', async () => {
+    await start({ STRIPE_PORTAL_CONFIGURATION: '' })
+    const s = await login(h!, 'stripe-portal@example.org')
+    const r = await req(s, 'POST', '/v1/billing/checkout', { tier: 'pro' })
+    fake.completeCheckout(new URL(r.json().url).pathname.split('/').pop()!)
+    await deliver()
+    const p = await req(s, 'POST', '/v1/billing/portal')
+    expect(p.statusCode).toBe(503)
+    expect(p.json().error).toMatch(/not configured/)
+    expect(fake.requests.some((q) => q.path === '/v1/billing_portal/sessions')).toBe(false)
+  })
+
+  it('events of other products in the same Stripe account change nothing and are not recorded', async () => {
+    await start()
+    const s = await login(h!, 'stripe-shared@example.org')
+    const r = await req(s, 'POST', '/v1/billing/checkout', { tier: 'pro' })
+    fake.completeCheckout(new URL(r.json().url).pathname.split('/').pop()!)
+    await deliver()
+    const before = { sub: await h!.store.billing.getSubscription(s.accountId), invoices: (await req(s, 'GET', '/v1/billing/invoices')).json() }
+    const foreignSub = (metadata: object, status = 'active') => ({
+      id: 'sub_foreign',
+      customer: 'cus_foreign',
+      status,
+      metadata,
+      items: { data: [{ id: 'si_f', quantity: 9, price: { id: 'price_issora_team', recurring: { interval: 'month' } } }] },
+    })
+    const invoice = (metadata: object) => ({ id: 'in_foreign', status: 'paid', amount_paid: 9900, currency: 'eur', customer: 'cus_foreign', parent: { subscription_details: { subscription: 'sub_foreign', metadata } } })
+    // as another product really sends them, and – worst case – with our account ID and a tier name in the metadata
+    const meta = [{ workspaceId: 'ws_1' }, { accountId: s.accountId, tier: 'team' }, { app: 'issora', accountId: s.accountId, tier: 'team' }]
+    let n = 0
+    for (const m of meta)
+      for (const [type, object] of [
+        ['checkout.session.completed', { id: 'cs_f', client_reference_id: s.accountId, subscription: 'sub_foreign', customer: 'cus_foreign', payment_status: 'paid', metadata: m }],
+        ['customer.subscription.created', foreignSub(m)],
+        ['customer.subscription.updated', foreignSub(m, 'past_due')],
+        ['customer.subscription.deleted', foreignSub(m, 'canceled')],
+        ['invoice.paid', invoice(m)],
+        ['invoice.payment_failed', { ...invoice(m), status: 'open' }],
+      ] as const)
+        fake.events.push({ id: `evt_foreign_${n++}`, type, created: fake.clock() + 60, data: { object } })
+    const events = fake.drain()
+    fake.events.push(...events)
+    await deliver()
+    expect({ sub: await h!.store.billing.getSubscription(s.accountId), invoices: (await req(s, 'GET', '/v1/billing/invoices')).json() }).toEqual(before)
+    // not recorded: the same event ID would otherwise be reported as a duplicate
+    for (const e of events) {
+      const body = JSON.stringify(e)
+      const again = await h!.app.inject({
+        method: 'POST',
+        url: '/v1/billing/webhook',
+        payload: body,
+        headers: { 'content-type': 'application/json', 'stripe-signature': signPayload(WHSEC, body, Math.floor(h!.clock.t / 1000)) },
+      })
+      expect(again.json().duplicate ?? false).toBe(false)
+    }
   })
 
   it('provider errors and a wrong key are reported understandably', async () => {

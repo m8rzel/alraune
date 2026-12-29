@@ -1,6 +1,6 @@
 // Thin HTTP layer to the Stripe API (instead of the official SDK): form encoding with bracket keys
 // (line_items[0][price]), bearer key, idempotency key, errors as HttpError. fetch and base address are
-// injectable – the tests run against a local replica (test/fake-stripe.ts), never against Stripe.
+// injectable – the tests run against a local replica (test/fake-stripe.ts), the opt-in sandbox test against Stripe itself.
 import { randomUUID } from 'node:crypto'
 import { HttpError } from '../http'
 
@@ -40,7 +40,7 @@ export class StripeApi {
     private readonly timeoutMs = 20_000,
   ) {}
 
-  async request<T = Record<string, unknown>>(method: 'GET' | 'POST' | 'DELETE', path: string, params: StripeParams = {}, idempotencyKey?: string): Promise<T> {
+  async request<T = Record<string, unknown>>(method: 'GET' | 'POST' | 'DELETE', path: string, params: StripeParams = {}): Promise<T> {
     const form = encodeForm(params)
     const url = `${this.base}${path}${method === 'GET' && form ? `?${form}` : ''}`
     const headers: Record<string, string> = {
@@ -49,8 +49,7 @@ export class StripeApi {
     }
     if (method === 'POST') {
       headers['content-type'] = 'application/x-www-form-urlencoded'
-      // repetitions of the same intent must not create anything twice at Stripe
-      headers['idempotency-key'] = idempotencyKey ?? randomUUID()
+      headers['idempotency-key'] = randomUUID()
     }
     let res: { status: number; text(): Promise<string> }
     try {

@@ -663,11 +663,14 @@ the app frees up space). `GET /v1/billing` reports the state in `readOnly` and t
 | `BILLING_YEARLY_DISCOUNT_PERCENT` | 16.67 (2 months free) | discount for yearly payment, 0 to below 100 |
 | `BILLING_GRACE_DAYS` | 7 | grace period after a failed payment (0–60 days), after that `free` applies |
 | `BILLING_PRORATION` | `always_invoice` | changing seats: bill pro rata immediately, `create_prorations` (with the next invoice) or `none` |
+| `BILLING_CHECKOUT` | on | `off`: no new subscriptions, existing ones keep running |
 | `BILLING_MOCK_SECRET` | random per start | the mock's HMAC key for its webhooks |
 | `BILLING_MOCK_UNSAFE` | – | allows the mock despite `NODE_ENV=production` (staging only – it unlocks plans without payment) |
-| `STRIPE_SECRET_KEY` | – | secret key; only `sk_test_…`/`rk_test_…` are accepted, anything else aborts the startup |
+| `STRIPE_SECRET_KEY` | – | secret key; only `sk_test_…`/`rk_test_…` are accepted, anything else aborts the startup unless `STRIPE_LIVE=true`; live preferably a restricted key (`rk_live_…`) |
 | `STRIPE_LIVE` | – | `true` allows a key that is not a test key |
 | `STRIPE_WEBHOOK_SECRET` | – | signing secret of the webhook endpoint (`whsec_…`) |
+| `STRIPE_PORTAL_CONFIGURATION` | – | customer portal configuration (`bpc_…`) of Alraune; without it the portal answers 503 – the account's default configuration is never used, it may belong to another product |
+| `STRIPE_PORTAL_CONFIGURATION_SEATS` | – | the same for subscriptions with several seats: only month/year, no switch to a plan without seats (Stripe keeps the quantity and would charge it several times) |
 | `STRIPE_AUTOMATIC_TAX` | off | `true`: EU VAT via Stripe Tax (`automatic_tax`), billing address and VAT ID in checkout |
 | `PUBLIC_URL` | from the request | public address for return links; required with `NODE_ENV=production`, `HOSTED=true` and a billing provider |
 
@@ -728,8 +731,38 @@ fixed API version, idempotency keys): Checkout Session (`mode=subscription`, pri
 metadata on session and subscription, optionally `automatic_tax`), customer portal, subscription changes (`items[0][quantity]` with
 `proration_behavior`, `cancel_at_period_end`). Mapped events: `checkout.session.completed`,
 `customer.subscription.created/updated/deleted` (plan from the price ID, otherwise `metadata.tier`), `invoice.paid`,
-`invoice.payment_succeeded`, `invoice.payment_failed`. Tested exclusively against a local replica
-(`test/fake-stripe.ts`), never against Stripe.
+`invoice.payment_succeeded`, `invoice.payment_failed`. Normal tests run against a local replica (`test/fake-stripe.ts`).
+`test/billing-stripe-sandbox.test.ts` runs the whole flow (purchase, seats, cancellation, returning customer, failed payment)
+against the real sandbox with webhooks from Stripe; it only starts with `STRIPE_SANDBOX_KEY` (test key), `TIERS_JSON`,
+`STRIPE_PORTAL_CONFIGURATION`, `STRIPE_PORTAL_CONFIGURATION_SEATS` and the Stripe CLI, and deletes its customer at the end.
+
+**Shared Stripe account:** the account also belongs to other products (Issora, NEXUS), and every webhook endpoint receives the
+events of the whole account. Checkout sessions, subscriptions, prices, portal configurations and the live
+products and webhook of Alraune carry `metadata.app = alraune`. Checkouts without this mark,
+subscriptions without the mark or one of the prices from `TIERS_JSON`, and invoices of unknown subscriptions are ignored and
+not recorded. Never use, change or archive objects of the other products, the default portal configuration or account-wide
+settings.
+
+### Going live
+
+The current server image must be deployed first and `compose.cloud.yml` on the server must pass on the `STRIPE_…` variables
+(until the portal configurations are set, the billing portal answers 503). Then two scripts on the server
+(`/opt/alraune-cloud`, copied by hand from `deploy/`). Once for the sandbox, so that there is a way back:
+`./stripe-setup.sh test && ./stripe-mode.sh test`. Then:
+
+1. `./stripe-setup.sh live` asks for a restricted live key (hidden input) and creates only what is missing: products
+   `alraune_pro`/`alraune_team`, four prices (amounts from `TIERS_JSON`, VAT included), two portal configurations and the webhook
+   endpoint, disabled at first. Key, signing secret and IDs go to `.env.stripe-live` (mode 600). `stripe-setup.sh test`
+   does the same for the sandbox.
+2. `./stripe-mode.sh live` backs up `.env.cloud`, takes over the live values, restarts the sync service, enables its
+   endpoint and disables the one of the other mode. Customers and subscriptions exist only in one mode: if the database has some from the sandbox, the script stops;
+   `--forget-subscriptions` dumps the database to `backups/` and removes them.
+
+**Way back:** `./stripe-mode.sh test` (as long as there are no live subscriptions). With paying customers do not switch back;
+to stop new purchases, set `BILLING_CHECKOUT=off` in `.env.cloud` and run
+`SYNC_TAG=$(cat .deployed) docker compose -f compose.cloud.yml -f compose.crew.yml --env-file .env.cloud up -d --wait sync`
+(a plain restart does not take over the value). Removed sandbox subscriptions
+come back only from the dump (`pg_restore --data-only -t subscriptions -t invoices -t billing_events`).
 
 ## Development
 

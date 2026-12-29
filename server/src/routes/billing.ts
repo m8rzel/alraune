@@ -42,6 +42,8 @@ export function createProvider(hosted: boolean, billing: BillingConfig, now: () 
       plans: billing.plans,
       automaticTax: billing.stripeAutomaticTax,
       proration: billing.proration,
+      portalConfiguration: billing.stripePortalConfiguration,
+      portalConfigurationSeats: billing.stripePortalConfigurationSeats,
       fetch: stripeHttp?.fetch,
       apiBase: stripeHttp?.apiBase,
     },
@@ -144,6 +146,7 @@ export async function registerBillingRoutes(app: FastifyInstance, deps: BillingR
 
   app.post('/v1/billing/checkout', { preHandler: requireAuth }, async (req) => {
     if (!provider) throw noBilling()
+    if (!config.billing.checkoutEnabled) throw new HttpError(503, 'conflict', 'New subscriptions are not available at the moment')
     const accountId = accountOf(req)
     const b = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>
     const plan = typeof b.tier === 'string' ? planFor(plans, b.tier as Tier) : null
@@ -240,7 +243,8 @@ export async function registerBillingRoutes(app: FastifyInstance, deps: BillingR
       if (!event) return { received: true, ignored: true }
       const { result: r, accountId } = await store.billing.applyEvent(provider.name, event, now(), { graceMs })
       if (r === 'applied' && accountId) hub.push([accountId], { type: 'billing' })
-      else if (r === 'unknown_account') req.log.warn({ event: event.id }, 'Webhook for unknown account')
+      // without an account: normal for invoices of other products in the same Stripe account
+      else if (r === 'unknown_account') req.log[accountId ? 'warn' : 'info']({ event: event.id }, 'Webhook for unknown account')
       else if (r === 'stale') req.log.info({ event: event.id }, 'Webhook older than the stored state – discarded')
       return { received: true, duplicate: r === 'duplicate' }
     })

@@ -116,8 +116,8 @@ service's configuration (values: `server/README.md`, section "Tiers and billing"
 - **Downgrade without data loss:** above Free's limits the account is read-only – reading and export work,
   writing or uploading anything new does not (clear message in the app). Freeing up space or booking again lifts this.
 - **Invoices** in Settings → Subscription; EU VAT via Stripe Tax as a switch.
-- Payment provider behind an interface: fully tested against a mock; the Stripe integration is built and
-  tested against a local replica, but has never run against Stripe itself.
+- Payment provider behind an interface: fully tested against a mock; the Stripe integration is
+  tested against a local replica and in the Stripe sandbox (docs/VERIFIED.md).
 - **Largest file** per tier (`limits.fileBytes`, default Free 100 MB, otherwise only the server limit); as with
   storage, the tier of the space's owner is what counts.
 - **Version compatibility** app ↔ server: apps that are too old get "Please update …", servers that are too old "The server is
@@ -133,7 +133,7 @@ App and protocol package: Apache 2.0 (`LICENSE`, `packages/protocol/LICENSE`). S
 |---|---|---|
 | 1 | Keys, sync for one person, server in Docker, storage location setting | built |
 | 2 | Sharing with people and via link (key after `#`), safety code | built |
-| 3 | Hosted tiers, subscription page, payment mock; seats, cancellation at period end, grace period, read-only, invoices; Stripe against a local replica (without an account) | built |
+| 3 | Hosted tiers, subscription page, payment mock; seats, cancellation at period end, grace period, read-only, invoices; Stripe (local replica and sandbox) | built |
 | 4 | Organizations: roles, teams, inviting, removal with key rotation, emergency access, policies | built |
 
 Added later: moving a project into an organization and back (share dialog, Settings → Organization),

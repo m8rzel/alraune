@@ -92,7 +92,7 @@ export class FakeStripe {
     if (!p) throw new Error('unbekannte Sitzung')
     const now = this.clock()
     const customer = p.customer ?? id('cus')
-    const meta = { accountId: p['subscription_data[metadata][accountId]'], tier: p['subscription_data[metadata][tier]'] }
+    const meta = { app: p['subscription_data[metadata][app]'], accountId: p['subscription_data[metadata][accountId]'], tier: p['subscription_data[metadata][tier]'] }
     const interval = p['subscription_data[metadata][interval]'] === 'year' ? 'year' : 'month'
     const end = now + (interval === 'year' ? 365 : 30) * 86_400
     const sub: Obj = {
@@ -122,7 +122,7 @@ export class FakeStripe {
       customer,
       subscription: sub.id,
       payment_status: 'paid',
-      metadata: { accountId: p['metadata[accountId]'], tier: p['metadata[tier]'], interval: p['metadata[interval]'], seats: p['metadata[seats]'] },
+      metadata: { app: p['metadata[app]'], accountId: p['metadata[accountId]'], tier: p['metadata[tier]'], interval: p['metadata[interval]'], seats: p['metadata[seats]'] },
     })
     this.event('customer.subscription.created', sub)
     this.invoice(sub, 'paid', 1000 * Number(this.item(sub).quantity))

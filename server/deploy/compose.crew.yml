@@ -2,10 +2,8 @@
 # on 80/443 with a real certificate). On crew under /opt/alraune-cloud:
 #   docker compose -f compose.cloud.yml -f compose.crew.yml --env-file .env.cloud up -d --wait
 # Rollout is handled by .github/workflows/sync-deploy.yml via deploy-crew.sh.
-# STAGING: payments stay on the mock provider (BILLING_MOCK_UNSAFE from compose.cloud.yml) and mail goes to Mailpit by
-# default (only readable via SSH tunnel: ssh -L 8025:127.0.0.1:8025 crew). So only someone who reads Mailpit can sign in.
-# For real operation set SMTP_URL, MAIL_FROM and BILLING_PROVIDER=stripe with Stripe keys in .env.cloud,
-# and BILLING_MOCK_UNSAFE=false.
+# Without values in .env.cloud, payments use the mock provider and mail goes to Mailpit (only readable via SSH tunnel:
+# ssh -L 8025:127.0.0.1:8025 crew). On crew SMTP_URL and MAIL_FROM are set; Stripe test or live mode: stripe-mode.sh.
 services:
   sync:
     build: !reset null

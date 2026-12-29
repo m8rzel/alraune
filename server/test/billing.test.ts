@@ -270,7 +270,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
       id,
       type,
       created,
-      data: { object: { id: 'sub_ord', status, current_period_end: T + 30 * 86_400, metadata: { accountId: a.s.accountId, tier: 'pro' } } },
+      data: { object: { id: 'sub_ord', status, current_period_end: T + 30 * 86_400, metadata: { app: 'alraune', accountId: a.s.accountId, tier: 'pro' } } },
     })
     const send = (evt: object) => {
       const body = JSON.stringify(evt)
@@ -290,7 +290,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect(row).toMatchObject({ status: 'canceled', provider_ref: 'sub_ord' })
     expect(Number(row!.event_at)).toBe((T + 20) * 1000)
     // a newer event (e.g. new subscription after another checkout) is applied again
-    expect((await send({ ...sub('evt_o5', 'customer.subscription.created', 'active', T + 30), data: { object: { id: 'sub_neu', status: 'active', metadata: { accountId: a.s.accountId, tier: 'team' } } } })).statusCode).toBe(200)
+    expect((await send({ ...sub('evt_o5', 'customer.subscription.created', 'active', T + 30), data: { object: { id: 'sub_neu', status: 'active', metadata: { app: 'alraune', accountId: a.s.accountId, tier: 'team' } } } })).statusCode).toBe(200)
     expect(await tierOf(a.s)).toBe('team')
   })
 
@@ -305,7 +305,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     const evt = {
       id: 'evt_stripe_1',
       type: 'customer.subscription.updated',
-      data: { object: { id: 'sub_123', status: 'active', current_period_end: 1_800_000_000, metadata: { accountId: a.s.accountId, tier: 'team' } } },
+      data: { object: { id: 'sub_123', status: 'active', current_period_end: 1_800_000_000, metadata: { app: 'alraune', accountId: a.s.accountId, tier: 'team' } } },
     }
     const body = JSON.stringify(evt)
     const send = (sig: string) => h!.app.inject({ method: 'POST', url: '/v1/billing/webhook', payload: body, headers: { 'content-type': 'application/json', 'stripe-signature': sig } })
@@ -361,7 +361,7 @@ describe('Stripe signature verification (test vector)', () => {
     )
     await expect(new StripeProvider({ secretKey: null, webhookSecret: secret, ...so }, () => t * 1000).parseWebhook(body, { 'stripe-signature': header })).resolves.toBeNull()
     expect(
-      mapStripeEvent({ id: 'e1', type: 'checkout.session.completed', data: { object: { client_reference_id: 'acc', subscription: 'sub_1', metadata: { tier: 'pro' } } } }),
+      mapStripeEvent({ id: 'e1', type: 'checkout.session.completed', data: { object: { client_reference_id: 'acc', subscription: 'sub_1', metadata: { app: 'alraune', tier: 'pro' } } } }),
     ).toEqual({
       id: 'e1',
       type: 'checkout.completed',
@@ -376,7 +376,7 @@ describe('Stripe signature verification (test vector)', () => {
       seats: null,
       cancelAtPeriodEnd: false,
     })
-    expect(mapStripeEvent({ id: 'e2', type: 'customer.subscription.deleted', data: { object: { id: 'sub_1', status: 'canceled', metadata: { accountId: 'acc', tier: 'pro' } } } }))
+    expect(mapStripeEvent({ id: 'e2', type: 'customer.subscription.deleted', data: { object: { id: 'sub_1', status: 'canceled', metadata: { app: 'alraune', accountId: 'acc', tier: 'pro' } } } }))
       .toMatchObject({ type: 'subscription.canceled', status: 'canceled' })
   })
 })
