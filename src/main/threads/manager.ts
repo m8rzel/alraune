@@ -54,6 +54,7 @@ import { type DeliveryState, deliveryOf, nextDelivery } from '@shared/delivery'
 import { withReactionHints } from '../messages/reactions'
 import { connectorSetupRules } from '../hub/connector-setup'
 import { setConnectorSetup, type ConnectorSetup } from '../hub/connector-setup-state'
+import { KILL_RULE } from '../permissions/kill-guard'
 import { OWN_BROWSER_TEST_RULE } from '../browser/own-browser-rule'
 import { simulatorRule } from '../simulator/simulator-rule'
 import { PRODUCT_NAME } from '@shared/brand'
@@ -339,6 +340,7 @@ ${MID_RUN_RULE}
   with sleep): only then does it keep running after this run and the user sees it under Library › Scheduled tasks.
   Change or end them with schedule_list and schedule_delete.
 ${OWN_BROWSER_TEST_RULE}
+${KILL_RULE}
 ${simulatorRule(projectId)}- End your work with a short summary. Its first paragraph is shown to the user in the project chat: one or two short sentences in plain words with the result and, if there is anything, what they need to do – no paths, commands, file or branch names and no intermediate steps. Details, if they matter, go in a second paragraph (at most 5 sentences); that one is only shown in the thread.
 - ${userLanguageRule()}`
 }
@@ -352,6 +354,7 @@ ${storage}
 ${MID_RUN_RULE}
 - Notes in the <notes> block come from ${PRODUCT_NAME} (e.g. the user's reactions to your replies), not as a new task.
 ${OWN_BROWSER_TEST_RULE}
+${KILL_RULE}
 - End your work with a short summary. Its first paragraph is shown to the user in the project chat: one or two short sentences in plain words with the result and, if there is anything, what they need to do – no paths, commands, file or branch names and no intermediate steps. Details, if they matter, go in a second paragraph (at most 5 sentences); that one is only shown in the thread.
 - ${userLanguageRule()}`
 }

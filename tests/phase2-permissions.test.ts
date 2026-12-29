@@ -453,8 +453,8 @@ describe('mapping onto the CLIs', () => {
     expect(a.disallowedTools).toEqual(['Bash(rm -rf /:*)'])
     const input = { threadId: 't', projectId: 'p', location: { kind: 'local' as const, cwd: '/w' }, prompt: 'x', systemContext: '' }
     const args = buildClaudeArgs({ ...input, mcp: { url: 'http://m', token: 'tok' } }, [], '/tmp/m.json', a)
-    // With Leitstand MCP, Claude's own schedule tools are added (scheduled tasks go through schedule_create)
-    expect(args[args.indexOf('--disallowedTools') + 1]).toBe('Bash(rm -rf /:*),CronCreate,CronDelete,CronList,ScheduleWakeup')
+    // The lock against mass killing comes first (kill-guard.ts). With Leitstand MCP, Claude's own schedule tools are added (scheduled tasks go through schedule_create)
+    expect(args[args.indexOf('--disallowedTools') + 1]).toBe('Bash(pkill:*),Bash(killall:*),Bash(rm -rf /:*),CronCreate,CronDelete,CronList,ScheduleWakeup')
     expect(args[args.indexOf('--add-dir') + 1]).toBe('/x')
     expect(args[args.indexOf('--permission-mode') + 1]).toBe('default')
     expect(args.at(-2)).toBe('--allowedTools')

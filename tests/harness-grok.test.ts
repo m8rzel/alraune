@@ -4,7 +4,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync }
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { GrokAdapter, GrokStreamParser, buildGrokArgs, grokAuthHasEntry, grokIsolationEnv, writeGrokMcpPlugin } from '../src/main/harness/grok'
+import { GrokAdapter, GrokStreamParser, buildGrokArgs, grokAuthHasEntry, grokIsolationEnv, writeGrokPlugin } from '../src/main/harness/grok'
 import type { HarnessEvent, HarnessRunInput } from '../src/main/harness/types'
 import { parseJsonLine } from '../src/main/harness/util'
 import { enforcementFor, grokPermissionArgs } from '../src/main/permissions/harness-args'
@@ -88,7 +88,7 @@ describe('Grok Build: arguments and permissions', () => {
 
   it('Leitstand MCP as a plugin only for this run (--plugin-dir), token only in the file, not in the arguments', () => {
     const base = mkdtempSync(join(tmpdir(), 'grok-plug-'))
-    const dir = writeGrokMcpPlugin({ mcp: { url: 'http://127.0.0.1:1/mcp?thread=t1', token: 'geheim' }, location: baseInput.location }, base)!
+    const dir = writeGrokPlugin({ mcp: { url: 'http://127.0.0.1:1/mcp?thread=t1', token: 'geheim' }, location: baseInput.location }, base)!
     expect(JSON.parse(readFileSync(join(dir, '.claude-plugin', 'plugin.json'), 'utf8')).name).toBe('leitstand')
     const cfg = JSON.parse(readFileSync(join(dir, '.mcp.json'), 'utf8'))
     expect(cfg.mcpServers.leitstand).toEqual({ type: 'http', url: 'http://127.0.0.1:1/mcp?thread=t1', headers: { Authorization: 'Bearer geheim' } })
@@ -97,7 +97,7 @@ describe('Grok Build: arguments and permissions', () => {
     expect(a).toEqual(expect.arrayContaining(['--plugin-dir', dir, '--allow', 'MCPTool(leitstand__*)']))
     expect(a.join(' ')).not.toContain('geheim')
     // remote location: the plugin folder would not reach the target → no plugin
-    expect(writeGrokMcpPlugin({ mcp: { url: 'http://127.0.0.1:1/mcp', token: 'x' }, location: { kind: 'ssh', host: 'h', cwd: '/p' } as never }, base)).toBeNull()
+    expect(writeGrokPlugin({ mcp: { url: 'http://127.0.0.1:1/mcp', token: 'x' }, location: { kind: 'ssh', host: 'h', cwd: '/p' } as never }, base)).toBeNull()
     rmSync(base, { recursive: true, force: true })
   })
 

@@ -14,6 +14,7 @@ import type { PermissionCardView } from '@shared/permission-card'
 import { answerDecision, createDecision, waitForDecision } from '../services/decisions'
 import { buildProjectContext, saveMemoryDoc } from '../services/memory'
 import type { PermissionCheck } from '@shared/api/phase2'
+import { guardToolCall } from '../permissions/kill-guard'
 import { evaluateWithLevel } from '../permissions/levels'
 import { effectivePermissions, permissionContext, rememberPermission, rememberPermissionGlobal } from '../permissions/store'
 import { isModelArtifact } from '../cad/models'
@@ -229,8 +230,15 @@ export async function requestPermission(
   signal?: AbortSignal
 ): Promise<PermissionAnswer> {
   const repo = getRepo()
-  const check = evaluateWithLevel(effectivePermissions(scope.projectId), permissionContext(scope.projectId, scope.threadId), toolName, input)
+  const ctx = permissionContext(scope.projectId, scope.threadId)
   const what = summarizeToolInput(toolName, input)
+  // Ending processes by name or en masse: never, at no level and without a card
+  const locked = guardToolCall(toolName, input, ctx.cwd, repo.getProject(scope.projectId)?.location !== 'local')
+  if (locked) {
+    repo.addEvent('permission.auto', { toolName, verdict: 'deny', reason: locked, what: what.slice(0, 300) }, scope.projectId, scope.threadId)
+    return { behavior: 'deny', message: locked }
+  }
+  const check = evaluateWithLevel(effectivePermissions(scope.projectId), ctx, toolName, input)
   if (check.verdict === 'allow') {
     repo.addEvent('permission.auto', { toolName, verdict: 'allow', reason: check.reason, what: what.slice(0, 300) }, scope.projectId, scope.threadId)
     return { behavior: 'allow', updatedInput: input }

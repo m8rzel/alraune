@@ -16,6 +16,7 @@ import type { HarnessInfo } from '@shared/types'
 import { getRepo } from '../context'
 import { COORDINATOR_MCP_TOOL_NAMES, HARNESS_CRON_TOOLS, MCP_SERVER_NAME, MCP_TOOL_NAMES } from '../mcp/endpoint'
 import { type ClaudePermissionArgs, claudePermissionArgs } from '../permissions/harness-args'
+import { CLAUDE_KILL_DENY, claudeKillGuardHooks, killGuardEnv } from '../permissions/kill-guard'
 import { readClaudeUserSettings } from '../permissions/claude-user-settings'
 import { permissionsForRun } from '../permissions/store'
 import { parseClaudeRateLimitEvent } from '../quota/parse'
@@ -139,16 +140,19 @@ export function buildClaudeCoordinatorArgs(input: HarnessRunInput, mcpConfigPath
   return args
 }
 
+/** One --settings for everything (the CLI only takes one): lock against mass killing, disabled plugins. Writes nothing. */
+function claudeSettings(input: HarnessRunInput): string {
+  const off = input.location.kind === 'local' ? (input.managedPlugins ?? []) : []
+  return JSON.stringify({ hooks: claudeKillGuardHooks(), ...(off.length ? { enabledPlugins: Object.fromEntries(off.map((id) => [id, false])) } : {}) })
+}
+
 /**
- * Plugins of the Leitstand library: disable their version from the Claude configuration for this run (--settings,
- * writes nothing) and load the active ones from Leitstand's copy (--plugin-dir). This way the selection per thread applies.
+ * Plugins of the Leitstand library: disable their version from the Claude configuration for this run (claudeSettings)
+ * and load the active ones from Leitstand's copy (--plugin-dir). This way the selection per thread applies.
  */
 export function claudePluginArgs(input: HarnessRunInput): string[] {
   if (input.location.kind !== 'local') return []
-  const args: string[] = []
-  if (input.managedPlugins?.length) args.push('--settings', JSON.stringify({ enabledPlugins: Object.fromEntries(input.managedPlugins.map((id) => [id, false])) }))
-  for (const p of input.plugins ?? []) args.push('--plugin-dir', p.dir)
-  return args
+  return (input.plugins ?? []).flatMap((p) => ['--plugin-dir', p.dir])
 }
 
 /**
@@ -183,10 +187,10 @@ export function buildClaudeArgs(input: HarnessRunInput, extraArgs: string[] = []
   // Project permissions (src/main/permissions): rejected patterns, allowed folders. Variadic, but each followed by an option.
   // With the Leitstand MCP no CronCreate/CronList/CronDelete: their schedules end with the process and are invisible
   // in Alraune. Recurring work goes via schedule_create into the scheduler (Library › Scheduled tasks).
-  const disallowed = [...(perms?.disallowedTools ?? []), ...(withMcp ? HARNESS_CRON_TOOLS : [])]
-  if (disallowed.length) args.push('--disallowedTools', [...new Set(disallowed)].join(','))
+  const disallowed = [...CLAUDE_KILL_DENY, ...(perms?.disallowedTools ?? []), ...(withMcp ? HARNESS_CRON_TOOLS : [])]
+  args.push('--disallowedTools', [...new Set(disallowed)].join(','))
   if (perms?.addDirs.length) args.push('--add-dir', ...perms.addDirs)
-  args.push(...claudePluginArgs(input))
+  args.push('--settings', claudeSettings(input), ...claudePluginArgs(input))
   args.push(...extraArgs)
   // Variadic option last; no positional argument follows (task via stdin).
   // With the Leitstand MCP no blanket Bash rules: every command goes through permission_request (wrappers, paths and options are checked there)
@@ -673,7 +677,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
         args: buildClaudeArgs(input, this.opts.extraArgs, cfgPath, permArgs, false),
         cwd: input.location.cwd,
         location: input.location,
-        env: { MCP_TOOL_TIMEOUT: CLAUDE_MCP_TOOL_TIMEOUT, ...accountEnv('claude-code', input.account), ...input.env },
+        env: { MCP_TOOL_TIMEOUT: CLAUDE_MCP_TOOL_TIMEOUT, ...killGuardEnv(input), ...accountEnv('claude-code', input.account), ...input.env },
         stdin: input.prompt,
         onJson: (o) => parser.parse(o),
         onClose: () => {
@@ -690,7 +694,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       cwd: input.location.cwd,
       location: input.location,
       // decision_request/permission_request block until the user answers → MCP timeout set to 24 h
-      env: { MCP_TOOL_TIMEOUT: CLAUDE_MCP_TOOL_TIMEOUT, ...accountEnv('claude-code', input.account), ...input.env },
+      env: { MCP_TOOL_TIMEOUT: CLAUDE_MCP_TOOL_TIMEOUT, ...killGuardEnv(input), ...accountEnv('claude-code', input.account), ...input.env },
       // Input stream stays open until the result arrives (messages during the run)
       keepStdinOpen: true,
       ...(warm ? { deferStdin: true } : { stdin: tracker.line(input.prompt, true) }),
@@ -765,7 +769,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       args: buildClaudeCoordinatorArgs(input, cfgPath, warm, skillsDir),
       cwd: input.location.cwd,
       location: input.location,
-      env: { MCP_TOOL_TIMEOUT: CLAUDE_MCP_TOOL_TIMEOUT, ...accountEnv('claude-code', input.account), ...input.env },
+      env: { MCP_TOOL_TIMEOUT: CLAUDE_MCP_TOOL_TIMEOUT, ...killGuardEnv(input), ...accountEnv('claude-code', input.account), ...input.env },
       ...(warm ? { deferStdin: true } : { stdin: input.prompt }),
       onJson: (o) => parser.parse(o),
       onClose: () => {

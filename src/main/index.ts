@@ -18,6 +18,7 @@ import { t, tn } from '@shared/i18n'
 import { appLinkFromArgv, isOpenAppLink, receiveAppLink } from './app-link'
 import { addUiSink, addWindowSink, emitUi } from './bus'
 import { initContext } from './context'
+import { installKillShims } from './permissions/kill-guard'
 import { registerBrowserIpc } from './browser/ipc'
 import { registerSimulatorIpc } from './simulator/ipc'
 import { registerCoordinatorIpc } from './coordinator/ipc'
@@ -230,6 +231,7 @@ app.whenReady().then(async () => {
   if (IS_TEST_INSTANCE && process.platform === 'darwin') app.setActivationPolicy('accessory')
   nativeTheme.themeSource = 'light'
   initContext({ dataDir, deviceName: deviceName() })
+  installKillShims(dataDir)
   // Language before anything shows text (menus, notifications, agent prompts); the UI pushes changes via ui.setLocale
   loadLocale()
   // After loadLocale so the dialog is in the app language

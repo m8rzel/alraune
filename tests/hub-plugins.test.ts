@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { getRepo, initContext } from '../src/main/context'
-import { claudePluginArgs } from '../src/main/harness/claude-code'
+import { buildClaudeArgs, claudePluginArgs } from '../src/main/harness/claude-code'
 import { pluginRunsCommands } from '../src/shared/api/hub'
 import {
   activePlugins,
@@ -249,7 +249,9 @@ describe('Plugins', () => {
     expect(act.map((p) => p.id)).toEqual(['alpha@testmarkt', 'omega@testmarkt'])
     expect(pluginsForPick({ kind: 'coordinator', projectId: 'x' })).toEqual([])
     const args = claudePluginArgs({ location: { kind: 'local', cwd: '/tmp' }, plugins: act.map((p) => ({ id: p.id, dir: p.dir })), managedPlugins: ['alpha@testmarkt', 'beta@testmarkt'] } as never)
-    expect(args.slice(0, 2)).toEqual(['--settings', JSON.stringify({ enabledPlugins: { 'alpha@testmarkt': false, 'beta@testmarkt': false } })])
+    // Disabling is in the one --settings of the run
+    const all = buildClaudeArgs({ threadId: 't', projectId: 'p', location: { kind: 'local', cwd: '/tmp' }, prompt: '', systemContext: '', managedPlugins: ['alpha@testmarkt', 'beta@testmarkt'] } as never)
+    expect(JSON.parse(all[all.indexOf('--settings') + 1]).enabledPlugins).toEqual({ 'alpha@testmarkt': false, 'beta@testmarkt': false })
     expect(args.filter((a) => a === '--plugin-dir')).toHaveLength(2)
     expect(claudePluginArgs({ location: { kind: 'ssh' }, plugins: [{ id: 'x', dir: '/x' }] } as never)).toEqual([])
   })

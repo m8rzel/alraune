@@ -16,6 +16,7 @@ import type { HarnessInfo } from '@shared/types'
 import { MCP_SERVER_NAME } from '../mcp/endpoint'
 import { askHarnessPermission } from '../permissions/bridge'
 import { opencodePermissionConfig, opencodeToolToMcp } from '../permissions/harness-args'
+import { killGuardEnv, OPENCODE_KILL_GUARD_PLUGIN, withKillShims } from '../permissions/kill-guard'
 import { permissionsForRun } from '../permissions/store'
 import { ollamaProviderConfig, ollamaStatus } from '../quota/ollama'
 import { isCoordinatorRun, type HarnessAdapter, type HarnessEvent, type HarnessRun, type HarnessRunInput, type ToolImage } from './types'
@@ -430,12 +431,15 @@ export class OpenCodeAdapter implements HarnessAdapter {
         ollamaModels: ol?.running ? ol.models : undefined,
         ollamaBaseUrl: ol?.baseUrl,
         // Remove the password from the server's environment before shell commands run (see OPENCODE_ENV_SCRUB_PLUGIN)
-        plugins: [pathToFileURL(secrets.writeFile('leitstand-env-scrub.js', OPENCODE_ENV_SCRUB_PLUGIN)).href]
+        plugins: [
+          pathToFileURL(secrets.writeFile('leitstand-env-scrub.js', OPENCODE_ENV_SCRUB_PLUGIN)).href,
+          pathToFileURL(secrets.writeFile('alraune-kill-guard.js', OPENCODE_KILL_GUARD_PLUGIN)).href
+        ]
       }
       const l = launchable(guardHarnessCmd(bin), ['serve', '--port', String(port), '--hostname', '127.0.0.1'])
       child = spawn(l.cmd, l.args, {
         cwd: input.location.cwd,
-        env: { ...process.env, PATH: childPathEnv(), ...input.env, OPENCODE_CONFIG_CONTENT: JSON.stringify(opencodeConfig(input, extras, secrets.ref)), OPENCODE_SERVER_PASSWORD: password },
+        env: { ...process.env, PATH: withKillShims(childPathEnv()), ...killGuardEnv(input), ...input.env, OPENCODE_CONFIG_CONTENT: JSON.stringify(opencodeConfig(input, extras, secrets.ref)), OPENCODE_SERVER_PASSWORD: password },
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsVerbatimArguments: l.windowsVerbatimArguments,
         windowsHide: true

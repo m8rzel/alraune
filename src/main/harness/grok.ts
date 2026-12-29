@@ -15,6 +15,7 @@ import { join } from 'node:path'
 import type { ProjectPermissions } from '@shared/api/phase2'
 import type { HarnessInfo } from '@shared/types'
 import { grokPermissionArgs } from '../permissions/harness-args'
+import { GROK_KILL_DENY, grokKillGuardHooks, killGuardEnv } from '../permissions/kill-guard'
 import { permissionsForRun } from '../permissions/store'
 import { MCP_SERVER_NAME } from '../mcp/endpoint'
 import { isCoordinatorRun, type HarnessAdapter, type HarnessEvent, type HarnessRun, type HarnessRunInput } from './types'
@@ -22,13 +23,19 @@ import { changedFileOf, extractVersion, findBinary, runQuiet, spawnJsonlRun, sum
 import { PRODUCT_NAME } from '@shared/brand'
 import { t as tr } from '@shared/i18n'
 
-/** Plugin folder with the Leitstand MCP for a run; null without MCP or at remote locations (planRemoteRun only transfers single files, no folder). */
-export function writeGrokMcpPlugin(input: Pick<HarnessRunInput, 'mcp' | 'location'>, base = tmpdir()): string | null {
-  if (!input.mcp?.url || input.location.kind !== 'local') return null
+/**
+ * Plugin folder for a run: lock against mass killing (hook) and, if available, the Leitstand MCP. null at remote locations
+ * (planRemoteRun only transfers single files, no folder) and in the incognito chat (no shell there).
+ */
+export function writeGrokPlugin(input: Pick<HarnessRunInput, 'mcp' | 'location' | 'isolatedHome'>, base = tmpdir()): string | null {
+  if (input.location.kind !== 'local' || (input.isolatedHome && !input.mcp?.url)) return null
   const root = mkdtempSync(join(base, 'leitstand-grok-'))
   const dir = join(root, MCP_SERVER_NAME)
   mkdirSync(join(dir, '.claude-plugin'), { recursive: true, mode: 0o700 })
   writeFileSync(join(dir, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: MCP_SERVER_NAME, version: '1.0.0', description: `${PRODUCT_NAME}-Werkzeuge` }))
+  mkdirSync(join(dir, 'hooks'))
+  writeFileSync(join(dir, 'hooks', 'hooks.json'), JSON.stringify(grokKillGuardHooks()))
+  if (!input.mcp?.url) return dir
   const mcp = { mcpServers: { [MCP_SERVER_NAME]: { type: 'http', url: input.mcp.url, headers: { Authorization: `Bearer ${input.mcp.token}` } } } }
   writeFileSync(join(dir, '.mcp.json'), JSON.stringify(mcp), { mode: 0o600 })
   return dir
@@ -46,8 +53,9 @@ export function buildGrokArgs(input: HarnessRunInput, perms?: ProjectPermissions
   if (input.systemContext.trim()) args.push(`--rules=${input.systemContext.trim()}`)
   if (pluginDir) args.push('--plugin-dir', pluginDir)
   if (input.isolatedHome) args.push('--no-memory', '--no-subagents', '--tools', GROK_ISOLATED_TOOLS.join(','))
-  if (isCoordinatorRun(input)) args.push(...grokCoordinatorPermissionArgs(!!pluginDir))
-  else args.push(...grokPermissionArgs(perms ?? null, !!pluginDir, (input.skills ?? []).map((s) => s.dir)))
+  const withMcp = !!pluginDir && !!input.mcp?.url
+  if (isCoordinatorRun(input)) args.push(...grokCoordinatorPermissionArgs(withMcp))
+  else args.push(...GROK_KILL_DENY, ...grokPermissionArgs(perms ?? null, withMcp, (input.skills ?? []).map((s) => s.dir)))
   return args
 }
 
@@ -279,7 +287,7 @@ export class GrokAdapter implements HarnessAdapter {
     const newSessionId = input.resumeSessionId ? null : randomUUID()
     const parser = new GrokStreamParser(newSessionId)
     const perms = isCoordinatorRun(input) ? null : permissionsForRun(input.projectId)
-    const pluginDir = writeGrokMcpPlugin(input)
+    const pluginDir = writeGrokPlugin(input)
     if (input.isolatedHome) mkdirSync(join(input.isolatedHome, '.grok'), { recursive: true, mode: 0o700 })
     const cleanup = () => {
       if (pluginDir) rmSync(join(pluginDir, '..'), { recursive: true, force: true })
@@ -290,7 +298,7 @@ export class GrokAdapter implements HarnessAdapter {
       args: buildGrokArgs(input, perms, newSessionId, pluginDir),
       cwd: input.location.cwd,
       location: input.location,
-      env: { ...input.env, ...(input.isolatedHome ? grokIsolationEnv(input.isolatedHome) : {}), GROK_DISABLE_AUTOUPDATER: '1' },
+      env: { ...killGuardEnv(input), ...input.env, ...(input.isolatedHome ? grokIsolationEnv(input.isolatedHome) : {}), GROK_DISABLE_AUTOUPDATER: '1' },
       onJson: (o) => parser.parse(o),
       // error event without end: the error message is already there, no second "beendet mit Code 1"
       onClose: (_code, _tail, sawResult) => {

@@ -542,7 +542,7 @@ const RUNNER_SUBCOMMANDS: Record<string, string[]> = {
   volta: ['run']
 }
 function runnerSubcommand(name: string, rest: ShellWord[]): string | null {
-  const subs = RUNNER_SUBCOMMANDS[name]
+  const subs = Object.hasOwn(RUNNER_SUBCOMMANDS, name) ? RUNNER_SUBCOMMANDS[name] : null // not "constructor"
   if (!subs) return null
   if (!subs.length) return name
   const sub = rest.find((w) => !w.text.startsWith('-'))?.text ?? ''

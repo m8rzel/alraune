@@ -67,6 +67,23 @@ answered, one line that can be opened. Whoever opens a card passes `meta.card` (
 a question mark, complete `target`, `note`) next to the full sentence in `question` (notifications, phone, older versions).
 Denying is always the last option.
 
+## Lock against mass killing (`src/main/permissions/mass-kill.ts`, `kill-guard.ts`)
+
+On 2026-12-29 two threads ran `pkill` with options after the pattern. macOS reads those as further patterns, "0" and the user
+name matched almost every process, and Alraune, all runs and many of the user's programs were gone. Since then such commands are
+rejected before they run, at every permission level including "Unrestricted", for all harnesses, without a card.
+
+- Blocked: pkill, killall, `kill` with -1, 0 or a negative number, results of pgrep/pidof/ps/lsof (without LISTEN) passed to kill
+  through a pipe, `$(…)`, loop or variable, `fuser -k`, `taskkill /IM`, `Stop-Process -Name`. Also behind paths, sudo, env, `sh -c`, xargs,
+  chains, heredocs, in called shell scripts and package.json scripts. `kill <pid>` stays allowed, as does the word in search texts or commit titles.
+- `mass-kill.ts` only decides. `kill-guard.ts` lists the way per harness; the hooks ask `/kill-guard/<secret>` on the local MCP server
+  and fall back to a text check. Remote runs use the same address through the MCP tunnel; script files are not read there.
+- Not covered: signals sent by other languages through variables or libraries, compiled programs, commands assembled at run time, input typed into a
+  shell that is already running, Makefiles, workspace filters of package managers, quitting apps via AppleScript. The substitutes in the
+  PATH do not work in login shells on macOS (`zsh -lc`, `make` from there). `pkill -P <pid>` is blocked too, since `-P 1` hits everything. Gemini only recognizes direct forms (policy file) plus the substitutes in
+  the PATH; on Windows the hooks need a POSIX shell. OpenCode does not run remotely, Grok has only its deny rules there.
+- Tests never send real signals: strings are checked, and the only `pkill` that runs is Alraune's substitute.
+
 ## Rules
 
 - Language: identifiers (files, variables, functions, types) in **English**. UI texts are translated: **English** is the

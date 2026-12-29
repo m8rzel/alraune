@@ -19,6 +19,7 @@ import { MCP_SERVER_NAME } from '../mcp/endpoint'
 import { parseJsonc } from '../hub/toml-lite'
 import { splitMcpToolName } from '@shared/connector-policy'
 import { connectorServerPolicy, geminiConnectorConfig, geminiPermissionArgs, geminiReadonlyPolicy } from '../permissions/harness-args'
+import { geminiKillGuardPolicy, killGuardEnv } from '../permissions/kill-guard'
 import { permissionsForRun } from '../permissions/store'
 import { isCoordinatorRun, type HarnessAdapter, type HarnessEvent, type HarnessRun, type HarnessRunInput } from './types'
 import { changedFileOf, extractVersion, findBinary, promptWithContext, runQuiet, spawnJsonlRun, summarizeToolUse, toolOutputImages, toolOutputText, withImages } from './util'
@@ -39,7 +40,7 @@ export function buildGeminiArgs(input: HarnessRunInput, perms?: ProjectPermissio
   if (isCoordinatorRun(input) && servers.length) args.push('--allowed-mcp-server-names', ...servers)
   // Project permissions: Gemini can't ask in background mode → only allow list and additional folders
   if (perms) args.push(...geminiPermissionArgs(perms))
-  // "Frei im Arbeitsordner": read-only commands (also in pipes) via a policy file
+  // Policy file: lock against mass killing; "Frei im Arbeitsordner" also read-only commands (also in pipes)
   if (policyPath) args.push('--policy', policyPath)
   // Skills of the Leitstand library: make folders readable (the overview is in the system context)
   const skillDirs = [...new Set((input.skills ?? []).map((s) => s.dir))]
@@ -216,16 +217,15 @@ export class GeminiAdapter implements HarnessAdapter {
     const local = input.location.kind === 'local'
     const base = local ? readGeminiSystemSettings(geminiSystemSettingsPath()) : null
     writeFileSync(settingsPath, JSON.stringify(geminiSettings(input, perms, base)), { mode: 0o600 })
-    const policy = input.location.kind === 'local' ? geminiReadonlyPolicy(perms) : null
-    const policyPath = policy ? join(dir, 'leitstand-policy.toml') : undefined
-    if (policy && policyPath) writeFileSync(policyPath, policy, { mode: 0o600 })
+    const policyPath = join(dir, 'leitstand-policy.toml')
+    writeFileSync(policyPath, [local ? geminiReadonlyPolicy(perms) : null, geminiKillGuardPolicy()].filter(Boolean).join('\n'), { mode: 0o600 })
     return spawnJsonlRun({
       label: 'Gemini CLI',
       cmd: this.bin() ?? 'gemini',
       args: buildGeminiArgs(input, perms, policyPath),
       cwd: input.location.cwd,
       location: input.location,
-      env: { ...input.env, GEMINI_CLI_SYSTEM_SETTINGS_PATH: settingsPath, ...(local ? { GEMINI_CLI_SYSTEM_DEFAULTS_PATH: geminiSystemDefaultsPath() } : {}) },
+      env: { ...killGuardEnv(input), ...input.env, GEMINI_CLI_SYSTEM_SETTINGS_PATH: settingsPath, ...(local ? { GEMINI_CLI_SYSTEM_DEFAULTS_PATH: geminiSystemDefaultsPath() } : {}) },
       onJson: (o) => parser.parse(o),
       onClose: () => {
         rmSync(dir, { recursive: true, force: true })

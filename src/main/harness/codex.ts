@@ -13,6 +13,7 @@ import type { McpServerSpec } from '@shared/api/hub'
 import type { ProjectPermissions } from '@shared/api/phase2'
 import { MCP_SERVER_NAME } from '../mcp/endpoint'
 import { codexConnectorConfig, codexPermissionArgs, connectorServerPolicy } from '../permissions/harness-args'
+import { codexKillGuardArgs, killGuardEnv } from '../permissions/kill-guard'
 import { permissionsForRun } from '../permissions/store'
 import { reportUsage } from '../quota/sink'
 import { noteRemoteLoginFailure } from '../locations/remote-harness'
@@ -149,6 +150,8 @@ export function buildCodexArgs(input: HarnessRunInput, perms?: ProjectPermission
   const sandbox = isCoordinatorRun(input) ? 'read-only' : input.location.kind === 'docker' || perms?.level === 'free' ? 'danger-full-access' : 'workspace-write'
   args.push('-c', `sandbox_mode="${sandbox}"`, '-c', 'approval_policy="never"')
   if (input.effort) args.push('-c', `model_reasoning_effort=${tomlStr(input.effort)}`)
+  // At every level, also for the coordinator: no ending of processes by name or en masse
+  args.push(...codexKillGuardArgs())
   // The user's MCP servers off: of the same name, for the coordinator all. Before our own servers (see offArgs)
   args.push(...names.off)
   // Project permissions, as far as Codex can map them without asking (write folders, network)
@@ -347,7 +350,7 @@ export class CodexAdapter implements HarnessAdapter {
       args: buildCodexArgs({ ...input, model }, perms, names),
       cwd: input.location.cwd,
       location: input.location,
-      env: { ...accountEnv('codex', input.account), ...input.env, ...codexExtraMcp(input.extraMcp, perms, names).env, ...(input.mcp?.url ? { [TOKEN_ENV]: input.mcp.token } : {}) },
+      env: { ...killGuardEnv(input), ...accountEnv('codex', input.account), ...input.env, ...codexExtraMcp(input.extraMcp, perms, names).env, ...(input.mcp?.url ? { [TOKEN_ENV]: input.mcp.token } : {}) },
       stdin: promptWithContext(input.prompt, context, false),
       onJson: (o) => {
         if (o.type === 'thread.started' && typeof o.thread_id === 'string' && input.location.kind === 'local') noteCodexSession(o.thread_id, input.account?.id ?? MAIN_ACCOUNT)

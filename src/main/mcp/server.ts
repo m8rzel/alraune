@@ -20,6 +20,7 @@ import { connectorSetupToolDefs } from '../hub/connector-setup'
 import { threadScheduleToolDefs } from '../hub/schedule-tools'
 import { ARTIFACT_DECLARE_DESCRIPTION, artifactDeclareSchema, runArtifactDeclare } from '../runtime/declare-tool'
 import { attachedText, attachToThread } from '../threads/result-files'
+import { answerGuardHook, isGuardPath, setKillGuardBase } from '../permissions/kill-guard'
 import { proxyConnectorRequest } from '../hub/connector-proxy'
 import { MCP_SERVER_NAME, MCP_TOOL_NAMES, MCP_UPFRONT_TOOLS, UPFRONT_META, reservedMcpThreadProject, setMcpEndpointResolver, type McpEndpoint, type McpEndpointScope } from './endpoint'
 import {
@@ -412,6 +413,13 @@ export async function startMcpServer(opts: { port?: number; token?: string } = {
   const http: Server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? '/', 'http://127.0.0.1')
+      // Lock against mass killing (kill-guard.ts): hooks of the harnesses have a command checked before it runs
+      if (isGuardPath(url.pathname)) {
+        if (req.method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed' })
+        const answer = answerGuardHook(await readBody(req), url.searchParams.has('remote'))
+        res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }).end(answer)
+        return
+      }
       // Connector proxy (connector-proxy.ts): same thread token, Leitstand inserts the credentials
       const proxied = /^\/connector\/([A-Za-z0-9_-]{1,80})$/.exec(url.pathname)
       if (proxied) {
@@ -458,6 +466,7 @@ export async function startMcpServer(opts: { port?: number; token?: string } = {
   })
   const port = (http.address() as AddressInfo).port
   const base = `http://127.0.0.1:${port}/mcp`
+  setKillGuardBase(`http://127.0.0.1:${port}`)
 
   const endpoint = (scope: McpEndpointScope): McpEndpoint => {
     const q = new URLSearchParams({ project: scope.projectId })
