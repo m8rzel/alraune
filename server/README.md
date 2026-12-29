@@ -564,9 +564,8 @@ runs with `NODE_ENV=production`). For Stripe test mode, set `BILLING_PROVIDER=st
 without the variable the app uses `CLOUD_URL_DEFAULT`, i.e. https://cloud.alraune.work).
 
 The hosted cloud runs at https://cloud.alraune.work on crew (`deploy/compose.crew.yml`, rolled out via
-`sync-deploy.yml`), with mail sent through the Netcup web hosting and payment through the Stripe sandbox. Still missing for real
-operation (as of 2026-12-29): the switch to Stripe live mode (prepared, see "Going live"), S3 with TLS (then without
-`BLOB_S3_ALLOW_HTTP`), backups of database and files, and for selling to consumers: terms, withdrawal notice and withdrawal
+`sync-deploy.yml`), with mail sent through the Netcup web hosting and payment through Stripe in live mode since
+2026-12-29 (see "Going live"). Still missing (as of 2026-12-29): S3 with TLS (then without `BLOB_S3_ALLOW_HTTP`), backups of database and files, and for selling to consumers: terms, withdrawal notice and withdrawal
 function (§ 356a BGB), a cancellation button reachable without sign-in (§ 312k BGB), payment and Stripe in the privacy policy,
 an imprint link on the account pages.
 
