@@ -7,7 +7,7 @@ import type { HarnessId, HarnessInfo } from '@shared/types'
 import { HARNESS_IDS, HARNESS_LABELS } from '@shared/types'
 import { harnessPickability } from '@shared/harness-pick'
 import { cx } from '../../lib/format'
-import { BrandSvg, HarnessLogo, HarnessStateDot, harnessState, harnessStateLabel, modelBrand } from '../HarnessLogo'
+import { HarnessLogo, HarnessStateDot, harnessState, harnessStateLabel, ModelMark } from '../HarnessLogo'
 import { Popover } from '../Menu'
 import { t } from '@shared/i18n'
 
@@ -136,7 +136,7 @@ export function HomeTargetPicker(p: {
                   </button>
                   {models.map((m) => (
                     <button key={m} className="flex items-center gap-2 rounded-lg px-2.5 py-[6px] text-left font-mono text-[12.5px] hover:bg-hover" onClick={() => p.onModel(m)}>
-                      {modelBrand(m, harness) ? <BrandSvg id={modelBrand(m, harness)!} size={13} /> : <span className="w-[13px] flex-none" />}
+                      <ModelMark model={m} harness={harness} />
                       <span className="min-w-0 flex-1 truncate">{m}</span>
                       {m === p.model && <Check size={15} />}
                     </button>

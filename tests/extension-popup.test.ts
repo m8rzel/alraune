@@ -4,10 +4,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 // @ts-expect-error plain JS of the extension
 import { compact, initials, popupModel, rowSubtitle } from '../extensions/chrome/lib.js'
-// @ts-expect-error plain JS of the extension
-import { HARNESS_ICONS } from '../extensions/chrome/harness-icons.js'
-import { HARNESS_LABELS } from '../src/shared/types'
-import { BRAND_ICONS } from '../src/renderer/src/lib/brand-icons'
+import { HARNESS_INITIALS, HARNESS_LABELS, type HarnessId } from '../src/shared/types'
 import { extensionMessages, stubChromeI18n } from './extension-i18n'
 
 // texts as in a German Chrome (_locales/de)
@@ -76,14 +73,9 @@ describe('Popup', () => {
     expect(initials(null)).toBe('·')
   })
 
-  it('logo for every harness, keys as the app sends them', () => {
-    for (const label of Object.values(HARNESS_LABELS)) {
-      expect(HARNESS_ICONS[label], label).toBeTruthy()
-      expect(HARNESS_ICONS[label].inner).toMatch(/^<path/)
-      expect(HARNESS_ICONS[label].inner).not.toMatch(/<script|on\w+=/i)
-      // same as in the app (otherwise: node scripts/make-extension-harness-icons.cjs)
-      expect(HARNESS_ICONS[label].inner).toBe(BRAND_ICONS[HARNESS_ICONS[label].id].inner)
-    }
+  it('initials for every harness, the same as in the app', () => {
+    for (const id of Object.keys(HARNESS_LABELS) as HarnessId[]) expect(initials(HARNESS_LABELS[id]), id).toBe(HARNESS_INITIALS[id])
+    expect(initials('Other Agent')).toBe('OA')
   })
 
   it('icons: tile 16/32/48/128, toolbar light and dark in 16/32/48', () => {

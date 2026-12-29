@@ -1,16 +1,15 @@
-// Harness and provider logos in a uniform tile, with name and status.
-// Symbols from the icon packages (see lib/brand-icons.ts and docs/BRANDING.md); without a symbol: initials tile.
+// Agents as a neutral tile with initials, with name and status. On purpose no logos or brand colors of their makers,
+// see docs/BRANDING.md. Services such as GitHub or Docker have a symbol (lib/brand-icons.ts).
 import type React from 'react'
 import { t } from '@shared/i18n'
-import { useId } from 'react'
 import { Sparkles } from 'lucide-react'
 import type { HarnessQuota } from '@shared/api/phase2'
 import type { HarnessId, HarnessInfo } from '@shared/types'
-import { HARNESS_LABELS } from '@shared/types'
+import { HARNESS_INITIALS, HARNESS_LABELS } from '@shared/types'
 import { harnessPickability } from '@shared/harness-pick'
 import { BRAND_ICONS, type BrandIcon } from '../lib/brand-icons'
 import { modelBrandId } from '../lib/model-brand'
-import { cx, harnessStyle, ld } from '../lib/format'
+import { cx, ld } from '../lib/format'
 
 /** Fill color of monochrome symbols: near-black brands in the text color, otherwise the brand color (a bit lighter in dark mode). */
 function monoFill(icon: BrandIcon): string {
@@ -22,11 +21,8 @@ function monoFill(icon: BrandIcon): string {
 
 /** Only the symbol as SVG (markup static from brand-icons.ts, no third-party content). */
 export function BrandSvg({ id, size, className }: { id: string; size: number; className?: string }) {
-  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '')
   const icon = BRAND_ICONS[id]
   if (!icon) return null
-  // Gradient IDs unique per instance (duplicate IDs in the DOM: Chromium would take the first, even from hidden branches)
-  const inner = icon.inner.includes('id="') ? icon.inner.replace(/(id="|url\(#)(ld-[a-z0-9-]+)/g, `$1$2-${uid}`) : icon.inner
   return (
     <svg
       viewBox="0 0 24 24"
@@ -37,14 +33,9 @@ export function BrandSvg({ id, size, className }: { id: string; size: number; cl
       fill={icon.kind === 'mono' ? monoFill(icon) : undefined}
       // lobe-icons are drawn with evenodd, simple-icons with the default rule
       fillRule={icon.source.startsWith('@lobehub') ? 'evenodd' : undefined}
-      dangerouslySetInnerHTML={{ __html: inner }}
+      dangerouslySetInnerHTML={{ __html: icon.inner }}
     />
   )
-}
-
-/** Provider symbol for a model of the harness (see lib/model-brand.ts); only possibly null without a harness. */
-export function modelBrand(model: string, harness?: string | null): string | null {
-  return modelBrandId(model, harness, (id) => !!BRAND_ICONS[id])
 }
 
 export function harnessName(id: string): string {
@@ -53,41 +44,33 @@ export function harnessName(id: string): string {
   return HARNESS_LABELS[id as keyof typeof HARNESS_LABELS] ?? id
 }
 
-/** Logo tile; size = edge length in px. plain = only the symbol without a tile. */
-export function HarnessLogo({ harness, size = 20, plain, className, title }: { harness: string; size?: number; plain?: boolean; className?: string; title?: string }) {
-  const icon = BRAND_ICONS[harness]
-  const radius = Math.max(4, Math.round(size * 0.26))
-  if (!icon) {
-    const s = harnessStyle(harness)
-    return (
-      <span
-        data-harness-logo={harness}
-        title={title ?? harnessName(harness)}
-        aria-hidden={title ? undefined : true}
-        className={cx('flex flex-none items-center justify-center font-bold tracking-[-0.02em]', className)}
-        style={{ width: size, height: size, borderRadius: radius, background: s.bg, color: s.fg, fontSize: Math.max(8, Math.round(size * 0.4)) }}
-      >
-        {s.ini}
-      </span>
-    )
-  }
-  const svg = <BrandSvg id={harness} size={plain ? size : Math.round(size * 0.64)} />
-  if (plain)
-    return (
-      <span data-harness-logo={harness} title={title ?? icon.title} className={cx('flex flex-none', className)}>
-        {svg}
-      </span>
-    )
+/** Below this edge length two letters are no longer legible. */
+const MIN_TILE = 16
+
+/**
+ * Neutral tile with the initials of the agent; services with a symbol (Ollama) show that instead. size = edge length in px.
+ * The name usually stands next to it, so screen readers skip the tile; `title` gives it a name of its own where it stands alone.
+ */
+export function HarnessLogo({ harness, size = 20, className, title }: { harness: string; size?: number; className?: string; title?: string }) {
+  const edge = Math.max(MIN_TILE, size)
   return (
     <span
       data-harness-logo={harness}
       title={title ?? harnessName(harness)}
-      className={cx('flex flex-none items-center justify-center border border-line bg-raised', className)}
-      style={{ width: size, height: size, borderRadius: radius }}
+      {...(title ? { role: 'img', 'aria-label': title } : { 'aria-hidden': true })}
+      className={cx('flex flex-none items-center justify-center border border-line2 bg-raised2 font-display leading-none font-bold text-text2 select-none', className)}
+      style={{ width: edge, height: edge, borderRadius: Math.max(4, Math.round(edge * 0.26)), fontSize: Math.max(8.5, edge * 0.42) }}
     >
-      {svg}
+      {BRAND_ICONS[harness] ? <BrandSvg id={harness} size={Math.round(edge * 0.64)} /> : (HARNESS_INITIALS[harness as HarnessId] ?? harness.slice(0, 2).toUpperCase())}
     </span>
   )
+}
+
+/** Mark in front of a model name: symbol of the service or initials of the agent (see lib/model-brand.ts). */
+export function ModelMark({ model, harness }: { model: string; harness?: string | null }) {
+  const id = modelBrandId(model, harness)
+  if (!id) return <span className="w-4 flex-none" />
+  return BRAND_ICONS[id] ? <BrandSvg id={id} size={13} className="mx-[1.5px]" /> : <HarnessLogo harness={id} size={MIN_TILE} />
 }
 
 export type HarnessState = 'connected' | 'limited' | 'not_logged_in' | 'not_installed' | 'error' | 'unknown'
@@ -126,7 +109,7 @@ export function HarnessStateDot({ state, className }: { state: HarnessState; cla
   return <span title={t(HARNESS_STATE_LABEL[state])} className={cx('inline-block h-[7px] w-[7px] flex-none rounded-full', STATE_DOT[state], className)} />
 }
 
-/** Logo + name (+ optional status) in one line. */
+/** Initials + name (+ optional status) in one line. */
 export function HarnessIdentity({
   harness,
   info,
@@ -163,7 +146,7 @@ export function HarnessIdentity({
 }
 
 /**
- * Harness selection as logo chips (instead of <select>), with a status dot.
+ * Harness selection as chips with initials (instead of <select>), with a status dot.
  * autoLabel set = additional chip "Automatic" (value '').
  */
 export function HarnessChoice({

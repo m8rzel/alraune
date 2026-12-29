@@ -144,8 +144,12 @@ export function rowSubtitle(s) {
   return t(s.step) || (t(s.title) ? msg('rowOnPage', t(s.title)) : '') || shortUrl(t(s.url)) || msg('rowWorking')
 }
 
-/** Short label for harnesses without a logo ("Claude Code" → "CC") */
+/** Initials per agent (key: display name, as Alraune sends it); same as HARNESS_INITIALS in the app, tests/extension-popup.test.ts compares them. */
+const INITIALS = { 'Claude Code': 'CC', Codex: 'Cx', 'Gemini CLI': 'Ge', OpenCode: 'OC', 'Grok Build': 'Gr' }
+
+/** Initials for the neutral tile of an agent; unknown names: from their first letters. */
 export function initials(name) {
+  if (Object.hasOwn(INITIALS, name || '')) return INITIALS[name]
   const words = String(name || '').trim().split(/\s+/).filter(Boolean)
   if (!words.length) return '·'
   return (words.length === 1 ? words[0].slice(0, 2) : words[0][0] + words[1][0]).toUpperCase()

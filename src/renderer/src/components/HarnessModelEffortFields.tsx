@@ -7,7 +7,7 @@ import { harnessPickability } from '@shared/harness-pick'
 import { useApi } from '../lib/api'
 import { cx } from '../lib/format'
 import { Select } from './controls'
-import { BrandSvg, HarnessChoice, modelBrand } from './HarnessLogo'
+import { HarnessChoice, ModelMark } from './HarnessLogo'
 import { inputCls } from './ui'
 
 export interface HarnessModelEffortValue {
@@ -50,7 +50,7 @@ export function HarnessModelEffortFields({
               label={t('Model')}
               value={models.includes(value.model) ? value.model : ''}
               onChange={(m) => onChange({ ...value, model: m })}
-              options={[{ value: '', label: t('CLI default') }, ...models.map((m) => ({ value: m, label: m, icon: modelBrand(m, h) ? <BrandSvg id={modelBrand(m, h)!} size={13} /> : undefined }))]}
+              options={[{ value: '', label: t('CLI default') }, ...models.map((m) => ({ value: m, label: m, icon: <ModelMark model={m} harness={h} /> }))]}
             />
           </div>
           <div className="w-[170px] flex-none">

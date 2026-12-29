@@ -50,7 +50,7 @@ import { peerProjectMenuItems, projectMenuItems } from './projectMenu'
 import { confirmDeleteThread } from './deleteThread'
 import { MoveThreadDialog } from './MoveThreadDialog'
 import { ProjectIcon } from './ui'
-import { HarnessLogo } from './HarnessLogo'
+import { HarnessLogo, harnessName } from './HarnessLogo'
 import { Highlight } from './hub/LibraryCard'
 import { arrangePins, togglePinned, type LibraryRef } from '../lib/library'
 import { docIdOf, noteOpened, useOpened, usePins } from './library/prefs'
@@ -291,6 +291,7 @@ export function ChatRow({ t: thread, active, rowRef, page }: { t: LooseChat; act
       role="button"
       tabIndex={0}
       aria-label={t('Chat {title}', { title: thread.title })}
+      aria-description={harnessName(thread.harness)}
       title={thread.title}
       onClick={open}
       onKeyDown={(e) => e.key === 'Enter' && open()}

@@ -880,7 +880,7 @@ export function LibraryView() {
                       onClick={() => s.openThread(t.projectId, t.id, t.title)}
                       className="flex min-h-[34px] items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left transition-colors duration-[120ms] outline-none hover:bg-hover focus-visible:shadow-[0_0_0_2px_var(--c-accent)]"
                     >
-                      <HarnessLogo harness={t.harness} size={16} />
+                      <HarnessLogo harness={t.harness} size={16} title={harnessName(t.harness)} />
                       <span className="min-w-0 flex-1 truncate text-[14px] text-ink">
                         <Highlight text={t.title} q={q} />
                       </span>

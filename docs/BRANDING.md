@@ -1,47 +1,24 @@
 # Brands and logos in Alraune
 
-## Harness and vendor logos
+## Agents: neutral initials instead of logos
 
-The icons are generated into `src/renderer/src/lib/brand-icons.ts` (static SVG markup only, no
-npm package at runtime). The sources are two maintained icon packages that take the icons from the vendors' official
-brand pages and repositories:
+Claude Code, Codex, Gemini, OpenCode and Grok are shown with their name and a neutral gray tile with initials, never with
+the logo or brand color of their makers. The same in the desktop app, the browser extension and the phone app:
 
-- **@lobehub/icons-static-svg 1.107.0** (MIT, <https://github.com/lobehub/lobe-icons>) for AI vendors
-- **simple-icons 16.41.0** (CC0 1.0, <https://simpleicons.org>) for GitHub, Docker, Tailscale, OpenRouter
+| Harness | Initials |
+|---|---|
+| Claude Code | CC |
+| Codex | Cx |
+| Gemini CLI | Ge |
+| OpenCode | OC |
+| Grok Build | Gr |
 
-| ID | Brand | Package: icon | Rendering |
-|---|---|---|---|
-| `claude-code` | Claude Code (Anthropic) | lobehub: `claudecode-color` | brand color #D97757 |
-| `claude` | Claude (Anthropic) | lobehub: `claude-color` | brand color #D97757 |
-| `codex` | Codex (OpenAI) | lobehub: `codex` | monochrome, text color |
-| `openai` | OpenAI | lobehub: `openai` | monochrome, text color |
-| `gemini` | Google Gemini | lobehub: `gemini-color` | original gradient |
-| `opencode` | OpenCode | lobehub: `opencode` | monochrome, text color |
-| `ollama` | Ollama | lobehub: `ollama` | monochrome, text color |
-| `grok` | Grok (xAI) | lobehub: `grok` | monochrome, text color |
-| `xai` | xAI | lobehub: `xai` | monochrome, text color |
-| `openrouter` | OpenRouter | simple-icons: `openrouter` | brand color |
-| `github` | GitHub | simple-icons: `github` | monochrome, text color |
-| `docker` | Docker | simple-icons: `docker` | brand color |
-| `tailscale` | Tailscale | simple-icons: `tailscale` | monochrome, text color |
-
-Monochrome (black) brands are drawn in the text color so they stay legible in light and dark
-mode; multicolor icons stay unchanged. Logos are never distorted. Where they appear:
-harness picker in the input field (with the vendor icon per model), thread cards and badges, routing,
-Harnesses & subscriptions with login cards and quotas, setup, library source, Docker location,
-Tailscale devices for SSH.
-
-To regenerate: fetch both packages with `npm pack` into a folder, unpack them (as `lobe/` and `si/`) and
-run `node scripts/gen-brand-icons.cjs <folder>`; this replaces `brand-icons.ts` entirely.
-
-## Important before distributing
-
-CC0 (simple-icons) and MIT (lobe-icons) only cover the copyright in the SVG data; MIT requires lobe-icons' license notice when distributing. **Trademark rights remain with the vendors**
-(Anthropic, Google, OpenAI, xAI, OpenCode, Ollama, OpenRouter, GitHub, Docker, Tailscale); simple-icons points this out explicitly in its `DISCLAIMER.md`,
-and so does lobe-icons. Alraune is intended for private use; as long as it stays that way, this is uncritical. **Before the app
-is distributed, published or sold, the vendors' brand guidelines must be
-checked** – in particular whether the logos may be used in a third-party product to indicate the integration,
-and which clear space, colors and notices are required.
+- **Source:** `HARNESS_INITIALS` in `src/shared/types.ts`; copies in `extensions/chrome/lib.js` and `mobile/src/lib/format.ts`.
+- **Drawn by:** `HarnessLogo` (`src/renderer/src/components/HarnessLogo.tsx`), `harnessTile` (`extensions/chrome/popup.js`) and
+  `HarnessBadge` (`mobile/src/components/ui.tsx`). Raised background, line, Space Grotesk bold, never smaller than 16 px on the desktop.
+- **Models** carry the initials of the agent that runs them; only `openrouter/…` and `ollama/…` show that service's symbol
+  (`src/renderer/src/lib/model-brand.ts`).
+- **Tests:** `tests/harness-initials.test.ts` fails if the initials differ or a vendor logo comes back.
 
 ### Checked on 2026-12-29
 
@@ -53,8 +30,27 @@ and which clear space, colors and notices are required.
 | OpenCode | not clearly; only a "Works with" badge for docs and websites | opencode.ai/brand |
 | xAI | not checked, the page refuses automated reading | x.ai/legal/brand-guidelines |
 
-The phone app therefore shows no vendor logos, only the names and neutral initials (`HarnessBadge` in `mobile/src/components/ui.tsx`,
-`tests/mobile-harness-badge.test.ts`). The desktop app and the browser extension still show the logos.
+Alraune therefore shows none of these logos.
+
+## Logos of other services
+
+`src/renderer/src/lib/brand-icons.ts` contains five symbols (static SVG markup only, no npm package at runtime):
+
+| ID | Brand | Package: icon | Where |
+|---|---|---|---|
+| `ollama` | Ollama | @lobehub/icons-static-svg 1.107.0 (MIT): `ollama` | usage, models via OpenCode |
+| `openrouter` | OpenRouter | simple-icons 16.41.0 (CC0 1.0): `openrouter` | models via OpenCode |
+| `github` | GitHub | simple-icons: `github` | repositories, pull requests, links |
+| `docker` | Docker | simple-icons: `docker` | locations |
+| `tailscale` | Tailscale | simple-icons: `tailscale` | devices for SSH |
+
+Monochrome brands are drawn in the text color so they stay legible in light and dark mode. Connectors (Gmail, Slack …) have no logos.
+
+To regenerate: fetch both packages with `npm pack` into a folder, unpack them (as `lobe/` and `si/`) and
+run `node scripts/gen-brand-icons.cjs <folder>`; this replaces `brand-icons.ts` entirely.
+
+CC0 (simple-icons) and MIT (lobe-icons) only cover the copyright in the SVG data; MIT requires lobe-icons' license notice when
+distributing. **Trademark rights remain with the vendors.** The brand guidelines of these five have not been checked yet.
 
 ## App identity: Alraune
 
@@ -122,8 +118,7 @@ classes onto the tokens.
 - **Sidebar dots** as in Claude: working gray and pulsing, unread blue, needs you `#F5A524`.
 - **Status** as dot/area: running `#2FBF71`, waiting `#F5A524` (text on it `#111113`), error `#F0524F`.
   As text color in light mode, darker shades of the same color (`#177A45`, `#9A5B00`, `#BF2B28`, each ≥ 5:1 on white).
-- The logo stays ink/white. Harness colors (e.g. Claude Code's orange) are the vendors' brand colors
-  and stay on the desktop (the phone app uses none); so do the freely selectable project and board colors.
+- The logo stays ink/white. Agents have no color of their own; project and board colors are freely selectable.
 
 ### App icon
 

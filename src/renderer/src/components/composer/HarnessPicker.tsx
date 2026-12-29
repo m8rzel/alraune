@@ -12,7 +12,7 @@ import { useApi } from '../../lib/api'
 import { cx } from '../../lib/format'
 import { accountSub } from '../HarnessAccounts'
 import { HarnessLoginCard, useLoginHints, useLoginRecheck } from '../HarnessLoginCard'
-import { BrandSvg, HarnessLogo, HarnessStateDot, harnessState, harnessStateLabel, modelBrand } from '../HarnessLogo'
+import { HarnessLogo, HarnessStateDot, harnessState, harnessStateLabel, ModelMark } from '../HarnessLogo'
 import { Popover } from '../Menu'
 import { t } from '@shared/i18n'
 
@@ -230,7 +230,7 @@ function PickerBody(p: HarnessPickerProps & { close: () => void }) {
         </button>
         {models.map((m) => (
           <button key={m} className="flex items-center gap-2 rounded-lg px-2.5 py-[6px] text-left font-mono text-[12.5px] hover:bg-hover" onClick={() => p.onModel(m)}>
-            {modelBrand(m, p.harness) ? <BrandSvg id={modelBrand(m, p.harness)!} size={13} /> : <span className="w-[13px] flex-none" />}
+            <ModelMark model={m} harness={p.harness} />
             <span className="min-w-0 flex-1 truncate">{m}</span>
             {m === p.model && <Check size={15} />}
           </button>

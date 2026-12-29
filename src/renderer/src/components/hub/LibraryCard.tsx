@@ -45,7 +45,7 @@ export function LibraryPreview({ item }: { item: LibraryItem }) {
   return <ArtifactThumbnail id={item.id} version={item.version} kind={item.kind} design={item.isDesign} model={item.isModel} label={ext ?? (item.isModel ? t('3D model') : KIND_TINT[item.kind].label)} className="h-full w-full" />
 }
 
-/** Source as a badge: harness with logo, coordinator, import source. */
+/** Source as a badge: harness with initials, coordinator, import source. */
 export function SourceBadge({ item, className }: { item: LibraryItem; className?: string }) {
   let icon: ReactNode = null
   let label: string = t(ARTIFACT_SOURCE_LABELS[item.source])

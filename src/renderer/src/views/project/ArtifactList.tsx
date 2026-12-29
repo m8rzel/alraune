@@ -31,7 +31,7 @@ function ArtifactRow({ artifact: a, fresh, onOpen }: { artifact: Artifact; fresh
           </span>
           <span className="flex items-center gap-1 text-xs text-muted">
             <span>{KIND_TINT[a.kind].label} ·</span>
-            {th && <HarnessLogo harness={th.harness} size={14} plain />}
+            {th && <HarnessLogo harness={th.harness} size={14} />}
             {th ? HARNESS_LABELS[th.harness] : t('imported')}
           </span>
         </span>

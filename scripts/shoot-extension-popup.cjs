@@ -104,6 +104,8 @@ const STATES = {
   verbinde: { app: null, reason: 'connecting', sessions: [], appVersion: null }
 }
 
+const MESSAGES = JSON.parse(readFileSync(join(extDir, '_locales/en/messages.json'), 'utf8'))
+
 /** chrome.* for the popup, returns the state like background.js */
 const stub = (state) => `(() => {
   const state = ${JSON.stringify(state)}
@@ -112,7 +114,15 @@ const stub = (state) => `(() => {
     onDisconnect: { addListener: () => {} },
     postMessage: () => {}
   }
+  const messages = ${JSON.stringify(MESSAGES)}
+  const getMessage = (key, subs = []) => {
+    const m = messages[key]
+    if (!m) return key === '@@ui_locale' ? 'en' : ''
+    const fill = (text) => text.replace(/\\$(\\d)/g, (_, n) => String([].concat(subs)[n - 1] ?? ''))
+    return fill(m.message.replace(/\\$(\\w+)\\$/g, (_, name) => m.placeholders?.[name.toLowerCase()]?.content ?? ''))
+  }
   window.chrome = {
+    i18n: { getMessage },
     runtime: { connect: () => port, getManifest: () => ({ version: '0.3.0' }), getURL: (p) => p },
     windows: { getCurrent: () => Promise.resolve({ id: 1 }) },
     tabs: { create: () => Promise.resolve() },

@@ -1,30 +1,21 @@
-// Model logo depends on the harness or provider, not on a list of known model names (occasion: "fable" without a mark).
-import { describe, expect, it } from 'vitest'
+import { expect, it } from 'vitest'
+import { BRAND_ICONS } from '../src/renderer/src/lib/brand-icons'
 import { modelBrandId } from '../src/renderer/src/lib/model-brand'
 
-const ICONS = new Set(['claude-code', 'claude', 'codex', 'openai', 'gemini', 'opencode', 'ollama', 'grok', 'xai', 'openrouter'])
-const brand = (m: string, h?: string) => modelBrandId(m, h, (id) => ICONS.has(id))
+it('every model carries the mark of its agent – also new and freely entered ones', () => {
+  for (const m of ['fable', 'claude-opus-5-5', 'irgendwas-neues']) expect(modelBrandId(m, 'claude-code')).toBe('claude-code')
+  expect(modelBrandId('gpt-5.6-luna', 'codex')).toBe('codex')
+})
 
-describe('Model logo', () => {
-  it('every model of a single-provider harness has its mark – also new and freely entered ones', () => {
-    for (const m of ['fable', 'opus', 'sonnet', 'haiku', 'claude-opus-5-5', 'irgendwas-neues']) expect(brand(m, 'claude-code')).toBe('claude')
-    for (const m of ['gpt-5.6-luna', 'kuenftig-x']) expect(brand(m, 'codex')).toBe('openai')
-    expect(brand('neues-modell', 'gemini')).toBe('gemini')
-  })
+it('a model of another vendor in OpenCode is not shown as that vendor\'s agent', () => {
+  for (const m of ['anthropic/claude-fable-5-2', 'openai/gpt-5', 'google/gemini-3', 'ganz/unbekannt']) expect(modelBrandId(m, 'opencode')).toBe('opencode')
+})
 
-  it('several providers: prefix or name, otherwise the harness\'s mark – never empty', () => {
-    expect(brand('anthropic/claude-fable-5-2', 'opencode')).toBe('claude')
-    expect(brand('openrouter/meta/llama', 'opencode')).toBe('openrouter')
-    expect(brand('google/gemini-3', 'opencode')).toBe('gemini')
-    expect(brand('ganz/unbekannt', 'opencode')).toBe('opencode')
-    expect(brand('grok-5', 'grok')).toBe('grok')
-    expect(brand('fable', 'opencode')).toBe('claude')
-    expect(brand('etwas', 'grok')).toBe('grok')
-  })
-
-  it('without harness: only from the name', () => {
-    expect(brand('fable')).toBe('claude')
-    expect(brand('gpt-5')).toBe('openai')
-    expect(brand('unbekannt')).toBeNull()
-  })
+it('services with a symbol of their own show it', () => {
+  for (const s of ['openrouter', 'ollama']) {
+    expect(modelBrandId(`${s}/meta/llama`, 'opencode')).toBe(s)
+    expect(BRAND_ICONS[s]).toBeTruthy()
+  }
+  expect(modelBrandId('ollama', 'opencode')).toBe('opencode')
+  expect(modelBrandId('fable')).toBeNull()
 })

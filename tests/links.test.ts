@@ -14,7 +14,7 @@ describe('Web addresses in messages', () => {
     expect(urls('https:// javascript:alert(1) file:///etc a.de')).toEqual([])
   })
   it('short names', () => {
-    expect(linkLook('https://claude.ai/code/artifact/085f57b4-5e64-4d26-8f3f-b1a05cc4ca69')).toEqual({ icon: 'claude', label: 'Claude-Artefakt' })
+    expect(linkLook('https://claude.ai/code/artifact/085f57b4-5e64-4d26-8f3f-b1a05cc4ca69')).toEqual({ icon: 'web', label: 'Claude-Artefakt' })
     expect(linkLook('https://github.com/m8rzel/alraune/pull/2/files')).toEqual({ icon: 'github', label: 'm8rzel/alraune#2' })
     expect(linkLook('https://github.com/m8rzel/alraune')).toEqual({ icon: 'github', label: 'm8rzel/alraune' })
     expect(linkLook('https://www.example.com/')).toEqual({ icon: 'web', label: 'example.com' })

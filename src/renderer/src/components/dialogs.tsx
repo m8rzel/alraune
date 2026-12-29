@@ -9,7 +9,7 @@ import { cx, PROJECT_COLORS } from '../lib/format'
 import { toast } from '../lib/toast'
 import { Button, Field, HarnessBadge, inputCls, Modal, ProgressRing, ProjectIcon, Spinner, textareaCls } from './ui'
 import { HarnessLoginCard, useLoginHints, useLoginRecheck } from './HarnessLoginCard'
-import { BrandSvg, HarnessLogo } from './HarnessLogo'
+import { BrandSvg, HarnessLogo, harnessName } from './HarnessLogo'
 import { HarnessModelEffortFields, type HarnessModelEffortValue } from './HarnessModelEffortFields'
 import { Checkbox, Select } from './controls'
 import { RepoPicker } from './github/RepoPicker'
@@ -278,7 +278,7 @@ export function HandoffDialog({ projectId, threadIds, onClose }: { projectId: st
             <span className="text-xs text-muted">{tn(moving.length, 'Moves along · {count} thread', 'Moves along · {count} threads')}</span>
             {moving.slice(0, 5).map((th) => (
               <span key={th.id} className="flex items-center gap-2 text-[13px]">
-                <HarnessLogo harness={th.harness} size={18} />
+                <HarnessLogo harness={th.harness} size={18} title={harnessName(th.harness)} />
                 <span className="min-w-0 flex-1 truncate">{th.title}</span>
                 <span className="text-xs text-muted">{t(THREAD_STATUS_LABELS[th.status])}</span>
               </span>
@@ -302,7 +302,7 @@ export function HandoffDialog({ projectId, threadIds, onClose }: { projectId: st
               {chats.map((th) => (
                 <label key={th.id} className="flex cursor-pointer items-center gap-2 rounded-md py-0.5 text-[13px]">
                   <Checkbox checked={picked.has(th.id)} disabled={!!running} onChange={() => toggle(th.id)} />
-                  <HarnessLogo harness={th.harness} size={16} />
+                  <HarnessLogo harness={th.harness} size={16} title={harnessName(th.harness)} />
                   <span className="min-w-0 flex-1 truncate">{th.title || t('New chat')}</span>
                   <span className="text-xs text-muted">{t(THREAD_STATUS_LABELS[th.status])}</span>
                 </label>

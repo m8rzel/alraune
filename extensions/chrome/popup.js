@@ -1,7 +1,6 @@
 // Popup on the icon: connection status, who is currently working in the browser (click opens the side panel at that
 // thread, stop right in the row), empty state, help when there is no connection, button to the side panel.
 import { connectUi, el, localizePage, logo, syncToolbarIcon } from './client.js'
-import { HARNESS_ICONS } from './harness-icons.js'
 import { compact, initials, msg, popupModel, rowSubtitle } from './lib.js'
 
 const main = document.getElementById('main')
@@ -75,17 +74,10 @@ function openPanel(key) {
   )
 }
 
+/** Neutral tile with the initials of the agent, on purpose no vendor logo; the name is read out instead of the letters. */
 function harnessTile(name) {
-  const icon = HARNESS_ICONS[name]
-  const tile = el('span', { class: 'p-tile', title: name || msg('agent') })
-  if (!icon) {
-    tile.textContent = initials(name)
-    return tile
-  }
-  const fill = icon.mono ? 'currentColor' : 'none'
-  const rule = icon.evenodd ? ' fill-rule="evenodd"' : ''
-  tile.append(svg(`<svg viewBox="0 0 24 24" fill="${fill}"${rule} aria-hidden="true">${icon.inner}</svg>`))
-  return tile
+  const label = name || msg('agent')
+  return el('span', { class: 'p-tile', title: label, role: 'img', 'aria-label': label }, initials(name))
 }
 
 /** Row per thread, reused by key (focus and a pressed stop are kept across every step). */

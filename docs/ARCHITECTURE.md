@@ -1093,7 +1093,7 @@ coarser, which only affects the view.
 ## Library vs. the draft (docs/design/Library.dc.html)
 
 - Adopted: title, search (title and content, with highlighting), tabs Recent/Artifacts/Chats/Scheduled tasks/Imported
-  (only with content, "Recent" always), "Type ⌄", "New ⌄", source chips (real sources with logo), tiles with preview.
+  (only with content, "Recent" always), "Type ⌄", "New ⌄", source chips (agents with initials), tiles with preview.
 - "Create something new": only real features (doc from template, import HTML/file, save link, scheduled task).
   (State at the time; today the tiles create slides, spreadsheet, design, data and whiteboard via a task to the harness.)
 - Additionally: project filter, sorting, grid/list. Thumbnails under `<dataDir>/thumbs` (not carried along during device handoff,
@@ -1225,7 +1225,7 @@ authentication: the host sends `auth` with a nonce, Alraune answers with HMAC(to
 Alraune's nonce – the token from `extension-bridge.json` (0600) never goes over the wire (older hosts: `hello` with the token);
 otherwise Alraune disconnects. The extension never sees the token. `hello.location` (from the copy's `alraune-location.json`) indicates
 an extension from an old data folder. Popup (`popup.js`, 340 px): status pill, one row per working agent with
-harness logo (`harness-icons.js`, generated from `brand-icons.ts`), step and stop; clicking opens the side panel at
+tile with the agent's initials, step and stop; clicking opens the side panel at
 that thread (`sidepanel.html#<key>`). "Open Alraune" via `alraune://open`. Toolbar icon without a tile, light
 or dark according to the system (set by popup/side panel). Images of all states: `scripts/shoot-extension-popup.cjs`. Chrome only starts the host for `allowed_origins` = this ID. Only
 `stop` (like the stop button, plus closing the window), `focus` and `message` (like a user message, only to

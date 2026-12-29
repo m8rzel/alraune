@@ -31,7 +31,7 @@ const ago = (iso: string) => {
   return a === t('now') ? t('just now') : a
 }
 
-/** Grey line: time · harness logo project · source for imports · vN. */
+/** Grey line: time · harness initials project · source for imports · vN. */
 function MetaLine({ item, openedAt, sort, className }: { item: LibraryEntry; openedAt?: string; sort: LibrarySort; className?: string }) {
   const parts: ReactNode[] = []
   if (item.projectName)

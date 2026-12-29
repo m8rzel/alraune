@@ -65,7 +65,7 @@ export function ProjectIcon({ name, color, size = 24, id }: { name: string; colo
   )
 }
 
-/** Harness with logo and name as a small badge. */
+/** Harness with initials and name as a small badge. */
 export function HarnessBadge({ harness, title, size = 'sm' }: { harness: HarnessId | string; title?: string; size?: 'sm' | 'md' }) {
   return (
     <span
@@ -75,7 +75,7 @@ export function HarnessBadge({ harness, title, size = 'sm' }: { harness: Harness
         size === 'sm' ? 'rounded-[6px] py-px pr-1.5 pl-[3px] text-[11px]' : 'rounded-full py-[3px] pr-[9px] pl-1 text-xs font-medium'
       )}
     >
-      <HarnessLogo harness={harness} size={size === 'sm' ? 14 : 16} plain={false} className="border-0 bg-transparent" />
+      <HarnessLogo harness={harness} size={16} className="border-0 bg-transparent" />
       {HARNESS_LABELS[harness as HarnessId] ?? harness}
     </span>
   )

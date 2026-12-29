@@ -169,14 +169,10 @@ body.popup {
   height: 30px;
   flex: none;
   border-radius: 8px;
-  background: var(--raised);
+  background: var(--raised2);
   border: 1px solid var(--line);
-  color: var(--ink);
-  font: 600 11px/1 var(--display);
-}
-.p-tile svg {
-  width: 17px;
-  height: 17px;
+  color: var(--text2);
+  font: 700 12px/1 var(--display);
 }
 .p-text {
   flex: 1;

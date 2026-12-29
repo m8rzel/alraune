@@ -300,7 +300,7 @@ export default {
   'About {product}': 'Über {product}',
   'Orchestrator for Claude Code, Codex, Gemini CLI, OpenCode and Grok Build with project chat.': 'Orchestrator für Claude Code, Codex, Gemini CLI, OpenCode und Grok Build mit Projekt-Chat.',
   'Version {version} · {platform} · Device {device}': 'Version {version} · {platform} · Gerät {device}',
-  'Harness logos: simple-icons (CC0). Trademarks belong to their respective owners.': 'Harness-Logos: simple-icons (CC0). Marken gehören den jeweiligen Anbietern.',
+  '{product} is an independent product and is not affiliated with the vendors named. Trademarks belong to their respective owners.': '{product} ist ein eigenständiges Produkt und steht in keiner Verbindung zu den genannten Anbietern. Marken gehören den jeweiligen Inhabern.',
   '- Project: {name}': '- Projekt: {name}',
   '- View: {view}': '- Ansicht: {view}',
   'Thread': 'Thread',

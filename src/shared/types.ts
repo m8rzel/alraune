@@ -21,6 +21,15 @@ export const HARNESS_LABELS: Record<HarnessId, string> = {
   grok: 'Grok Build'
 }
 
+/** Initials for the neutral tile that stands for an agent instead of its maker's logo (docs/BRANDING.md). Same as in the phone app and the extension. */
+export const HARNESS_INITIALS: Record<HarnessId, string> = {
+  'claude-code': 'CC',
+  codex: 'Cx',
+  gemini: 'Ge',
+  opencode: 'OC',
+  grok: 'Gr'
+}
+
 /** Task kinds the routing decides by. Freely extensible, these are the defaults. */
 export const TASK_KINDS = ['code', 'research', 'review', 'writing', 'data', 'design', 'ops', 'other'] as const
 export type TaskKind = (typeof TASK_KINDS)[number] | (string & {})

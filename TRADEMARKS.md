@@ -24,8 +24,9 @@ Please not without prior agreement:
 
 ## Third-party trademarks
 
-Alraune integrates tools from other vendors and shows their names and logos so you can
-tell which tool is running. These include, among others, Claude and Claude Code (Anthropic),
+Alraune integrates tools from other vendors and shows their names so you can
+tell which tool is running. The agents are marked with neutral initials instead of logos; only a few
+services (Ollama, OpenRouter, GitHub, Docker, Tailscale) have their symbol. The names include, among others, Claude and Claude Code (Anthropic),
 Codex and ChatGPT (OpenAI), Gemini (Google), Grok (xAI), OpenCode, Ollama, OpenRouter, GitHub,
 Docker and Tailscale. These trademarks belong to their owners. Alraune is an independent project
 and is not affiliated with these companies; it is neither endorsed nor reviewed by them.

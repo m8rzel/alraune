@@ -18,7 +18,7 @@ This file is generated (`node scripts/third-party-notices.cjs`). It lists the bu
 
 Also included, without an npm package at runtime:
 
-- Icons from **@lobehub/icons-static-svg** (MIT, Copyright (c) 2023 LobeHub, <https://github.com/lobehub/lobe-icons>) and **simple-icons** (CC0 1.0, <https://simpleicons.org>), generated into `src/renderer/src/lib/brand-icons.ts`. The trademarks and logos belong to their owners, see `TRADEMARKS.md`.
+- Symbols of services from **@lobehub/icons-static-svg** (Ollama; MIT, Copyright (c) 2023 LobeHub, <https://github.com/lobehub/lobe-icons>) and **simple-icons** (GitHub, Docker, Tailscale, OpenRouter; CC0 1.0, <https://simpleicons.org>), generated into `src/renderer/src/lib/brand-icons.ts`. The trademarks and logos belong to their owners, see `TRADEMARKS.md`.
 - Fonts Inter, JetBrains Mono, Space Grotesk and Space Mono under the SIL Open Font License 1.1 (texts under `licenses/fonts/`).
 - CAD kernel **Open CASCADE Technology** (LGPL-2.1-only WITH OCCT-exception-1.0) as `out/cad/occt-wasm.wasm`, unmodified from the package occt-wasm. It is a separate file next to the app archive (`app.asar.unpacked/out/cad/`) and can be replaced by a build of your own; where to get the source: see occt-wasm below.
 - Electron and Chromium: their license notices are included in the app bundle (`LICENSE`, `LICENSES.chromium.html`).

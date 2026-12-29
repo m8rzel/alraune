@@ -12,7 +12,7 @@ export const LINK_TAG_CLASS =
 /** Static SVG from the app itself, never from the address. */
 export function linkIconSvg(icon: LinkIcon): string {
   const open = '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true" style="display:inline-block;vertical-align:-0.13em;margin-right:0.3em"'
-  if (icon !== 'web') return `${open} fill="currentColor"${icon === 'claude' ? ` color="${BRAND_ICONS.claude.hex}"` : ''}>${BRAND_ICONS[icon].inner}</svg>`
+  if (icon !== 'web') return `${open} fill="currentColor">${BRAND_ICONS[icon].inner}</svg>`
   return `${open} fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>`
 }
 

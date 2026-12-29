@@ -322,7 +322,7 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
         <span className="text-[13px] text-muted">
           {t('Version {version} · {platform} · Device {device}', { version: s.info?.version ?? '–', platform: s.info?.platform ?? '', device: s.info?.deviceName ?? '–' })}
         </span>
-        <span className="text-xs text-faint">{t('Harness logos: simple-icons (CC0). Trademarks belong to their respective owners.')}</span>
+        <span className="text-xs text-faint">{t('{product} is an independent product and is not affiliated with the vendors named. Trademarks belong to their respective owners.', { product: PRODUCT_NAME })}</span>
       </div>
     </Modal>
   )

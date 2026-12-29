@@ -34,7 +34,7 @@ export function findLinks(text: string): TextLink[] {
   return out
 }
 
-export type LinkIcon = 'github' | 'claude' | 'web'
+export type LinkIcon = 'github' | 'web'
 
 const MAX_PATH = 28
 
@@ -56,7 +56,7 @@ export function linkLook(url: string): { icon: LinkIcon; label: string } {
     if (parts.length === 2) return { icon: 'github', label: repo }
     if (/^(pull|issues)$/.test(parts[2]) && /^\d+$/.test(parts[3] ?? '')) return { icon: 'github', label: `${repo}#${parts[3]}` }
   }
-  const icon: LinkIcon = host === 'github.com' ? 'github' : host === 'claude.ai' ? 'claude' : 'web'
+  const icon: LinkIcon = host === 'github.com' ? 'github' : 'web'
   if (host === 'claude.ai' && /^\/(code\/|public\/)?artifacts?\/[^/]/.test(u.pathname)) return { icon, label: t('Claude artifact') }
   const path = parts.join('/')
   if (!path) return { icon, label: host }

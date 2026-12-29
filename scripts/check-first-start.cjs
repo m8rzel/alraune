@@ -142,7 +142,7 @@ async function uiAudit(app, w, data) {
     check(enabled >= 2, `Picker shows selectable entries (${enabled})`)
     const logos = await dialog.locator('[data-harness-logo]').evaluateAll((els) => els.map((e) => e.getAttribute('data-harness-logo')))
     const missing = harnesses.map((h) => h.id).filter((id) => !logos.includes(id))
-    check(missing.length === 0, `Logo for every harness in the picker${missing.length ? ' – missing: ' + missing.join(', ') : ''}`)
+    check(missing.length === 0, `Initials for every harness in the picker${missing.length ? ' – missing: ' + missing.join(', ') : ''}`)
     await w.keyboard.press('Escape')
     const ring = await w.locator('svg circle[stroke-dasharray="2 3"]').count()
     check(ring === 0, 'no dashed ring that looks like a loading spinner')
