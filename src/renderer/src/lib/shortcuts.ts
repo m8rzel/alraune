@@ -3,6 +3,7 @@
 import { getPref, PREF } from './prefs'
 import { IS_MAC } from './platform'
 import { t } from '@shared/i18n'
+import { sortPinned } from '@shared/sidebar-order'
 
 export type ShortcutId =
   | 'search'
@@ -146,13 +147,5 @@ export function inTerminal(target: unknown): boolean {
 
 /** Order of the pinned projects as in the sidebar (stored order, otherwise name). */
 export function pinnedOrder(projects: { id: string; name?: string; pinned: boolean; archived: boolean }[]): string[] {
-  const order = getPref<string[]>(PREF.projectOrder, [])
-  const rank = (id: string) => {
-    const i = order.indexOf(id)
-    return i === -1 ? Number.MAX_SAFE_INTEGER : i
-  }
-  return projects
-    .filter((p) => p.pinned && !p.archived)
-    .sort((a, b) => rank(a.id) - rank(b.id) || (a.name ?? '').localeCompare(b.name ?? ''))
-    .map((p) => p.id)
+  return sortPinned(projects, getPref<string[]>(PREF.projectOrder, [])).map((p) => p.id)
 }

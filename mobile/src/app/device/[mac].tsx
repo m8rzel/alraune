@@ -4,7 +4,8 @@ import { useState } from 'react'
 import { Text, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import { CirclePlus, OctagonX, Square } from 'lucide-react-native'
-import type { Project, RemoteStatus, ThreadDetail } from '@/api/contract'
+import { INBOX_PROJECT_ID, type Project, type RemoteStatus, type ThreadDetail } from '@/api/contract'
+import { ProjectIcon } from '@/components/ProjectIcon'
 import { Header, Screen } from '@/components/Screen'
 import { Bar, Button, Card, Empty, Group, HarnessBadge, IconButton, IconTile, Label, Notice, Row, SectionHeader, Txt } from '@/components/ui'
 import { needsYou, relTime } from '@/lib/format'
@@ -44,6 +45,11 @@ export default function DeviceScreen() {
     if (e.type === 'message.delta' && liveThread && e.threadId === liveThread.id) setLive((prev) => (prev + e.text).slice(-TAIL))
   })
 
+  // A chat without a project shows its harness, as in the lists
+  const iconOf = (th: { projectId: string; harness: string }) => {
+    const p = projects.data?.find((x) => x.id === th.projectId)
+    return p && p.id !== INBOX_PROJECT_ID ? <ProjectIcon macId={mac} id={p.id} name={p.name} color={p.color} size={28} /> : <HarnessBadge harness={th.harness} />
+  }
   const projectName = (id: string) => projects.data?.find((p) => p.id === id)?.name ?? ''
   const stopOne = (id: string) => tp && void act(() => tp.call('threads.stop', id), { confirm: t('Stop thread') })
   const stopAll = () => {
@@ -99,7 +105,7 @@ export default function DeviceScreen() {
               <Row
                 key={th.id}
                 first={i === 0}
-                left={<HarnessBadge harness={th.harness} />}
+                left={iconOf(th)}
                 title={th.title}
                 subtitle={[projectName(th.projectId), needsYou(th.status) ? (th.stepText ?? t('waiting for you')) : relTime(th.createdAt)].filter(Boolean).join(' · ')}
                 onPress={() => router.push({ pathname: '/thread/[id]', params: { id: th.id, mac } })}

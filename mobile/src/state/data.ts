@@ -12,12 +12,12 @@ export interface MacResult<T> {
 
 /**
  * Loads `load` for each of the given Macs (or all) and reloads when `invalidate` returns true for an event of this Mac
- * (or on reset). `key` replaces the dependency list: if it changes, it reloads.
+ * (or on reset). A number means: reload after that many ms, however many events come until then. `key` replaces the dependency list: if it changes, it reloads.
  */
 export function useMacsData<T>(
   key: string,
   load: (t: Transport, conn: MacConn) => Promise<T>,
-  invalidate: (e: MacEvent) => boolean,
+  invalidate: (e: MacEvent) => boolean | number,
   macIds?: string[]
 ) {
   const { conns, subscribe } = useRemote()
@@ -60,11 +60,16 @@ export function useMacsData<T>(
     const unsub = subscribe((macId, e) => {
       const c = targetsRef.current.find((x) => x.mac.id === macId)
       if (!c) return
-      if (e.type !== 'reset' && !invRef.current(e)) return
+      const hit = e.type === 'reset' || invRef.current(e)
+      if (hit === false) return
+      if (typeof hit === 'number' && timers.has(macId)) return
       clearTimeout(timers.get(macId))
       timers.set(
         macId,
-        setTimeout(() => void loadOne(c), 250)
+        setTimeout(() => {
+          timers.delete(macId)
+          void loadOne(c)
+        }, typeof hit === 'number' ? hit : 250)
       )
     })
     return () => {

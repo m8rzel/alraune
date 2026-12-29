@@ -1,5 +1,6 @@
 // Preview image per artifact kind (Library.dc.html) or the thumbnail from the Mac, and the large preview card for chat
 // and library.
+import type { ReactNode } from 'react'
 import { Image, Pressable, View } from 'react-native'
 import { File, FileText, Image as ImageIcon, Link } from 'lucide-react-native'
 import type { Artifact } from '@/api/contract'
@@ -56,6 +57,7 @@ export function ArtifactCard({
   title,
   kind,
   meta,
+  icon,
   onPress,
   previewHeight = 150,
   macId,
@@ -65,6 +67,8 @@ export function ArtifactCard({
   title: string
   kind: Artifact['kind']
   meta?: string | null
+  /** In front of title and meta, e.g. the project's icon. */
+  icon?: ReactNode
   onPress?: () => void
   previewHeight?: number
   macId?: string
@@ -78,13 +82,16 @@ export function ArtifactCard({
       <View style={{ padding: 8, paddingBottom: 0 }}>
         <ArtifactThumb kind={kind} height={previewHeight} uri={thumb} />
       </View>
-      <View style={{ paddingHorizontal: 14, paddingTop: 10, paddingBottom: 12 }}>
-        <Txt size={15} weight="semibold" lines={1}>
-          {title}
-        </Txt>
-        <Txt size={13} color={c.muted} lines={1}>
-          {meta ? `${kindLabel(kind)} · ${meta}` : kindLabel(kind)}
-        </Txt>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 12 }}>
+        {icon}
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Txt size={15} weight="semibold" lines={1}>
+            {title}
+          </Txt>
+          <Txt size={13} color={c.muted} lines={1}>
+            {meta ? `${kindLabel(kind)} · ${meta}` : kindLabel(kind)}
+          </Txt>
+        </View>
       </View>
     </>
   )

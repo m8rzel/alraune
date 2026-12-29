@@ -1,15 +1,19 @@
 // Project + coordinator (header in the Claude style): chat with decision cards and input to the coordinator.
 // The list button at the top right opens the project's threads and artifacts (blue dot = something new there);
 // "+" attaches photos and files and offers a new thread or a transfer.
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { View, type ScrollViewInstance } from 'react-native'
-import { router, useLocalSearchParams } from 'expo-router'
-import type { Artifact, Decision, Device, Message, Project, Thread } from '@/api/contract'
+import { router, useIsFocused, useLocalSearchParams } from 'expo-router'
+import type { Artifact, CoordinatorChoice, Decision, Device, Message, Project, RunaOverview, Thread } from '@/api/contract'
 import { ListTodo } from 'lucide-react-native'
 import { Composer } from '@/components/Composer'
+import { engineLong, engineShort } from '@/components/EngineSheet'
+import { CoordinatorEngineSheet } from '@/components/ThreadSheets'
 import { SafeBoundary } from '@/components/SafeBoundary'
 import { needsYou } from '@/lib/format'
 import { MessageList } from '@/components/Messages'
+import { ProjectIcon } from '@/components/ProjectIcon'
+import { RunaAvatar } from '@/components/runa/RunaFigure'
 import { FloatButton, Header, Screen } from '@/components/Screen'
 import { BottomSheet, SheetList } from '@/components/Sheet'
 import { Bar, Button, Dot, Empty, Loading, Notice, Txt } from '@/components/ui'
@@ -19,6 +23,8 @@ import { macIdByName } from '@/state/aggregate'
 import { useMacData, useMacEvents } from '@/state/data'
 import { useLiveMessages } from '@/state/live'
 import { useRemote } from '@/state/remote'
+import { useSidebar } from '@/state/sidebar'
+import { latestUnread } from '@/lib/sidebarOrder'
 import { useTheme } from '@/theme'
 import { t, tn } from '@/i18n'
 
@@ -33,6 +39,7 @@ export default function ProjectScreen() {
   const [menu, setMenu] = useState(false)
   const [quote, setQuote] = useState<{ text: string; seq: number } | null>(null)
   const [handoffSheet, setHandoffSheet] = useState(false)
+  const [engineSheet, setEngineSheet] = useState(false)
   const [handoff, setHandoff] = useState<{ phase: string; percent: number } | null>(null)
   const scrollRef = useRef<ScrollViewInstance>(null)
 
@@ -42,6 +49,15 @@ export default function ProjectScreen() {
   const decisions = useMacData<Decision[]>(mac, `decisions:${id}`, (tr) => tr.call('decisions.list', id), (e) => e.type === 'decision.updated' && e.projectId === id)
   const artifacts = useMacData<Artifact[]>(mac, `artifacts:${id}`, (tr) => tr.call('artifacts.list', id), (e) => e.type === 'chat.changed' && e.projectId === id)
   const devices = useMacData<Device[]>(mac, `devices:${handoffSheet}`, (tr) => (handoffSheet ? tr.call('devices.list') : Promise.resolve([])), (e) => e.type === 'devices.updated')
+  // Older Macs do not know Runa: then her button and the buttons in her messages are missing
+  const runa = useMacData<RunaOverview | null>(mac, `runa:${id}`, (tr) => tr.call('runa.overview').catch(() => null), (e) => e.type === 'runa.updated').data ?? null
+  // Harness and model of the coordinator; Macs that do not tell them have no button for it
+  const engine = useMacData<(CoordinatorChoice & { inherited: boolean }) | null>(
+    mac,
+    `coordinator:${id}`,
+    (tr) => tr.call('coordinator.effective', id).catch(() => null),
+    (e) => e.type === 'projects.changed' || (e.type === 'project.updated' && e.projectId === id)
+  )
   const messages = useLiveMessages(mac, id, null, chat.data, () => void chat.reload())
 
   useMacEvents(mac, (e) => {
@@ -54,6 +70,14 @@ export default function ProjectScreen() {
   const lockedMac = macIdByName(conns.map((x) => ({ conn: x })), locked)
   const list = threads.data ?? []
   const deviceName = cn?.mac.name ?? ''
+  // Its dot in the sidebar goes out, what is unread in the threads stays unread
+  const { markSeen } = useSidebar()
+  const unreadAt = latestUnread(list)
+  // Pages below another one stay mounted: only what is really on the screen counts
+  const focused = useIsFocused()
+  useEffect(() => {
+    if (unreadAt && focused) markSeen(mac, id, unreadAt)
+  }, [unreadAt, focused, mac, id, markSeen])
   // Punkt am Listen-Knopf wie am Mac: bernstein, wenn ein Thread auf dich wartet, sonst blau bei Neuem
   const waiting = list.some((th) => needsYou(th.status))
   const fresh = waiting || list.some((th) => th.unread)
@@ -81,9 +105,11 @@ export default function ProjectScreen() {
         <Header
           nav="back"
           title={p?.name ?? t('Project')}
+          icon={p ? <ProjectIcon macId={mac} id={id} name={p.name} color={p.color} size={20} /> : null}
           subtitle={`${t('Coordinator')} · ${tn(list.length, '{count} thread', '{count} threads')}${deviceName ? ` · ${deviceName}` : ''}`}
           right={
-            <View>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              {runa ? <FloatButton icon={<RunaAvatar size={30} />} label={runa.mandates.some((m) => m.projectId === id && m.status === 'waiting') ? t('Runa needs you') : 'Runa'} onPress={() => router.push({ pathname: '/runa-project', params: { id, mac } })} /> : null}
               <FloatButton icon={<ListTodo size={20} color={c.ink} strokeWidth={1.9} />} label={fresh ? t('Show threads, something new') : t('Show threads')} onPress={openThreads} />
               {fresh ? <View pointerEvents="none" style={{ position: 'absolute', top: 7, right: 7, width: 9, height: 9, borderRadius: 5, backgroundColor: waiting ? c.wait : c.accent, borderWidth: 1.5, borderColor: c.bg }} /> : null}
             </View>
@@ -95,6 +121,7 @@ export default function ProjectScreen() {
             placeholder={t('Write to the coordinator …')}
             context={[p?.name, deviceName].filter(Boolean).join(' · ') || null}
             attach={tp ? { key: `${mac}:${id}`, transport: tp, projectId: id } : null}
+            engine={engine.data ? { harness: engine.data.harness, label: engineShort(engine.data, ''), full: engineLong(engine.data, ''), onPress: () => setEngineSheet(true) } : null}
             plusTitle={p?.name}
             plusActions={[
               { id: 'new', label: t('New thread in this project'), disabledHint: locked ? t('running on {device}', { device: locked }) : undefined },
@@ -139,6 +166,7 @@ export default function ProjectScreen() {
             artifacts={artifacts.data}
             transport={tp}
             locked={!!locked}
+            runa={runa}
             onDecided={() => void decisions.reload()}
             onReply={(text) => setQuote((q) => ({ text, seq: (q?.seq ?? 0) + 1 }))}
           />
@@ -151,6 +179,15 @@ export default function ProjectScreen() {
           <Dot kind="busy" />
           <Txt size={13} color={c.muted}>
             {t('Coordinator is working …')}
+          </Txt>
+        </View>
+      ) : null}
+
+      {runa?.busy.includes(id) ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <RunaAvatar size={24} />
+          <Txt size={13} color={c.muted}>
+            {t('Runa is having a look …')}
           </Txt>
         </View>
       ) : null}
@@ -170,6 +207,8 @@ export default function ProjectScreen() {
           }}
         />
       </BottomSheet>
+
+      {engine.data ? <CoordinatorEngineSheet visible={engineSheet} onClose={() => setEngineSheet(false)} macId={mac} projectId={id} value={engine.data} onDone={() => void engine.reload()} /> : null}
 
       <BottomSheet visible={handoffSheet} onClose={() => setHandoffSheet(false)} title={t('Transfer where?')}>
         {devices.loading ? (

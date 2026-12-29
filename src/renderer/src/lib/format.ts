@@ -1,13 +1,6 @@
 import type { HarnessId, ThreadStatus } from '@shared/types'
+import { initials, STATUS_GROUP, type StatusGroup } from '@shared/sidebar-order'
 import { localeTag, t } from '@shared/i18n'
-
-export function initials(name: string): string {
-  // only letters and digits count – "Customer Portal (Copy)" becomes "CP", not "C("
-  const parts = name.replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(/\s+/).filter(Boolean)
-  if (parts.length === 0) return '?'
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
-  return (parts[0][0] + parts[1][0]).toUpperCase()
-}
 
 /** "now", "4 min", "2 h", "yesterday", "3 d" – as in the design. */
 export function relTime(iso: string | null | undefined): string {
@@ -68,17 +61,7 @@ export function projectTint(color: string | null | undefined): { bg: string; fg:
   return { bg: `color-mix(in srgb, ${c} 16%, var(--c-bg))`, fg: ld(c, `color-mix(in srgb, ${c} 55%, white)`) }
 }
 
-export type StatusGroup = 'needs' | 'running' | 'review' | 'reminder' | 'done'
-export const STATUS_GROUP: Record<ThreadStatus, StatusGroup> = {
-  needs_you: 'needs',
-  failed: 'needs',
-  queued: 'running',
-  running: 'running',
-  stopped: 'running',
-  review: 'review',
-  reminder: 'reminder',
-  done: 'done'
-}
+export { initials, STATUS_GROUP, type StatusGroup }
 /**
  * Labels kept in English; every read translates with t(), so the text follows the app language and t() never runs
  * at import time. Use for module-level label tables that are shown in the UI.

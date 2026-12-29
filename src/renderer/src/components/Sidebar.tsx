@@ -52,12 +52,13 @@ import { MoveThreadDialog } from './MoveThreadDialog'
 import { ProjectIcon } from './ui'
 import { HarnessLogo } from './HarnessLogo'
 import { Highlight } from './hub/LibraryCard'
-import { arrangePins, mixRecents, togglePinned, type LibraryRef } from '../lib/library'
+import { arrangePins, togglePinned, type LibraryRef } from '../lib/library'
 import { docIdOf, noteOpened, useOpened, usePins } from './library/prefs'
 import { createTileEntries, TypeIcon } from './library/types'
 import { useStableOrder } from '../lib/stableOrder'
 import { useDragSort } from '../lib/dragSort'
 import { PRODUCT_NAME } from '@shared/brand'
+import { CHAT_ROWS, mixRecents, newestFirst, RECENT_ROWS } from '@shared/sidebar-order'
 import { onShareEvent, useSyncReady } from './share/shareApi'
 import { ShareMark, useShareBadges } from './share/ShareMark'
 import type { ShareBadge } from '@shared/api/share'
@@ -329,11 +330,9 @@ export function useLooseChats(): { chats: LooseChat[]; loading: boolean; error: 
   // Those of the other computers too; a chat handed off from here comes from there instead of as a locked copy
   const there = useApi('peers.chats', [], (e) => e.type === 'peers.updated' || e.type === 'projects.changed').data ?? []
   const own = (threads.data ?? []).filter((th) => !there.some((x) => x.id === th.id))
-  const chats = [...own, ...there].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+  const chats = [...own, ...there].sort(newestFirst)
   return { chats, loading: !threads.data && threads.loading, error: threads.data ? null : threads.error }
 }
-
-const CHAT_ROWS = 10
 
 /** The latest chats without a project; the rest is behind "Show all" on the Chats page. */
 function ChatsGroup() {
@@ -520,7 +519,7 @@ export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean
   const runa = useRuna().data
   const leaves = Object.fromEntries((runa?.mandates ?? []).map((m) => [m.projectId, mandateState(m, !!runa?.busy.includes(m.projectId))]))
   const tasked = live.filter((p) => !p.pinned && leaves[p.id])
-  const recent = live.filter((p) => !p.pinned && !leaves[p.id]).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+  const recent = live.filter((p) => !p.pinned && !leaves[p.id]).sort(newestFirst)
   // Artifacts only from projects that still exist (incl. "Ohne Projekt", which is never in projects); pinned items don't additionally appear under "Recents"
   const liveIds = new Set([...live.map((p) => p.id), INBOX_PROJECT_ID, ...s.pieces.map((x) => x.projectId)])
   const pinnedArts = artPins.filter((r) => liveIds.has(r.projectId))
@@ -529,7 +528,7 @@ export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean
     recent.map((p) => ({ id: p.id, at: p.updatedAt, p })),
     // opening again doesn't push an artifact back to the top
     artOpened.filter((r) => liveIds.has(r.projectId) && !pinnedArtKeys.has(r.key)).map((r) => ({ ...r, at: r.firstAt ?? r.at })),
-    12
+    RECENT_ROWS
   )
   const libItems = () => createItems(s)
   const recentStable = useStableOrder(recentMixed, (m) => (m.kind === 'project' ? 'p:' + m.item.id : 'a:' + m.item.key), (m) => m.kind === 'project' && isWorking(activityOf(activity, m.item.id)))
@@ -615,7 +614,7 @@ export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean
               )
             )}
           </div>
-          {recent.length > 12 && (
+          {recent.length > RECENT_ROWS && (
             <button className={cx(row, 'text-muted')} onClick={() => s.go('projects')}>
               <span className="w-[18px]" />
               {t('All projects')}

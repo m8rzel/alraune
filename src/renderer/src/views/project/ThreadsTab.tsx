@@ -14,8 +14,8 @@ import { cx, GROUP_LABELS, relTime, STATUS_GROUP, type StatusGroup } from '../..
 import { useProjectData } from './ProjectData'
 import { ArtifactCarousel } from './ArtifactCarousel'
 import { t } from '@shared/i18n'
+import { GROUP_ORDER, newestFirst } from '@shared/sidebar-order'
 
-const GROUP_ORDER: StatusGroup[] = ['needs', 'running', 'review', 'reminder', 'done']
 const reasonCache = new Map<string, string>()
 
 /** Harness badge that loads the routing rationale on hover. */
@@ -116,7 +116,7 @@ export function ThreadsTab() {
       if (needle && !t.title.toLowerCase().includes(needle) && !(t.stepText ?? '').toLowerCase().includes(needle)) continue
       g[STATUS_GROUP[t.status] ?? 'running'].push(t)
     }
-    for (const k of GROUP_ORDER) g[k].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    for (const k of GROUP_ORDER) g[k].sort(newestFirst)
     return g
   }, [threads, q])
   // Don't reorder under the mouse (new activity only moves up when the mouse rests or leaves the list)

@@ -5,7 +5,7 @@
     "NSMicrophoneUsageDescription": "Alraune nutzt das Mikrofon, damit du Nachrichten an deine Macs diktieren kannst.",
     "NSSpeechRecognitionUsageDescription": "Alraune wandelt dein Diktat in Text um, damit du Nachrichten an deine Macs sprechen kannst.",
     "NSPhotoLibraryUsageDescription": "Alraune greift auf deine Fotos zu, wenn du ein Bild an eine Nachricht an deinen Mac anhängst.",
-    "NSPhotoLibraryAddUsageDescription": "Alraune sichert Bilder des Simulators in deinen Fotos, wenn du „Bild sichern“ wählst.",
+    "NSPhotoLibraryAddUsageDescription": "Alraune sichert Bilder und Videos aus dem Chat und Bilder des Simulators in deinen Fotos, wenn du das auswählst.",
     "NSCameraUsageDescription": "Alraune nutzt die Kamera, wenn du ein Foto aufnimmst und an eine Nachricht an deinen Mac anhängst."
   }
 }

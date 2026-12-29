@@ -1,8 +1,9 @@
 // The Mac's simulator (iPhone or Android) of a thread, full screen: live picture to touch, below it Home, rotate, keyboard and photo.
 // Without a device the ones on the Mac are listed. Approvals of the agent can be answered here as well.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Alert, ScrollView, Share, TextInput, View } from 'react-native'
+import { ActivityIndicator, Alert, Platform, ScrollView, Share, TextInput, View } from 'react-native'
 import { cacheDirectory, writeAsStringAsync } from 'expo-file-system/legacy'
+import * as Sharing from 'expo-sharing'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ArrowLeft, ArrowUp, Camera, CornerDownLeft, Delete, House, Keyboard as KeyboardIcon, RotateCw, Smartphone, Square } from 'lucide-react-native'
@@ -76,7 +77,9 @@ export default function SimulatorScreen() {
       const p = await tp.call('remote.sim.photo', id)
       const uri = `${cacheDirectory}${p.name.replace(/[^\w. -]+/g, '_')}`
       await writeAsStringAsync(uri, p.data, { encoding: 'base64' })
-      await Share.share({ url: uri })
+      // Android's share sheet takes files only through expo-sharing
+      if (Platform.OS === 'android') await Sharing.shareAsync(uri, { mimeType: 'image/png' })
+      else await Share.share({ url: uri })
     })
   const rotate = () => tp && session && void run('rotate', () => tp.call('remote.sim.rotate', id, turned(session.orientation)))
   const sendText = () => {

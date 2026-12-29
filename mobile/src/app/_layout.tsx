@@ -1,7 +1,7 @@
 // Root: load fonts, hold the splash, providers (settings → Macs → sidebar). Stack without a header:
 // the tabs at the bottom, above them detail screens, sheets and the artifact as a full-screen modal.
 import { useEffect, useRef } from 'react'
-import { Alert, View } from 'react-native'
+import { Alert, Appearance, View } from 'react-native'
 import { router, Stack } from 'expo-router'
 import * as SplashScreen from 'expo-splash-screen'
 import { StatusBar } from 'expo-status-bar'
@@ -24,6 +24,7 @@ import { RootError } from '@/components/SafeBoundary'
 import { installCrashLog, readLastError, markLastErrorShown } from '@/lib/crashLog'
 import { DrawerProvider } from '@/state/drawer'
 import { RemoteProvider } from '@/state/remote'
+import { SidebarProvider } from '@/state/sidebar'
 import { SettingsProvider, useSettings } from '@/state/settings'
 import { useTheme } from '@/theme'
 import { t } from '@/i18n'
@@ -53,9 +54,11 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <SettingsProvider>
         <RemoteProvider>
-          <DrawerProvider>
-            <Shell ready={fontsLoaded || !!fontError} />
-          </DrawerProvider>
+          <SidebarProvider>
+            <DrawerProvider>
+              <Shell ready={fontsLoaded || !!fontError} />
+            </DrawerProvider>
+          </SidebarProvider>
         </RemoteProvider>
       </SettingsProvider>
     </SafeAreaProvider>
@@ -99,15 +102,24 @@ function Shell({ ready }: { ready: boolean }) {
     return () => clearTimeout(id)
   }, [language, show])
 
+  // The system parts of the app (clock on top, keyboard, dialogs) follow the appearance chosen here, not the device's
+  const appearance = settings.appearance
+  useEffect(() => {
+    if (loaded) Appearance.setColorScheme(appearance === 'system' ? 'auto' : appearance)
+  }, [loaded, appearance])
+
   if (!show) return null
   return (
     <View key={language} style={{ flex: 1, backgroundColor: c.bg }}>
       <StatusBar style={isDark ? 'light' : 'dark'} />
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg } }}>
+      {/* On iOS the screen decides about the clock's color, <StatusBar> alone has no effect there */}
+      <Stack screenOptions={{ headerShown: false, statusBarStyle: isDark ? 'light' : 'dark', contentStyle: { backgroundColor: c.bg } }}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="artifact/[id]" options={{ presentation: 'fullScreenModal' }} />
         <Stack.Screen name="simulator/[id]" options={{ presentation: 'fullScreenModal' }} />
         <Stack.Screen name="new-thread" options={{ presentation: 'modal', contentStyle: { backgroundColor: c.pop } }} />
+        <Stack.Screen name="new-project" options={{ presentation: 'modal', contentStyle: { backgroundColor: c.pop } }} />
+        <Stack.Screen name="runa-task" options={{ presentation: 'modal', contentStyle: { backgroundColor: c.pop } }} />
         <Stack.Screen name="add-mac" options={{ presentation: 'modal', contentStyle: { backgroundColor: c.pop } }} />
         <Stack.Screen name="threads" options={{ contentStyle: { backgroundColor: c.side } }} />
         <Stack.Screen name="settings/connectors" options={{ contentStyle: { backgroundColor: c.side } }} />

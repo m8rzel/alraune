@@ -7,7 +7,7 @@ import type { HarnessId, ThreadStatus } from '@shared/types'
 import { HARNESS_LABELS } from '@shared/types'
 import { cx, initials, projectTint } from '../lib/format'
 import { escapeCloses, FOCUSABLE, trapTarget } from '../lib/focusTrap'
-import { usePref } from '../lib/prefs'
+import { PREF, usePref } from '../lib/prefs'
 import { useProjectImage } from '../lib/projectIcons'
 import { HarnessLogo } from './HarnessLogo'
 import { PROJECT_SYMBOLS } from './project-symbols'
@@ -50,7 +50,7 @@ export function IconButton({ label, className, children, ...rest }: ButtonHTMLAt
 
 export function ProjectIcon({ name, color, size = 24, id }: { name: string; color?: string | null; size?: number; id?: string }) {
   const t = projectTint(color)
-  const [symbols] = usePref<Record<string, string>>('projectSymbols', {})
+  const [symbols] = usePref<Record<string, string>>(PREF.projectSymbols, {})
   const choice = id ? symbols[id] : undefined
   const Sym = choice ? PROJECT_SYMBOLS[choice] : undefined
   const image = useProjectImage(choice ? undefined : id)

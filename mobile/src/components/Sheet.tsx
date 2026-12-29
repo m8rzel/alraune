@@ -1,13 +1,13 @@
 // Sheets from the bottom (.sheet): choice list and action menu. RN modal, so it lies above everything.
 import type { ReactNode } from 'react'
-import { Modal, Pressable, ScrollView, Text, View } from 'react-native'
+import { ActivityIndicator, Modal, Pressable, ScrollView, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Check } from 'lucide-react-native'
 import { fonts, useTheme } from '@/theme'
 import { Txt } from './ui'
 import { t } from '@/i18n'
 
-export function BottomSheet({ visible, onClose, title, children }: { visible: boolean; onClose: () => void; title?: string; children: ReactNode }) {
+export function BottomSheet({ visible, onClose, title, footer, children }: { visible: boolean; onClose: () => void; title?: string; /** Stays in place below the scrolling content. */ footer?: ReactNode; children: ReactNode }) {
   const { c } = useTheme()
   const insets = useSafeAreaInsets()
   return (
@@ -23,7 +23,10 @@ export function BottomSheet({ visible, onClose, title, children }: { visible: bo
           ) : (
             <View style={{ height: 12 }} />
           )}
-          <ScrollView contentContainerStyle={{ paddingHorizontal: 12, gap: 2 }}>{children}</ScrollView>
+          <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ paddingHorizontal: 12, gap: 2 }} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+            {children}
+          </ScrollView>
+          {footer}
         </View>
       </View>
     </Modal>
@@ -34,9 +37,14 @@ export interface SheetItem {
   id: string
   label: string
   subtitle?: string | null
+  left?: ReactNode
   danger?: boolean
   /** Greyed out with a hint, e.g. "coming later". */
   disabledHint?: string
+  /** Shows a spinner while the tap is being worked on. */
+  busy?: boolean
+  /** Not tappable right now, e.g. while another row is busy. */
+  inactive?: boolean
 }
 
 /** List for choosing or as an action menu; `selected` shows a check mark. */
@@ -50,9 +58,11 @@ export function SheetList({ items, selected, onSelect }: { items: SheetItem[]; s
           <Pressable
             key={it.id}
             onPress={() => onSelect(it.id)}
-            disabled={disabled}
+            disabled={disabled || it.inactive}
             accessibilityRole="button"
-            accessibilityState={{ selected: selected === it.id, disabled }}
+            // A picture on the left is decoration (the harness tile would be read as letters)
+            accessibilityLabel={it.left ? [it.label, it.disabledHint ?? it.subtitle].filter(Boolean).join(', ') : undefined}
+            accessibilityState={{ selected: selected === it.id, disabled: disabled || !!it.inactive, busy: !!it.busy }}
             style={({ pressed }) => ({
               flexDirection: 'row',
               alignItems: 'center',
@@ -61,9 +71,10 @@ export function SheetList({ items, selected, onSelect }: { items: SheetItem[]; s
               paddingHorizontal: 12,
               borderRadius: 12,
               backgroundColor: pressed ? c.hover : 'transparent',
-              opacity: disabled ? 0.45 : 1,
+              opacity: disabled || (it.inactive && !it.busy) ? 0.45 : 1,
             })}
           >
+            {it.left}
             <View style={{ flex: 1, paddingVertical: 8 }}>
               <Txt weight="medium" color={it.danger ? c.danger : c.ink}>
                 {it.label}
@@ -74,6 +85,7 @@ export function SheetList({ items, selected, onSelect }: { items: SheetItem[]; s
                 </Txt>
               ) : null}
             </View>
+            {it.busy ? <ActivityIndicator color={c.muted} /> : null}
             {selected === it.id ? <Check size={18} color={c.accent} strokeWidth={2} /> : null}
           </Pressable>
         )

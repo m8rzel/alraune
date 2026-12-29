@@ -1,7 +1,7 @@
 // Screen frame like in the Claude iOS app: floating header buttons above the content (on the left round: menu, back
 // or close; on the right a pill with New and "…"), optionally a small title in the middle. Below it the content scrolls,
 // at the top a gradient fades it out softly. At the bottom optionally the input field above the keyboard.
-import { isValidElement, useContext, useEffect, useState, type ReactNode } from 'react'
+import { isValidElement, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Keyboard, KeyboardAvoidingView, PanResponder, Platform, Pressable, ScrollView, Text, View, type ScrollViewInstance } from 'react-native'
 import { router } from 'expo-router'
 import { BottomTabBarHeightContext } from 'expo-router/js-tabs'
@@ -75,6 +75,7 @@ export function Header({
   nav = 'menu',
   onNav,
   title,
+  icon,
   subtitle,
   onNew,
   onMore,
@@ -84,6 +85,8 @@ export function Header({
   nav?: NavKind
   onNav?: () => void
   title?: string
+  /** In front of the title, e.g. the project's icon. */
+  icon?: ReactNode
   subtitle?: string | null
   onNew?: (() => void) | null
   onMore?: () => void
@@ -113,9 +116,12 @@ export function Header({
       <FloatButton icon={navIcon} label={navLabel} onPress={navPress} />
       <View pointerEvents="none" style={{ flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', height: 42 }}>
         {title ? (
-          <Text accessibilityRole="header" numberOfLines={1} style={{ fontFamily: fonts.display, fontSize: 15, letterSpacing: -0.15, color: c.ink }}>
-            {title}
-          </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, maxWidth: '100%' }}>
+            {icon}
+            <Text accessibilityRole="header" numberOfLines={1} style={{ flexShrink: 1, fontFamily: fonts.display, fontSize: 15, letterSpacing: -0.15, color: c.ink }}>
+              {title}
+            </Text>
+          </View>
         ) : null}
         {title && subtitle ? (
           <Txt size={11.5} color={c.muted} lines={1} style={{ lineHeight: 15 }}>
@@ -183,8 +189,10 @@ export function Screen({
   scroll = true,
   gap = 18,
   bg,
+  fade = true,
   scrollRef,
   onContentSizeChange,
+  fill,
 }: {
   header: ReactNode
   children: ReactNode
@@ -192,8 +200,12 @@ export function Screen({
   scroll?: boolean
   gap?: number
   bg?: string
+  /** Soft gradient below the header (off when the content is a page with its own look). */
+  fade?: boolean
   scrollRef?: React.RefObject<ScrollViewInstance | null>
   onContentSizeChange?: () => void
+  /** The content reaches at least to the bottom edge, without padding there (for a surface of its own). */
+  fill?: boolean
 }) {
   const { c } = useTheme()
   const insets = useSafeAreaInsets()
@@ -211,24 +223,36 @@ export function Screen({
     const subs = [Keyboard.addListener('keyboardWillShow', toEnd), Keyboard.addListener('keyboardDidShow', toEnd)]
     return () => subs.forEach((s) => s.remove())
   }, [chat, scrollRef])
+  // Android reports the new size before the content is on the screen: scrolling to the end right away stops at the old
+  // end, so a long chat would open at its first message. Repeat it once the content is there.
+  const later = useRef<ReturnType<typeof setTimeout>[]>([])
+  useEffect(() => () => later.current.forEach(clearTimeout), [])
+  const sizeChanged = () => {
+    onContentSizeChange?.()
+    if (Platform.OS !== 'android' || !onContentSizeChange) return
+    later.current.forEach(clearTimeout)
+    later.current = [50, 250].map((ms) => setTimeout(onContentSizeChange, ms))
+  }
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: background }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: background }} behavior="padding">
       <View style={{ flex: 1 }} {...edge}>
         {scroll ? (
           <ScrollView
             ref={scrollRef}
             style={{ flex: 1 }}
-            contentContainerStyle={{ paddingHorizontal: 18, paddingTop: topPad, paddingBottom: footer ? 16 : 28 + (inTabs ? 0 : insets.bottom), gap }}
+            contentContainerStyle={{ paddingHorizontal: 18, paddingTop: topPad, paddingBottom: fill ? 0 : footer ? 16 : 28 + (inTabs ? 0 : insets.bottom), gap, ...(fill ? { flexGrow: 1 } : null) }}
             keyboardDismissMode="interactive"
             keyboardShouldPersistTaps="handled"
-            onContentSizeChange={onContentSizeChange}
+            onContentSizeChange={sizeChanged}
+            // Never pull the chat away from under the finger
+            onScrollBeginDrag={() => later.current.forEach(clearTimeout)}
           >
             {children}
           </ScrollView>
         ) : (
           <View style={{ flex: 1, paddingTop: topPad }}>{children}</View>
         )}
-        <TopFade color={background} />
+        {fade ? <TopFade color={background} /> : null}
         {header}
       </View>
       {footer}

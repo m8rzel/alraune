@@ -173,6 +173,22 @@ describe('remote control (remote.ts)', () => {
     expect(sanitizeArgs('threads.start', [{ ...base, model: 'claude-opus-4-1[1m]', effort: 'high' }])).toEqual([{ ...base, model: 'claude-opus-4-1[1m]', effort: 'high' }])
   })
 
+  it('hands out the sidebar read only and never takes an empty list for "all"', () => {
+    expect(sanitizeArgs('sidebar.view', ['anything'])).toEqual([])
+    expect(sanitizeArgs('sidebar.images', [['p1', 'p2']])).toEqual([['p1', 'p2']])
+    for (const bad of [[], 'p1', Array.from({ length: 201 }, (_, i) => `p${i}`), [1]]) expect(() => sanitizeArgs('sidebar.images', [bad])).toThrow()
+    expect(sanitizeArgs('threads.resumeInterrupted', [])).toEqual([])
+    expect(sanitizeArgs('threads.dismissInterrupted', [['t1']])).toEqual([['t1']])
+    expect(() => sanitizeArgs('threads.dismissInterrupted', [[]])).toThrow('Ungültiger Wert')
+  })
+
+  it('does not let a phone overwrite the reported sidebar', async () => {
+    const t = setup({ 'sidebar.report': () => undefined })
+    bridges.push(t.bridge)
+    expect((await t.call('sidebar.report' as never)).status).toBe(403)
+    expect(t.calls).toEqual([])
+  })
+
   it('logs only writing calls', async () => {
     const t = setup({ 'threads.stop': () => undefined, 'projects.list': () => [] })
     bridges.push(t.bridge)

@@ -1,10 +1,10 @@
 // Settings (Settings.dc.html): name, Macs, harnesses, Face ID, appearance, language, demo mode.
 // Routing, connectors, skills, plugins, notifications, quotas and permissions lead to their own pages (app/settings/).
 import { useState } from 'react'
-import { Alert, TextInput, View } from 'react-native'
+import { Alert, Platform, TextInput, View } from 'react-native'
 import { router } from 'expo-router'
 import Constants from 'expo-constants'
-import { Bell, Bot, Cpu, FlaskConical, Gauge, Languages, Monitor, Palette, Plug, Plus, Puzzle, Route, ScanFace, Shield, Sparkles } from 'lucide-react-native'
+import { Bell, Bot, Cpu, Fingerprint, FlaskConical, Gauge, Languages, Monitor, Palette, Plug, Plus, Puzzle, Route, ScanFace, Shield, Sparkles } from 'lucide-react-native'
 import type { HarnessInfo } from '@/api/contract'
 import { Header, Screen } from '@/components/Screen'
 import { BottomSheet, SheetList } from '@/components/Sheet'
@@ -112,7 +112,7 @@ export default function SettingsScreen() {
           onPress={() => router.push('/settings/notifications')}
         />
         <Row
-          left={icon(ScanFace, '#26262b')}
+          left={icon(Platform.OS === 'android' ? Fingerprint : ScanFace, '#26262b')}
           title={t('Face ID for controls')}
           subtitle={t('before stopping, starting, deciding, transferring')}
           right={<Toggle value={settings.faceId} onChange={(v) => update({ faceId: v })} label={t('Face ID for controls')} />}

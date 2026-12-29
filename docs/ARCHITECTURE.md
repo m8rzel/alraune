@@ -56,7 +56,7 @@ src/main/hub/              Library (artifact versions, comments), docs, schedule
                            and a GET back channel), download.ts (export per artifact and project ZIP), design-pdf.ts (PDF, capturePng)
 src/renderer/              UI
 tests/                     vitest (runs under Electron's Node: `npm test`)
-mobile/                    iPhone app (Expo, expo-router), its own package.json, not part of the desktop build;
+mobile/                    iPhone and Android app (Expo, expo-router), its own package.json, not part of the desktop build;
                            contract mobile/src/api/contract.ts, README there
 ```
 
@@ -132,6 +132,8 @@ rejected before they run, at every permission level including "Unrestricted", fo
 - Rename check helper: `LEITSTAND_PRINT_PATHS=1 Alraune.app/Contents/MacOS/Alraune` prints the internal name, `userData` and
   data folder and exits immediately without opening anything (packaged: `leitstand` under Application Support, Electron name
   `leitstand` – the keychain entry "leitstand Safe Storage" depends on it).
+- Order and status rules of the sidebar, projects page and thread groups are in `src/shared/sidebar-order.ts` (no imports); the phone app has an
+  exact copy (`mobile/src/lib/sidebarOrder.ts`, compared by `tests/mobile-sidebar.test.ts`). Change both together.
 - Status dots in the sidebar (`lib/statusDots.ts`, `lib/seen.ts`), same meaning for projects and chats: amber = needs you, gray and pulsing = working
   (gray without pulsing = running on another device), blue = finished with something unread. Working comes before unread. Threads become read
   while open in the focused window; opening a project clears its dot (`projectSeen`), its threads stay marked in the list.
@@ -197,7 +199,7 @@ Sending: `internal.emit('thread.finished', { projectId, threadId, status, summar
   thread avoid harnesses that are not usable on the target. Without a check, everything stays selectable.
 - `threads/interrupted.ts`: on quit, `rememberRunningAtQuit` records running threads; on start, `collectInterruptedAtStartup` collects
   them plus the crash leftovers, and `autoResumeInterrupted` continues them one after another. What must not continue by itself stays as a
-  notice with a button in the sidebar; threads that are resumed, viewed individually or paused for device handoff drop out.
+  notice with a button in the sidebar (Mac and phone app); threads that are resumed, viewed individually or paused for device handoff drop out.
 - `threads/run-record.ts`: every run (threads and coordinator) is recorded in the settings with app pid, harness pid and process start time
   while it lasts. After a crash the old harness process may still work: it is ended only if pid **and** start time match and its app is gone,
   and nothing continues by itself before that is certain (SSH, Docker, Windows, crash before the pid was known: not certain → button only,
@@ -966,6 +968,10 @@ device handoff's peer server (own Tailscale IP, port 47821, `x-leitstand: 1`, no
   folder and returns `{path, name}`; the phone fetches it from `/leitstand/media/<token>/…` (same device only), after 10 min the file
   is removed. `remote.artifact.link` creates a read link like the link dialog (7 days, scripts on) or returns one of this Mac that
   already shows the current version; older links are never changed. Live pages go out without their live data.
+- The phone's sidebar looks like the one on this Mac: own order, chosen symbols, sorting and opened artifacts live in the window
+  (localStorage). `lib/sidebarReport.ts` reports them (`sidebar.report`, never callable from outside), `projects/sidebar.ts` keeps the last report,
+  so the phone gets it without a window too. `sidebar.view` hands it out with the pins and a version per own image, `sidebar.images` the images
+  themselves, at most 120 px. Changes come as `sidebar.updated`. The phone writes nothing back, what was opened there counts only there.
 - Simulator: channels `remote.sim.*` and the live picture, see "Simulator".
 - Writing calls are logged as event `remote.call` (channel, device name), but not touches, texts and rotation for the simulator.
 - **Trust model (decision 2026-12-19):** every device with the same Tailscale login may control, i.e. start threads

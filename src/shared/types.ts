@@ -410,6 +410,8 @@ export type UiEvent =
   | { type: 'artifact.push'; instance: string; push: import('./api/runtime').RuntimePush }
   /** Pinned items or folders of the library changed (hub/library-prefs.ts). */
   | { type: 'library.updated' }
+  /** The window reported a new order, symbol or opened artifact of the sidebar (projects/sidebar.ts), for the phone app. */
+  | { type: 'sidebar.updated' }
   /** Marketplaces changed or checked for changes in the background (hub/plugins.ts). */
   | { type: 'marketplaces.updated' }
   | { type: 'dictation.event'; sessionId: string; event: import('./api/dictation').DictationEvent }

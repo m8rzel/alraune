@@ -1,17 +1,24 @@
-// Sidebar like in the Claude iOS app: search, pinned projects, the latest threads across all projects and
-// Macs with "All threads" behind them, at the bottom links (connectors, plugins, skills, quotas) and the profile row.
+// Sidebar with the groups of the desktop in the same order: Runa, interrupted threads, projects with a task, pinned, chats,
+// recent items (rules: lib/sidebar.ts). Only here: the latest threads across all projects, a search, at the bottom links (connectors, plugins, skills, quotas) and the profile row.
 // Custom overlay panel from the left above the stack; swiping left or tapping beside it closes it.
 import { useEffect, useState } from 'react'
 import { Animated, BackHandler, Easing, PanResponder, Pressable, ScrollView, TextInput, useWindowDimensions, View } from 'react-native'
 import { router, usePathname } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ChevronRight, Gauge, Plug, Puzzle, Search, Settings, Sparkles, SquarePen } from 'lucide-react-native'
+import { buildSidebar, type ArtifactRef, type ProjectRef } from '@/lib/sidebar'
+import { CHAT_ROWS } from '@/lib/sidebarOrder'
+import { useStableOrder } from '@/lib/stableOrder'
 import { useDrawer } from '@/state/drawer'
 import { useRemote } from '@/state/remote'
 import { useSettings } from '@/state/settings'
+import { useSidebar } from '@/state/sidebar'
 import { fonts, useTheme } from '@/theme'
 import { BrandMark } from './BrandMark'
-import { matchesThread, PinnedRow, ThreadRow, useAllThreads } from './ThreadList'
+import { ArtifactRow, InterruptedNotice, ProjectRow, useProjectDot } from './SidebarRows'
+import { matchesThread, ThreadRow, useAllThreads, type ThreadEntry } from './ThreadList'
+import { ThreadMenu } from './ThreadMenu'
+import { RunaAvatar } from './runa/RunaFigure'
 import { Display, IconButton, Label, Txt } from './ui'
 import { t } from '@/i18n'
 export function DrawerOverlay() {
@@ -71,7 +78,7 @@ function ScrimLayer({ opacity, onPress }: { opacity: Animated.AnimatedInterpolat
 }
 
 /** This many threads are shown in the sidebar; the rest is under "All threads". More when searching. */
-const RECENT_MAX = 8
+const THREADS_MAX = 8
 const SEARCH_MAX = 40
 
 const LINKS = [
@@ -81,6 +88,28 @@ const LINKS = [
   { href: '/settings/usage', label: 'Limits', Icon: Gauge },
 ] as const
 
+function GroupLabel({ text }: { text: string }) {
+  return <Label style={{ paddingTop: 12, paddingHorizontal: 14, paddingBottom: 4 }}>{text}</Label>
+}
+
+/** Last row of a group: opens the full list. */
+function MoreRow({ text, label, onPress }: { text: string; label: string; onPress: () => void }) {
+  const { c } = useTheme()
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 14, borderRadius: 14, backgroundColor: pressed ? c.hover : 'transparent' })}
+    >
+      <Txt size={14.5} color={c.text2} style={{ flex: 1 }}>
+        {text}
+      </Txt>
+      <ChevronRight size={16} color={c.muted} strokeWidth={1.8} />
+    </Pressable>
+  )
+}
+
 function DrawerPanel({ close }: { close: () => void }) {
   const { c } = useTheme()
   const insets = useSafeAreaInsets()
@@ -88,11 +117,24 @@ function DrawerPanel({ close }: { close: () => void }) {
   const { conns, demo } = useRemote()
   const { settings } = useSettings()
   const [q, setQ] = useState('')
+  const [picked, setPicked] = useState<ThreadEntry | null>(null)
 
   const all = useAllThreads('drawer-threads')
+  const side = useSidebar()
+  const groups = buildSidebar(side.macs, (p) => !!side.runa[p.macId]?.mandates.some((m) => m.projectId === p.project.id))
+  const dotOf = useProjectDot(all.threads)
+  // Working projects keep their places among themselves, as on the desktop
+  const recent = useStableOrder(
+    groups.recent,
+    (x) => (x.kind === 'project' ? `p:${x.item.project.id}` : `a:${x.item.artifact.key}`),
+    (x) => x.kind === 'project' && dotOf(x.item) === 'busy'
+  )
+  const tasked = useStableOrder(groups.tasked, (p) => p.project.id, (p) => dotOf(p) === 'busy')
   const needle = q.trim().toLowerCase()
   const matches = all.threads.filter((x) => matchesThread(x, needle))
-  const list = matches.slice(0, needle ? SEARCH_MAX : RECENT_MAX)
+  // A search goes through everything in one list
+  const list = needle ? matches.slice(0, SEARCH_MAX) : matches.filter((x) => !x.chat).slice(0, THREADS_MAX)
+  const allChats = needle ? [] : all.threads.filter((x) => x.chat)
   // Without a search always the way to the full list (with pinned projects), when searching only if hits are missing
   const showAll = all.threads.length > 0 && (!needle || matches.length > list.length)
 
@@ -100,6 +142,32 @@ function DrawerPanel({ close }: { close: () => void }) {
     close()
     router.navigate(href)
   }
+
+  const row = (x: ThreadEntry, hideProject = false) => (
+    <ThreadRow
+      key={`${x.macId}:${x.thread.id}`}
+      x={x}
+      active={pathname === `/thread/${x.thread.id}`}
+      hideProject={hideProject}
+      showDevice={conns.length > 1}
+      onPress={() => go({ pathname: '/thread/[id]', params: { id: x.thread.id, mac: x.macId } })}
+      onLongPress={() => setPicked(x)}
+    />
+  )
+
+  const projectRow = (p: ProjectRef) => (
+    <ProjectRow
+      key={`p:${p.project.id}`}
+      p={p}
+      dot={dotOf(p)}
+      active={pathname === `/project/${p.project.id}`}
+      showDevice={conns.length > 1}
+      onPress={() => go({ pathname: '/project/[id]', params: { id: p.project.id, mac: p.macId } })}
+    />
+  )
+  const artifactRow = (r: ArtifactRef) => (
+    <ArtifactRow key={`a:${r.artifact.key}`} r={r} onPress={() => go({ pathname: '/artifact/[id]', params: { id: r.artifact.key, mac: r.macId, project: r.artifact.projectId } })} />
+  )
 
   const online = conns.filter((x) => x.state === 'online').length
   const name = settings.userName.trim()
@@ -120,52 +188,68 @@ function DrawerPanel({ close }: { close: () => void }) {
           <TextInput
             value={q}
             onChangeText={setQ}
-            placeholder={t('Search threads')}
+            placeholder={t('Search chats and threads')}
             placeholderTextColor={c.muted}
-            accessibilityLabel={t('Search threads')}
+            accessibilityLabel={t('Search chats and threads')}
             returnKeyType="search"
             style={{ flex: 1, fontFamily: fonts.regular, fontSize: 15, color: c.ink, height: 42 }}
           />
         </View>
       </View>
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 8, paddingBottom: 12 }} keyboardShouldPersistTaps="handled">
-        {!needle && all.pinned.length ? (
+        {needle ? null : (
+          <Pressable
+            onPress={() => go('/runa')}
+            accessibilityRole="button"
+            accessibilityLabel="Runa"
+            style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 12, borderRadius: 14, backgroundColor: pathname === '/runa' ? c.raised2 : pressed ? c.hover : 'transparent' })}
+          >
+            <RunaAvatar size={30} />
+            <Txt size={15} weight="medium">
+              Runa
+            </Txt>
+          </Pressable>
+        )}
+        {needle ? null : <InterruptedNotice onOpen={(id, mac) => go({ pathname: '/thread/[id]', params: { id, mac } })} />}
+        {!needle && groups.tasked.length ? (
           <>
-            <Label style={{ paddingTop: 12, paddingHorizontal: 14, paddingBottom: 4 }}>{t('Pinned')}</Label>
-            {all.pinned.map((p) => (
-              <PinnedRow key={`${p.macId}:${p.project.id}`} p={p} onPress={() => go({ pathname: '/project/[id]', params: { id: p.project.id, mac: p.macId } })} />
-            ))}
+            <GroupLabel text={t('Projects with a task')} />
+            {tasked.map(projectRow)}
           </>
         ) : null}
-        <Label style={{ paddingTop: 12, paddingHorizontal: 14, paddingBottom: 4 }}>{needle ? t('Results') : t('Recent')}</Label>
-        {list.map((x) => (
-          <ThreadRow
-            key={`${x.macId}:${x.thread.id}`}
-            x={x}
-            active={pathname === `/thread/${x.thread.id}`}
-            showDevice={conns.length > 1}
-            onPress={() => go({ pathname: '/thread/[id]', params: { id: x.thread.id, mac: x.macId } })}
-          />
-        ))}
+        {!needle && groups.pinned.length + groups.pinnedArtifacts.length ? (
+          <>
+            <GroupLabel text={t('Pinned')} />
+            {groups.pinned.map(projectRow)}
+            {groups.pinnedArtifacts.map(artifactRow)}
+          </>
+        ) : null}
+        {allChats.length ? (
+          <>
+            <GroupLabel text={t('Chats')} />
+            {allChats.slice(0, CHAT_ROWS).map((x) => row(x, true))}
+            {allChats.length > CHAT_ROWS ? <MoreRow text={t('All chats ({count})', { count: allChats.length })} label={t('Show all chats')} onPress={() => go('/chats')} /> : null}
+          </>
+        ) : null}
+        {!needle && recent.length ? (
+          <>
+            <GroupLabel text={t('Recent items')} />
+            {recent.map((x) => (x.kind === 'project' ? projectRow(x.item) : artifactRow(x.item)))}
+            {groups.more ? <MoreRow text={t('All projects')} label={t('All projects')} onPress={() => go('/projects')} /> : null}
+          </>
+        ) : null}
+        <GroupLabel text={needle ? t('Results') : t('Threads')} />
+        {list.map((x) => row(x))}
         {!list.length && !all.loading ? (
           <Txt size={13.5} color={c.muted} style={{ paddingHorizontal: 14, paddingTop: 8 }}>
             {needle ? t('No thread found.') : (all.error ?? t('No threads yet.'))}
           </Txt>
         ) : null}
         {showAll ? (
-          <Pressable
-            onPress={() => go('/threads')}
-            accessibilityRole="button"
-            accessibilityLabel={t('Show all threads')}
-            style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 14, borderRadius: 14, backgroundColor: pressed ? c.hover : 'transparent' })}
-          >
-            <Txt size={14.5} color={c.text2} style={{ flex: 1 }}>
-              {t('All threads ({count})', { count: all.threads.length })}
-            </Txt>
-            <ChevronRight size={16} color={c.muted} strokeWidth={1.8} />
-          </Pressable>
+          <MoreRow text={t('All threads ({count})', { count: all.threads.length })} label={t('Show all threads')} onPress={() => go('/threads')} />
         ) : null}
       </ScrollView>
+      <ThreadMenu target={picked && { thread: picked.thread, macId: picked.macId }} onClose={() => setPicked(null)} />
       <View style={{ borderTopWidth: 1, borderTopColor: c.line, paddingVertical: 6, paddingHorizontal: 8, flexDirection: 'row' }}>
         {LINKS.map(({ href, label, Icon }) => (
           <Pressable

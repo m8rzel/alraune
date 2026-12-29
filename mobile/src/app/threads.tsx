@@ -4,9 +4,13 @@ import { TextInput, View } from 'react-native'
 import { router } from 'expo-router'
 import { Search } from 'lucide-react-native'
 import { SettingsPage } from '@/components/SettingsPage'
-import { matchesThread, PinnedRow, ThreadRow, useAllThreads } from '@/components/ThreadList'
+import { ProjectRow, useProjectDot } from '@/components/SidebarRows'
+import { matchesThread, ThreadRow, type ThreadEntry, useAllThreads } from '@/components/ThreadList'
+import { ThreadMenu } from '@/components/ThreadMenu'
 import { Label, Loading, Txt } from '@/components/ui'
+import { buildSidebar } from '@/lib/sidebar'
 import { useRemote } from '@/state/remote'
+import { useSidebar } from '@/state/sidebar'
 import { fonts, useTheme } from '@/theme'
 import { t, tn } from '@/i18n'
 
@@ -15,9 +19,12 @@ export default function AllThreadsScreen() {
   const { conns } = useRemote()
   const all = useAllThreads('all-threads')
   const [q, setQ] = useState('')
+  const [picked, setPicked] = useState<ThreadEntry | null>(null)
   const needle = q.trim().toLowerCase()
   const list = all.threads.filter((x) => matchesThread(x, needle))
-  const pinned = needle ? [] : all.pinned
+  const { macs } = useSidebar()
+  const pinned = needle ? [] : buildSidebar(macs, () => false).pinned
+  const dotOf = useProjectDot(all.threads)
   const multi = conns.length > 1
 
   return (
@@ -39,7 +46,7 @@ export default function AllThreadsScreen() {
         <View style={{ gap: 2 }}>
           <Label style={{ paddingHorizontal: 14, paddingBottom: 4 }}>{t('Pinned')}</Label>
           {pinned.map((p) => (
-            <PinnedRow key={`${p.macId}:${p.project.id}`} p={p} onPress={() => router.push({ pathname: '/project/[id]', params: { id: p.project.id, mac: p.macId } })} />
+            <ProjectRow key={`${p.macId}:${p.project.id}`} p={p} dot={dotOf(p)} showDevice={multi} onPress={() => router.push({ pathname: '/project/[id]', params: { id: p.project.id, mac: p.macId } })} />
           ))}
         </View>
       ) : null}
@@ -47,7 +54,7 @@ export default function AllThreadsScreen() {
       <View style={{ gap: 2 }}>
         <Label style={{ paddingHorizontal: 14, paddingBottom: 4 }}>{needle ? t('Results') : t('Recently used')}</Label>
         {list.map((x) => (
-          <ThreadRow key={`${x.macId}:${x.thread.id}`} x={x} showDevice={multi} onPress={() => router.push({ pathname: '/thread/[id]', params: { id: x.thread.id, mac: x.macId } })} />
+          <ThreadRow key={`${x.macId}:${x.thread.id}`} x={x} showDevice={multi} onPress={() => router.push({ pathname: '/thread/[id]', params: { id: x.thread.id, mac: x.macId } })} onLongPress={() => setPicked(x)} />
         ))}
         {all.loading && !all.threads.length ? <Loading /> : null}
         {!list.length && !all.loading ? (
@@ -56,6 +63,7 @@ export default function AllThreadsScreen() {
           </Txt>
         ) : null}
       </View>
+      <ThreadMenu target={picked && { thread: picked.thread, macId: picked.macId }} onClose={() => setPicked(null)} />
     </SettingsPage>
   )
 }

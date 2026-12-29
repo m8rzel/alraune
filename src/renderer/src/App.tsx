@@ -16,6 +16,7 @@ import { invoke, onUiEvent } from './lib/api'
 import { closeContent, contentVisible, getContent } from './lib/contentTabs'
 import { setIncomingLink } from './lib/incoming-link'
 import { StoreProvider, useStore } from './lib/store'
+import { useSidebarReport } from './lib/sidebarReport'
 import { ChatsView } from './views/ChatsView'
 import { DocsView } from './views/DocsView'
 import { HomeView } from './views/HomeView'
@@ -178,6 +179,7 @@ function Dialogs() {
 function Shell() {
   const s = useStore()
   const peek = usePeek()
+  useSidebarReport()
   const [sidebarWidth] = usePref<number>(PREF.sidebarWidth, SIDEBAR_WIDTH.default)
   // Left edge of the content: the place title starts there; headers keep clear up to the end of the arrows or place title (HeaderLead)
   useEffect(() => {

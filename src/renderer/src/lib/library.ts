@@ -227,17 +227,6 @@ export function syncRefTitles(refs: LibraryRef[], titles: Map<string, string>): 
   return changed ? next : refs
 }
 
-/** "Recent items" in the sidebar: projects and opened artifacts mixed by time. */
-export function mixRecents<P extends { id: string; at: string }, A extends { key: string; at: string }>(
-  projects: P[],
-  artifacts: A[],
-  limit: number
-): ({ kind: 'project'; item: P } | { kind: 'artifact'; item: A })[] {
-  const all = [...projects.map((p) => ({ kind: 'project' as const, item: p, at: p.at })), ...artifacts.map((a) => ({ kind: 'artifact' as const, item: a, at: a.at }))]
-  all.sort((a, b) => b.at.localeCompare(a.at))
-  return all.slice(0, limit).map(({ kind, item }) => ({ kind, item }) as { kind: 'project'; item: P } | { kind: 'artifact'; item: A })
-}
-
 // ---------- Filters and sorting ----------
 
 export interface FilterContext {

@@ -146,9 +146,15 @@ export function interruptedNotice(): InterruptedNotice | null {
 
 export function dismissInterrupted(threadIds?: string[]): void {
   const repo = getRepo()
+  const gone = threadIds?.length ? threadIds : (repo.getSetting<StoredNotice | null>(NOTICE_KEY, null)?.ids ?? [])
   for (const id of threadIds?.length ? threadIds : Object.keys(autoResumeList())) if (!pendingAuto.has(id)) dropAutoResume(id)
-  if (!threadIds?.length) return repo.setSetting(NOTICE_KEY, null)
-  dropFromNotice(threadIds)
+  if (threadIds?.length) dropFromNotice(threadIds)
+  else repo.setSetting(NOTICE_KEY, null)
+  // The notice is on the Mac and on the phone: hidden in one place, it goes in the other too
+  for (const id of gone) {
+    const th = repo.getThread(id)
+    if (th) emitUi({ type: 'thread.updated', projectId: th.projectId, threadId: id })
+  }
 }
 
 /** Resume (all from the notice or the given ones); successfully resumed ones leave the notice. */

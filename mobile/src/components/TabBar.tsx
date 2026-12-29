@@ -2,14 +2,15 @@
 // On the devices icon a small dot shows whether a Mac is unreachable.
 import { Pressable, View } from 'react-native'
 import type { BottomTabBarProps } from 'expo-router/js-tabs'
-import { Folder, Library, MessageCircle, Monitor, type LucideIcon } from 'lucide-react-native'
+import { Folder, House, Library, MessageCircle, Monitor, type LucideIcon } from 'lucide-react-native'
 import { useRemote } from '@/state/remote'
 import { useTheme } from '@/theme'
 import { floatSurface } from './Screen'
 import { t } from '@/i18n'
 
 const TABS: Record<string, { Icon: LucideIcon; label: string }> = {
-  index: { Icon: MessageCircle, label: 'Home' },
+  index: { Icon: House, label: 'Home' },
+  chats: { Icon: MessageCircle, label: 'Chats' },
   projects: { Icon: Folder, label: 'Projects' },
   devices: { Icon: Monitor, label: 'Devices' },
   library: { Icon: Library, label: 'Library' },
@@ -38,7 +39,7 @@ export function TabBar({ state, navigateToTab, insets }: BottomTabBarProps) {
               accessibilityLabel={route.name === 'devices' && offline ? t('{tab}, a Mac is unreachable', { tab: t(tab.label) }) : t(tab.label)}
               accessibilityState={{ selected: on }}
               style={({ pressed }) => ({
-                width: 64,
+                width: 60,
                 height: 44,
                 borderRadius: 22,
                 alignItems: 'center',
@@ -48,7 +49,7 @@ export function TabBar({ state, navigateToTab, insets }: BottomTabBarProps) {
             >
               <Icon size={22} color={on ? c.ink : c.muted} strokeWidth={on ? 2 : 1.8} />
               {statusDot ? (
-                <View style={{ position: 'absolute', top: 9, right: 18, width: 7, height: 7, borderRadius: 4, borderWidth: 1, borderColor: on ? c.raised2 : c.pop, backgroundColor: offline ? c.danger : c.run }} />
+                <View style={{ position: 'absolute', top: 9, right: 16, width: 7, height: 7, borderRadius: 4, borderWidth: 1, borderColor: on ? c.raised2 : c.pop, backgroundColor: offline ? c.danger : c.run }} />
               ) : null}
             </Pressable>
           )

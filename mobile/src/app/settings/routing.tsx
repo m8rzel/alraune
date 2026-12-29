@@ -1,5 +1,6 @@
 // The Mac's routing rules (read only): which task kind goes to which harness, model and effort.
 import type { Project, RoutingRule } from '@/api/contract'
+import { ProjectIcon } from '@/components/ProjectIcon'
 import { DataState, DetailRow, MacSwitch, SettingsPage, useSelectedMacData } from '@/components/SettingsPage'
 import { Group, HarnessBadge, Tag, Txt } from '@/components/ui'
 import { t } from '@/i18n'
@@ -30,6 +31,10 @@ export default function RoutingScreen() {
     (e) => e.type === 'projects.changed'
   )
   const rules = d.data?.rules ?? []
+  const projectOf = (id: string | null) => {
+    const p = d.data?.projects.find((x) => x.id === id)
+    return p ? <ProjectIcon macId={d.macId ?? undefined} id={p.id} name={p.name} color={p.color} size={20} /> : null
+  }
   const projectName = (id: string | null) => (id ? (d.data?.projects.find((p) => p.id === id)?.name ?? t('Project')) : t('All projects'))
 
   return (
@@ -48,6 +53,7 @@ export default function RoutingScreen() {
               description={[harnessMeta(r.harness).label, r.model ?? t('Default model'), r.effort ? t('Effort {effort}', { effort: effortLabel(r.effort) }) : null].filter(Boolean).join(' · ')}
               tags={
                 <>
+                  {projectOf(r.projectId)}
                   {r.enabled ? <Tag variant="ok">{t('active')}</Tag> : <Tag>{t('off')}</Tag>}
                   <Tag>{t('applied {count}×', { count: r.appliedCount })}</Tag>
                 </>

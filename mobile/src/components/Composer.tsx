@@ -4,7 +4,8 @@
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react'
 import { Alert, Pressable, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { ArrowUp, File as FileIcon, Image as ImageIcon, Lock, Mic, Plus, Square, X } from 'lucide-react-native'
+import { ArrowUp, ChevronDown, File as FileIcon, Image as ImageIcon, Lock, Mic, Plus, Square, X } from 'lucide-react-native'
+import type { HarnessId } from '@/api/contract'
 import type { Transport } from '@/api/transport'
 import { errorText } from '@/api/transport'
 import { localeTag, t } from '@/i18n'
@@ -15,8 +16,9 @@ import { speechModule } from '@/lib/speech'
 import { readDraft, saveDraft } from '@/lib/drafts'
 import { pickFile, UPLOAD_CANCELLED, uploadFile, type PickSource } from '@/lib/upload'
 import { fonts, useTheme } from '@/theme'
+import { AutoBadge } from './EngineSheet'
 import { BottomSheet, SheetList, type SheetItem } from './Sheet'
-import { Txt } from './ui'
+import { HarnessBadge, Txt } from './ui'
 
 /** Target for attachments: Mac (transport) and project (null = no project). If `key` changes, attachments are dropped. */
 export interface ComposerAttach {
@@ -44,6 +46,7 @@ export function Composer({
   placeholder,
   context,
   attach,
+  engine,
   plusTitle,
   plusActions,
   onPlusAction,
@@ -64,14 +67,16 @@ export function Composer({
   context?: string | null
   /** Allow attachments (photo, photos, file) and upload them there. */
   attach?: ComposerAttach | null
+  /** Harness and model the message goes to, as a button next to "+"; harness null = the Mac decides. */
+  engine?: { harness: HarnessId | null; label: string; full: string; onPress: () => void } | null
   plusTitle?: string
   /** More entries in the "+" sheet below the attachments. */
   plusActions?: SheetItem[]
   onPlusAction?: (id: string) => void
   /** Custom content at the end of the "+" sheet (e.g. target choice); `close` closes the sheet. */
   plusExtra?: (close: () => void) => ReactNode
-  /** Fallback without its own sheet: "+" only calls this. */
-  onPlus?: () => void
+  /** Fallback without its own sheet: "+" only calls this; null = no "+". */
+  onPlus?: (() => void) | null
   /** Returns true if it was sent (then the field and attachments are cleared). */
   onSend: (text: string) => Promise<boolean>
   /** Is something running? Then send becomes a stop button (as long as the field is empty). */
@@ -244,9 +249,12 @@ export function Composer({
             style={{ fontFamily: fonts.regular, fontSize: 16, lineHeight: 22, color: c.ink, minHeight: 22 * minLines + 10, maxHeight: 160, paddingHorizontal: 8, paddingTop: 4, paddingBottom: 6 }}
           />
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <RoundButton label={t('Add')} onPress={plus} bordered>
-              <Plus size={20} color={c.text2} strokeWidth={1.9} />
-            </RoundButton>
+            {onPlus === null ? null : (
+              <RoundButton label={t('Add')} onPress={plus} bordered>
+                <Plus size={20} color={c.text2} strokeWidth={1.9} />
+              </RoundButton>
+            )}
+            {engine ? <EngineButton {...engine} /> : null}
             <View style={{ flex: 1 }} />
             <MicButton recording={dictation.recording} level={dictation.level} onPress={() => void dictation.toggle()} />
             <Pressable
@@ -326,6 +334,25 @@ export function Composer({
       {box}
       {plusSheet}
     </View>
+  )
+}
+
+function EngineButton({ harness, label, full, onPress }: { harness: HarnessId | null; label: string; full: string; onPress: () => void }) {
+  const { c } = useTheme()
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={t('Harness and model: {label}', { label: full })}
+      hitSlop={4}
+      style={({ pressed }) => ({ flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 7, height: 36, paddingLeft: 8, paddingRight: 8, borderRadius: 18, backgroundColor: pressed ? c.hover : 'transparent' })}
+    >
+      {harness ? <HarnessBadge harness={harness} size={20} /> : <AutoBadge size={20} />}
+      <Txt size={13.5} weight="medium" color={c.text2} lines={1} style={{ flexShrink: 1 }}>
+        {label}
+      </Txt>
+      <ChevronDown size={14} color={c.muted} strokeWidth={1.9} />
+    </Pressable>
   )
 }
 

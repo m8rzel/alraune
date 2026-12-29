@@ -1,18 +1,22 @@
 // Home as a calm page like in the Claude iOS app: large greeting, below it the input field to the coordinator,
 // then plain lists "Needs you" and "Running now" across all Macs.
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Pressable, View } from 'react-native'
 import { router } from 'expo-router'
-import { INBOX_LABEL, INBOX_PROJECT_ID, THREAD_STATUS_LABELS, type Decision, type Project, type RemoteStatus, type Thread } from '@/api/contract'
+import { MessageCircle } from 'lucide-react-native'
+import { INBOX_LABEL, INBOX_PROJECT_ID, THREAD_STATUS_LABELS, type Decision, type HarnessInfo, type Project, type RemoteStatus, type Thread } from '@/api/contract'
 import { Composer } from '@/components/Composer'
 import { ConnectGuide } from '@/components/ConnectGuide'
+import { AUTO_ENGINE, engineLong, engineShort, EngineSheet, type Engine } from '@/components/EngineSheet'
+import { ProjectIcon } from '@/components/ProjectIcon'
 import { Header, Screen } from '@/components/Screen'
 import { SheetList } from '@/components/Sheet'
-import { Display, Dot, Label, Txt } from '@/components/ui'
+import { Display, Dot, HarnessBadge, Label, Txt } from '@/components/ui'
 import { greeting, needsYou, relTime, threadDot, type DotKind } from '@/lib/format'
+import { useStableOrder } from '@/lib/stableOrder'
 import { useAction } from '@/lib/useAction'
 import { mergeProjects, type ProjectRef } from '@/state/aggregate'
-import { useMacsData } from '@/state/data'
+import { useMacData, useMacsData } from '@/state/data'
 import { useRemote } from '@/state/remote'
 import { useSettings } from '@/state/settings'
 import { useTheme } from '@/theme'
@@ -20,6 +24,7 @@ import { t } from '@/i18n'
 
 interface Item {
   key: string
+  icon: ReactNode
   dot: DotKind
   title: string
   sub: string
@@ -32,6 +37,8 @@ export default function Home() {
   const { settings } = useSettings()
   const act = useAction()
   const [chosen, setChosen] = useState<string | null>(null)
+  const [picked, setPicked] = useState<{ target: string; engine: Engine } | null>(null)
+  const [engineSheet, setEngineSheet] = useState(false)
 
   const projects = useMacsData<Project[]>('home-projects', (tp) => tp.call('projects.list'), (e) => e.type === 'projects.changed' || e.type === 'project.updated')
   const status = useMacsData<RemoteStatus>('home-status', (tp) => tp.call('remote.status'), (e) => e.type === 'thread.updated' || e.type === 'projects.changed')
@@ -48,6 +55,11 @@ export default function Home() {
   const refs = mergeProjects(projects.results)
   const projectName = (macId: string, id: string) =>
     id === INBOX_PROJECT_ID ? t(INBOX_LABEL) : (projects.results.find((r) => r.conn.mac.id === macId)?.data?.find((p) => p.id === id)?.name ?? '')
+  const iconOf = (macId: string, id: string, th?: Thread) => {
+    if (id === INBOX_PROJECT_ID && th) return <HarnessBadge harness={th.harness} size={28} />
+    const p = projects.results.find((r) => r.conn.mac.id === macId)?.data?.find((x) => x.id === id)
+    return p ? <ProjectIcon macId={macId} id={id} name={p.name} color={p.color} size={28} /> : <View style={{ width: 28 }} />
+  }
   const openThread = (th: Thread, macId: string) => router.push({ pathname: '/thread/[id]', params: { id: th.id, mac: macId } })
 
   // A question with a card is already listed as a decision, so its thread is not listed a second time
@@ -56,6 +68,7 @@ export default function Home() {
     ...decisions.results.flatMap((r) =>
       (r.data ?? []).map((x) => ({
         key: `d:${r.conn.mac.id}:${x.decision.id}`,
+        icon: iconOf(r.conn.mac.id, x.decision.projectId),
         dot: 'wait' as const,
         title: x.decision.question,
         sub: [x.project, r.conn.mac.name].join(' · '),
@@ -67,6 +80,7 @@ export default function Home() {
         .filter((th) => needsYou(th.status) && !asked.has(`${r.conn.mac.id}:${th.id}`))
         .map((th) => ({
           key: `t:${r.conn.mac.id}:${th.id}`,
+          icon: iconOf(r.conn.mac.id, th.projectId, th),
           dot: threadDot(th),
           title: th.title,
           sub: [projectName(r.conn.mac.id, th.projectId), r.conn.mac.name].filter(Boolean).join(' · '),
@@ -75,16 +89,21 @@ export default function Home() {
     ),
   ]
 
-  const running: Item[] = status.results.flatMap((r) =>
-    (r.data?.activeThreads ?? [])
-      .filter((th) => th.status === 'running' || th.status === 'queued')
-      .map((th) => ({
-        key: `r:${r.conn.mac.id}:${th.id}`,
-        dot: threadDot(th),
-        title: th.title,
-        sub: [projectName(r.conn.mac.id, th.projectId), r.conn.mac.name, th.status === 'queued' ? t(THREAD_STATUS_LABELS.queued) : relTime(th.createdAt)].filter(Boolean).join(' · '),
-        open: () => openThread(th, r.conn.mac.id),
-      }))
+  const running: Item[] = useStableOrder<Item>(
+    status.results.flatMap((r) =>
+      (r.data?.activeThreads ?? [])
+        .filter((th) => th.status === 'running' || th.status === 'queued')
+        .map((th) => ({
+          key: `r:${r.conn.mac.id}:${th.id}`,
+          icon: iconOf(r.conn.mac.id, th.projectId, th),
+          dot: threadDot(th),
+          title: th.title,
+          sub: [projectName(r.conn.mac.id, th.projectId), r.conn.mac.name, th.status === 'queued' ? t(THREAD_STATUS_LABELS.queued) : relTime(th.createdAt)].filter(Boolean).join(' · '),
+          open: () => openThread(th, r.conn.mac.id),
+        }))
+    ),
+    (x) => x.key,
+    () => true
   )
   const offline = conns.filter((x) => x.state === 'offline')
 
@@ -93,23 +112,30 @@ export default function Home() {
   const inboxKey = (macId: string) => `${macId}:inbox`
   const project: ProjectRef | undefined = refs.find((p) => `${p.macId}:${p.project.id}` === chosen)
   const inboxMac = project ? undefined : (onlineMacs.find((x) => inboxKey(x.mac.id) === chosen) ?? onlineMacs[0])
+  // Harness and model belong to the target; without a choice the coordinator or, without a project, the routing decides
+  const target = project ? `${project.macId}:${project.project.id}` : inboxMac ? inboxKey(inboxMac.mac.id) : null
+  const targetMac = project?.macId ?? inboxMac?.mac.id
+  const harnesses = useMacData<HarnessInfo[]>(targetMac, 'harness', (tp) => tp.call('harness.list'), (e) => e.type === 'harness.updated')
+  const engine = picked && picked.target === target ? picked.engine : AUTO_ENGINE
+  const auto = project ? t('Coordinator') : t('Automatic')
   const send = async (text: string) => {
-    if (project) {
+    if (project && !engine.harness) {
       const tr = conns.find((x) => x.mac.id === project.macId)?.transport
       if (!tr) return false
       const ok = await act(() => tr.call('chat.send', project.project.id, text))
       if (ok) router.push({ pathname: '/project/[id]', params: { id: project.project.id, mac: project.macId } })
       return ok
     }
-    if (!inboxMac) return false
-    const tr = inboxMac.transport
+    const tr = conns.find((x) => x.mac.id === targetMac)?.transport
+    if (!tr || !targetMac) return false
     const started: { id: string | null } = { id: null }
     const ok = await act(async () => {
-      const inbox = await tr.call('inbox.ensure')
-      const th = await tr.call('threads.start', { projectId: inbox.id, title: chatTitle(text), prompt: text })
+      const projectId = project?.project.id ?? (await tr.call('inbox.ensure')).id
+      const { harness, model, effort } = engine
+      const th = await tr.call('threads.start', { projectId, title: chatTitle(text), prompt: text, ...(harness ? { harness, ...(model ? { model } : {}), ...(effort ? { effort } : {}) } : {}) })
       started.id = th.id
     })
-    if (ok && started.id) router.push({ pathname: '/thread/[id]', params: { id: started.id, mac: inboxMac.mac.id } })
+    if (ok && started.id) router.push({ pathname: '/thread/[id]', params: { id: started.id, mac: targetMac } })
     return ok
   }
   // Attachments go to the target's Mac; without a project with projectId null
@@ -143,16 +169,18 @@ export default function Home() {
         draftKey="home"
         context={context}
         attach={attachTarget}
+        engine={target ? { harness: engine.harness, label: engineShort(engine, auto), full: engineLong(engine, auto), onPress: () => setEngineSheet(true) } : null}
         plusTitle={t('Where should the message go?')}
         plusExtra={(close) => (
           <>
             <Label style={{ paddingHorizontal: 12, paddingTop: 10, paddingBottom: 2 }}>{t('Target')}</Label>
             <SheetList
               items={[
-                ...onlineMacs.map((x) => ({ id: inboxKey(x.mac.id), label: t(INBOX_LABEL), subtitle: t('New chat · {mac}', { mac: x.mac.name }) })),
+                ...onlineMacs.map((x) => ({ id: inboxKey(x.mac.id), label: t(INBOX_LABEL), left: <MessageCircle size={20} color={c.muted} strokeWidth={1.8} style={{ marginHorizontal: 4 }} />, subtitle: t('New chat · {mac}', { mac: x.mac.name }) })),
                 ...refs.map((p) => ({
                   id: `${p.macId}:${p.project.id}`,
                   label: p.project.name,
+                  left: <ProjectIcon macId={p.macId} id={p.project.id} name={p.project.name} color={p.project.color} size={28} />,
                   subtitle: p.project.lockedByDevice ? undefined : p.deviceName,
                   disabledHint: p.project.lockedByDevice ? t('running on {device}', { device: p.project.lockedByDevice }) : undefined,
                 })),
@@ -164,10 +192,25 @@ export default function Home() {
               }}
             />
             <Txt size={12.5} color={c.muted} style={{ paddingHorizontal: 12, paddingTop: 8, paddingBottom: 4 }}>
-              {t('Without a project, a new chat starts and the Mac picks the model. Attachments go to the chosen Mac. To pick a model, tap “New” at the top.')}
+              {t('Without a project, a new chat starts. Attachments go to the chosen Mac.')}
             </Txt>
           </>
         )}
+      />
+
+      <EngineSheet
+        visible={engineSheet}
+        onClose={() => setEngineSheet(false)}
+        title={t('Harness and model')}
+        note={project ? t('With a fixed harness, a new thread starts in {name}.', { name: project.project.name }) : null}
+        harnesses={harnesses.data}
+        error={harnesses.error}
+        value={engine}
+        auto={project ? { label: t('Coordinator'), subtitle: t('plans and hands tasks to threads') } : { label: t('Automatic'), subtitle: t('the Mac picks what fits the task') }}
+        onApply={async ({ harness, model, effort }) => {
+          if (target) setPicked({ target, engine: { harness, model, effort } })
+          return true
+        }}
       />
 
       {demo ? (
@@ -210,7 +253,7 @@ function chatTitle(text: string): string {
   return line.length > 60 ? `${line.slice(0, 57).trimEnd()} …` : line
 }
 
-/** Plain list without card surfaces: dot, title, below it small project · Mac. */
+/** Plain list without card surfaces: icon of the project, title, below it small project · Mac, dot on the right. */
 function PlainList({ title, items }: { title: string; items: Item[] }) {
   const { c } = useTheme()
   return (
@@ -224,9 +267,7 @@ function PlainList({ title, items }: { title: string; items: Item[] }) {
           accessibilityLabel={`${it.title}, ${it.sub}`}
           style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingVertical: 8, paddingHorizontal: 2, opacity: pressed ? 0.55 : 1 })}
         >
-          <View style={{ width: 14, alignItems: 'center' }}>
-            <Dot kind={it.dot} />
-          </View>
+          {it.icon}
           <View style={{ flex: 1, minWidth: 0 }}>
             <Txt size={15.5} weight="medium" lines={1}>
               {it.title}
@@ -235,6 +276,7 @@ function PlainList({ title, items }: { title: string; items: Item[] }) {
               {it.sub}
             </Txt>
           </View>
+          <Dot kind={it.dot} />
         </Pressable>
       ))}
     </View>

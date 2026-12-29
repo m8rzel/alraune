@@ -1,6 +1,7 @@
 // Library (UI, without DOM): kinds, filters, sorting, folders, pinned items, remembered filters, highlighting, arrow keys.
 import { describe, expect, it } from 'vitest'
 import type { LibraryItem } from '../src/shared/api/hub'
+import { mixRecents } from '../src/shared/sidebar-order'
 import {
   addFolder,
   DEFAULT_LIBRARY_FILTERS,
@@ -11,7 +12,6 @@ import {
   folderIndex,
   gridMove,
   highlightParts,
-  mixRecents,
   moveToFolder,
   normalizeFilters,
   recordOpened,

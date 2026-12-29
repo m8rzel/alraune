@@ -2,8 +2,9 @@
 import { useState } from 'react'
 import { ScrollView } from 'react-native'
 import { router } from 'expo-router'
-import type { Artifact } from '@/api/contract'
+import { INBOX_PROJECT_ID, type Artifact } from '@/api/contract'
 import { ArtifactCard } from '@/components/ArtifactThumb'
+import { ProjectIcon } from '@/components/ProjectIcon'
 import { Header, Screen } from '@/components/Screen'
 import { Chip, Display, Empty, Loading } from '@/components/ui'
 import { relTime } from '@/lib/format'
@@ -21,6 +22,7 @@ const FILTERS: { id: Filter; label: string }[] = [
 interface Item {
   a: Artifact
   project: string
+  color: string
   macId: string
 }
 
@@ -30,7 +32,7 @@ export default function Library() {
     'library',
     async (tp, conn) => {
       const ps = (await tp.call('projects.list')).filter((p) => !p.archived && !p.lockedByDevice)
-      const lists = await Promise.all(ps.map(async (p) => (await tp.call('artifacts.list', p.id)).map((a) => ({ a, project: p.name, macId: conn.mac.id }))))
+      const lists = await Promise.all(ps.map(async (p) => (await tp.call('artifacts.list', p.id)).map((a) => ({ a, project: p.name, color: p.color, macId: conn.mac.id }))))
       return lists.flat()
     },
     (e) => e.type === 'projects.changed' || e.type === 'message.created'
@@ -54,12 +56,13 @@ export default function Library() {
         ))}
       </ScrollView>
       {data.loading && !items.length ? <Loading /> : null}
-      {items.map(({ a, project, macId }) => (
+      {items.map(({ a, project, color, macId }) => (
         <ArtifactCard
           key={`${macId}:${a.id}`}
           title={a.title}
           kind={a.kind}
           meta={`${project} · ${relTime(a.createdAt)}`}
+          icon={a.projectId === INBOX_PROJECT_ID ? null : <ProjectIcon macId={macId} id={a.projectId} name={project} color={color} size={28} />}
           previewHeight={170}
           macId={macId}
           artifactId={a.id}

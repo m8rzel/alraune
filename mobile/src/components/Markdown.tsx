@@ -2,9 +2,10 @@
 // paragraphs, bold/italic/strikethrough, inline code, code blocks, lists (also nested and task lists),
 // quotes, tables, links and rules. Parsing with marked's lexer (pure JS), drawing with RN text and views.
 import { memo, useMemo, type ReactNode } from 'react'
-import { Linking, ScrollView, Text, View, type TextStyle } from 'react-native'
+import { Linking, Text, View, type TextStyle } from 'react-native'
 import { Lexer, type Token, type Tokens } from 'marked'
 import { fonts, useTheme, type Palette } from '@/theme'
+import { HoldScroll } from './HoldScroll'
 
 const BASE = 16
 const LINE = 24
@@ -68,11 +69,11 @@ function block(tk: Token, c: Palette, key: string, onLink?: OnLink): ReactNode {
       return (
         <View key={key} style={{ borderRadius: 12, backgroundColor: c.raised, borderWidth: 1, borderColor: c.line }}>
           {t.lang ? <Text style={{ fontFamily: fonts.mono, fontSize: 11.5, color: c.muted, paddingHorizontal: 12, paddingTop: 8 }}>{t.lang}</Text> : null}
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ padding: 12, paddingTop: t.lang ? 6 : 12 }}>
+          <HoldScroll style={{ padding: 12, paddingTop: t.lang ? 6 : 12 }}>
             <Text style={{ fontFamily: fonts.mono, fontSize: 13.5, lineHeight: 20, color: c.ink }}>
               {t.text}
             </Text>
-          </ScrollView>
+          </HoldScroll>
         </View>
       )
     }
@@ -134,7 +135,7 @@ function table(t: Tokens.Table, c: Palette, key: string, onLink?: OnLink): React
     </View>
   )
   return (
-    <ScrollView key={key} horizontal showsHorizontalScrollIndicator={false}>
+    <HoldScroll key={key}>
       <View style={{ borderWidth: 1, borderColor: c.line, borderRadius: 10, overflow: 'hidden' }}>
         <View style={{ flexDirection: 'row', backgroundColor: c.raised }}>{t.header.map((h, j) => cell(h, true, j, `${key}.h${j}`))}</View>
         {t.rows.map((row, i) => (
@@ -143,7 +144,7 @@ function table(t: Tokens.Table, c: Palette, key: string, onLink?: OnLink): React
           </View>
         ))}
       </View>
-    </ScrollView>
+    </HoldScroll>
   )
 }
 

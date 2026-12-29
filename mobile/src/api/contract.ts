@@ -54,6 +54,40 @@ export interface Project {
   archived: boolean
   lockedByDevice: string | null
   updatedAt: string
+  createdAt?: string
+}
+
+/** The sidebar as this Mac shows it, like src/shared/api/sidebar.ts. */
+export interface SidebarArtifact {
+  key: string
+  title: string
+  projectId: string
+  type: string
+  at: string
+}
+export interface SidebarView {
+  /** Own order of the pinned projects (ids). */
+  order: string[]
+  /** Project id → chosen symbol (lib/projectSymbols.ts), or 'initials'. */
+  symbols: Record<string, string>
+  /** Sorting of the projects page. */
+  sort: 'updated' | 'created' | 'alpha'
+  /** Marked as unread by hand. */
+  unread: string[]
+  /** Project id → latest unread thread that was already there while the project was open on the Mac. */
+  seen: Record<string, string>
+  /** Opened artifacts for "Recent items". */
+  opened: SidebarArtifact[]
+  /** Pinned artifacts in their order. */
+  pins: SidebarArtifact[]
+  /** Project id → version of its own image. */
+  images: Record<string, string>
+}
+
+/** Interrupted threads that do not continue by themselves, like src/shared/api/interrupted.ts. */
+export interface InterruptedNotice {
+  at: string
+  threads: { threadId: string; projectId: string; projectName: string; title: string }[]
 }
 
 /** Like src/shared/api/project-tools.ts on the desktop. */
@@ -484,6 +518,12 @@ export const ATTACHMENT_CHUNK_BYTES = 128 * 1024
 export interface RemoteApi {
   'remote.status': () => RemoteStatus
   'projects.list': () => Project[]
+  /** Order, symbols and versions of the own images. Older Macs do not know these two (403), then 'projects.icons' still helps. */
+  'sidebar.view': () => SidebarView
+  /** Own images as small PNG data URLs, only for projects that have one. */
+  'sidebar.images': (projectIds: string[]) => Record<string, string>
+  /** All own images in full size: only for Macs without 'sidebar.view'. */
+  'projects.icons': () => Record<string, string>
   /** Folders on the Mac for a new project; null = where most projects lie. Older Macs do not know these three (403). */
   'projects.folders': (path: string | null) => FolderListing
   /** Create a folder in `parent`; returns its path. */
@@ -501,6 +541,12 @@ export interface RemoteApi {
   /** With a harness the thread switches to it for this message ('rule': also remembered for this kind of task). Only if harnessSwitch. */
   'threads.send': (threadId: string, text: string, opts?: { harness: HarnessId; switchMode: 'once' | 'rule' }) => void
   'threads.stop': (threadId: string) => void
+  /** Continue a stopped or failed thread where it was. */
+  'threads.resume': (threadId: string) => void
+  /** null = nothing was interrupted. Older Macs do not know these three (403). */
+  'threads.interruptedNotice': () => InterruptedNotice | null
+  'threads.resumeInterrupted': (threadIds?: string[]) => { resumed: number; failed: { threadId: string; message: string }[] }
+  'threads.dismissInterrupted': (threadIds?: string[]) => void
   'threads.markRead': (threadId: string) => void
   /** What deleting would stop or lose; error = why it cannot be deleted. Older Macs do not know these two (403). */
   'threads.deletePreview': (threadId: string) => ThreadDeletePreview
@@ -616,6 +662,9 @@ export type RemoteEvent =
   | { type: 'coordinator.busy'; projectId: string; busy: boolean }
   /** null = not about one project */
   | { type: 'runa.updated'; projectId: string | null }
+  /** Order, symbols or opened artifacts of the Mac's sidebar, or its pinned artifacts */
+  | { type: 'sidebar.updated' }
+  | { type: 'library.updated' }
   | { type: 'handoff.progress'; projectId: string; phase: string; percent: number; detail?: string }
   /** devices: the list of devices has changed, also for other threads */
   | { type: 'sim.updated'; projectId: string; threadId: string; devices?: boolean }

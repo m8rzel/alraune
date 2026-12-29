@@ -1,28 +1,15 @@
 // Merge data across all connected Macs.
-import { INBOX_PROJECT_ID, type Device, type Project } from '@/api/contract'
+import type { Device, Project } from '@/api/contract'
+import { uniqueProjects, type ProjectRef } from '@/lib/sidebar'
 import type { MacResult } from './data'
 
-export interface ProjectRef {
-  project: Project
-  macId: string
-  deviceName: string
-}
+export type { ProjectRef }
 
-/**
- * Projects of all Macs, once per project ID. A project that is locked on one Mac (lockedByDevice) runs on
- * another one – then the Mac on which it is free wins.
- */
+/** Projects of all Macs, once per project (lib/sidebar.ts), for choosing one: pinned first, then by last activity. */
 export function mergeProjects(results: MacResult<Project[]>[]): ProjectRef[] {
-  const byId = new Map<string, ProjectRef>()
-  for (const r of results) {
-    for (const p of r.data ?? []) {
-      // 'Ohne Projekt' is not a project for the lists, its chats are in the side menu
-      if (p.archived || p.id === INBOX_PROJECT_ID) continue
-      const prev = byId.get(p.id)
-      if (!prev || (prev.project.lockedByDevice && !p.lockedByDevice)) byId.set(p.id, { project: p, macId: r.conn.mac.id, deviceName: r.conn.mac.name })
-    }
-  }
-  return [...byId.values()].sort((a, b) => Number(b.project.pinned) - Number(a.project.pinned) || b.project.updatedAt.localeCompare(a.project.updatedAt))
+  return uniqueProjects(results.map((r) => ({ macId: r.conn.mac.id, deviceName: r.conn.mac.name, projects: r.data ?? [] }))).sort(
+    (a, b) => Number(b.project.pinned) - Number(a.project.pinned) || b.project.updatedAt.localeCompare(a.project.updatedAt)
+  )
 }
 
 /**

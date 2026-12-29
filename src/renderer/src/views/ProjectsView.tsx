@@ -11,6 +11,7 @@ import { activityOf, useProjectActivity } from '../lib/activity'
 import { cx } from '../lib/format'
 import { useStableOrder } from '../lib/stableOrder'
 import { isWorking } from '../lib/statusDots'
+import { sortProjects } from '@shared/sidebar-order'
 import { PREF, usePref, type ProjectSort } from '../lib/prefs'
 import { useStore } from '../lib/store'
 import type { RecentRepo } from '@shared/api/ui'
@@ -150,8 +151,7 @@ export function ProjectsView() {
     // Those on the other computers too; one handed off from here only once, as it runs over there
     const there = new Set(s.peerProjects.map((p) => p.id))
     const l: Project[] = [...s.projects.filter((p) => !there.has(p.id)), ...s.peerProjects].filter((p) => !p.archived && (!needle || p.name.toLowerCase().includes(needle) || p.path.toLowerCase().includes(needle) || p.instructions.toLowerCase().includes(needle)))
-    l.sort((a, b) => (sort === 'alpha' ? a.name.localeCompare(b.name, localeTag()) : sort === 'created' ? b.createdAt.localeCompare(a.createdAt) : b.updatedAt.localeCompare(a.updatedAt)))
-    return l
+    return sortProjects(l, sort, localeTag())
   }, [s.projects, s.peerProjects, q, sort])
 
   // Cards of projects working at the same time don't swap places with every message

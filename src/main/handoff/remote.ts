@@ -19,6 +19,11 @@ import { t } from '@shared/i18n'
 export const REMOTE_CHANNELS = [
   'remote.status',
   'projects.list',
+  // Order, symbols and own images of the projects as in this Mac's sidebar (projects/sidebar.ts); read only
+  'sidebar.view',
+  'sidebar.images',
+  // Own images in full size: for computers and for a newer phone app on a Mac without the two above
+  'projects.icons',
   // New project: browse folders, create one, use it. projects/folders.ts decides which folders are allowed
   'projects.folders',
   'projects.makeFolder',
@@ -33,6 +38,11 @@ export const REMOTE_CHANNELS = [
   'threads.send',
   'threads.stop',
   'threads.markRead',
+  // Interrupted threads that do not continue by themselves
+  'threads.resume',
+  'threads.interruptedNotice',
+  'threads.resumeInterrupted',
+  'threads.dismissInterrupted',
   // Delete a thread: the preview says what would be lost, the handler refuses if it is more than was confirmed
   'threads.deletePreview',
   'threads.delete',
@@ -108,8 +118,6 @@ export const REMOTE_CHANNELS = [
  * who may call is the same question for both (same Tailscale login).
  */
 export const COMPUTER_CHANNELS = [
-  'projects.icons',
-  'threads.resume',
   'threads.setStatus',
   'threads.setReminder',
   'threads.diff',
@@ -176,6 +184,8 @@ const WRITE_CHANNELS = new Set<PeerChannel>([
   'remote.sim.photo',
   'coordinator.set',
   'threads.resume',
+  'threads.resumeInterrupted',
+  'threads.dismissInterrupted',
   'threads.setStatus',
   'threads.setReminder',
   'threads.merge',
@@ -199,6 +209,9 @@ const FORWARDED_EVENTS = new Set<UiEvent['type']>([
   'coordinator.busy',
   'handoff.progress',
   'runa.updated',
+  'sidebar.updated',
+  // Pinned artifacts are part of the sidebar
+  'library.updated',
   // Only the notice, never an image
   'sim.updated'
 ])
@@ -355,6 +368,11 @@ const pathList = (v: unknown): string[] => {
   if (!Array.isArray(v) || v.length > 200) throw new RemoteError(400, t('Invalid value for {name}', { name: 'paths' }))
   return v.map((p) => str(p, 'path', 4096))
 }
+const idList = (v: unknown, name: string): string[] => {
+  // Empty would mean "all" for the interrupted threads: whoever wants all leaves the list out
+  if (!Array.isArray(v) || !v.length || v.length > 200) throw new RemoteError(400, t('Invalid value for {name}', { name }))
+  return v.map((id) => str(id, name))
+}
 const THREAD_STATUSES = new Set<unknown>(Object.keys(THREAD_STATUS_LABELS))
 const MEMORY_KINDS = new Set<unknown>(['memory', 'goal', 'instructions', 'routing'] satisfies MemoryDocKind[])
 const ORIENTATIONS = new Set<unknown>(['portrait', 'landscape-left', 'landscape-right', 'portrait-upside-down'] satisfies SimOrientation[])
@@ -432,6 +450,8 @@ export function sanitizeArgs(channel: PeerChannel, args: unknown[]): unknown[] {
     case 'quota.list':
     case 'permissions.global.get':
     case 'projects.icons':
+    case 'sidebar.view':
+    case 'threads.interruptedNotice':
     case 'runa.overview':
       return []
     case 'coordinator.effective':
@@ -474,6 +494,11 @@ export function sanitizeArgs(channel: PeerChannel, args: unknown[]): unknown[] {
     case 'memory.create':
       if (args[2] !== undefined && args[2] !== null && !MEMORY_KINDS.has(args[2])) throw new RemoteError(400, t('Invalid value for {name}', { name: 'kind' }))
       return [str(args[0], 'projectId'), str(args[1], 'title', 300), args[2] ?? undefined]
+    case 'sidebar.images':
+      return [idList(args[0], 'projectIds')]
+    case 'threads.resumeInterrupted':
+    case 'threads.dismissInterrupted':
+      return args[0] === undefined || args[0] === null ? [] : [idList(args[0], 'threadIds')]
     case 'files.info':
       return [pathList(args[0]), args[1] === undefined || args[1] === null ? null : str(args[1], 'root', 4096)]
     case 'attachments.info':

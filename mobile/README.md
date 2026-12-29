@@ -1,6 +1,6 @@
-# Alraune for iPhone
+# Alraune for iPhone and Android
 
-Remote control for Alraune on your Macs (Mac mini, MacBook Pro …). No harness runs on the iPhone: the app connects
+Remote control for Alraune on your Macs (Mac mini, MacBook Pro …). No harness runs on the phone: the app connects
 to Alraune on the Macs and shows and controls projects, coordinator chat, threads, decisions and devices there.
 
 Standalone Expo project (SDK 58, expo-router, TypeScript strict), **not** part of a workspace of the desktop repo.
@@ -19,11 +19,35 @@ npm run start        # = expo start
 - **Dev client / own build**: via EAS, not locally in Xcode:
   `eas build --profile development --platform ios`. Run `eas init` once first (there is no `eas.json` and no
   `extra.eas.projectId` yet). Changes to `app.json` (e.g. ATS, Face ID text) only take effect with a new build.
+- **TestFlight**: `APPLE_TEAM_ID=… ./scripts/testflight.sh` on a Mac with Xcode builds the app for the App Store and
+  uploads it to App Store Connect (`--no-upload` only builds). It needs the paid Apple Developer Program, an app entry
+  for `io.spacelane.alraune.ios` in App Store Connect and an account signed in in Xcode or an API key. Your own Macs
+  from `.env.local` are left out on purpose: testers start in demo mode.
 - If Metro behaves oddly: `npx expo start --clear`.
 - Export iOS only: `npx expo export --platform ios`. Web is deliberately off – a browser sends an Origin header,
   which the Mac rejects with 403.
 
 Checks: `npx tsc --noEmit`, `npm run lint`, `npx expo-doctor`.
+
+## Android
+
+The same app runs on Android (package `io.spacelane.alraune.android`). What differs:
+
+- `src/i18n/device.android.ts` has the wording for texts that name the iPhone, Face ID or iOS. A new text that names the
+  iPhone needs a line there in both languages.
+- Plain http is allowed for the whole app (`expo-build-properties`, `usesCleartextTraffic`): Android cannot allow it for an
+  IP range, only for host names. The route is still encrypted by Tailscale.
+- Pictures with zoom and videos in the chat run in a WebView page (`ChatMedia.tsx`).
+
+**Installable file (APK)** for handing out directly, without a store:
+
+1. Android SDK (`ANDROID_HOME`) and JDK 17 (`JAVA_HOME`).
+2. The release key in `~/.alraune-android/` with `signing.properties` (`storeFile`, `storePassword`, `keyAlias`,
+   `keyPassword`); read by `plugins/with-release-signing.js`. Never check it in, and keep a backup: phones only accept an
+   update signed with the same key.
+3. Raise `expo.version` and `expo.android.versionCode` in `app.json`; every update needs a higher `versionCode`.
+4. `npm ci && npm run build:apk` → `dist/Alraune-<version>-<versionCode>.apk` (64-bit and 32-bit ARM). Addresses from
+   `.env.local` are left out.
 
 ## Languages
 
@@ -73,6 +97,24 @@ in the foreground. Events trigger a reload of the affected data; `message.delta`
 
 Projects with `lockedByDevice` are currently running on another Mac: input is then off, the app shows
 “Running on X” and offers to switch if X has been added.
+
+## New project
+
+Projects → “New project” browses the folders of a Mac, creates a new folder there if needed and turns the chosen folder
+into a project (`src/app/new-project.tsx`). The Mac only shows folders below the home folder, external drives and places
+that already contain projects. It needs an Alraune on the Mac that knows `projects.folders`; an older one gets a hint.
+
+## Harness and model
+
+The button next to "+" in the input field shows harness, model and effort and opens the choice (`components/EngineSheet.tsx`), as on the desktop:
+
+- Home: coordinator or, without a project, automatic; a fixed harness starts a thread with it.
+- Project: the coordinator's. Its account is only shown, it is set in the project settings on the Mac.
+- Thread: model, effort and account at once, another harness with the next message ("Just this once" or as a rule). This needs
+  `harnessSwitch` in `remote.status`; with an older Mac the other harnesses are locked with a hint, because it would silently ignore the switch.
+- Runa: one choice for all projects of a Mac, also under "Heartbeat". Model and effort need a Mac whose `runa.overview` sends `model`.
+
+Signing in and installing stay on the Mac.
 
 ## Simulator
 
@@ -125,8 +167,20 @@ schedule are removed from the side menu until the interface provides them. Notif
 the app is running and fetching events; real push notifications with the app closed would need APNs and a server.
 Dictation, camera and file picking need a native build (not Expo Go).
 
-Interaction modeled on the Claude iOS app: tab bar at the bottom (Home, Projects, Devices, Library), floating header
+Interaction modeled on the Claude iOS app: tab bar at the bottom (Home, Chats, Projects, Devices, Library), floating header
 buttons (menu/back on the left, New and “…” on the right), side menu with the latest threads.
+
+## Artifacts
+
+An artifact fills the whole screen; only the close button and the pill (request changes, comments, share, “…”) float above
+it. The area behind them and the status bar take the page's own background color. Markdown documents get the app's reading
+layout (large title, chips, sections that fold up, scrolling tables) by script in the WebView, so documents saved by any
+version of Alraune look the same: `src/lib/artifactPage.ts`. Under “…” → Versions, a tap shows an older version; when a
+newer one arrives while the artifact is open, a bar offers it instead of replacing the page.
+
+Share (`components/ShareArtifactSheet.tsx`) offers a read link (7 days) and the file formats of the desktop's download menu. The
+Mac builds the file or link, then the phone's share sheet opens, on the iPhone with “Save to Files”. A Mac without
+`remote.artifact.options` gets the hint to update.
 
 ## Structure
 
@@ -137,16 +191,37 @@ src/
   theme/      light/dark tokens from the screen design, useTheme()
   i18n/       index.ts (t, tn, setLocale, localeTag – copy of the desktop module), de.ts (German catalog)
   components/ ui.tsx (building blocks), Screen (header), TabBar, Composer, Drawer, Sheet, Messages, BrandMark,
-              ArtifactThumb, FormSheet, SettingsPage (building blocks of the settings pages), ThreadSheets (model, move),
-              ThreadList (threads of all Macs for the sidebar and “All threads”)
-  app/        (tabs)/ with _layout, index (home), projects, devices, library;
+              ArtifactThumb, FormSheet, SheetPage (frame of modal screens), SettingsPage (building blocks of the settings pages), ThreadSheets (harness and model of a thread and of the coordinator, move), EngineSheet (the choice itself),
+              ThreadList (threads of all Macs for the sidebar, “Chats” and “All threads”), SidebarRows (projects, artifacts, interrupted threads),
+              ProjectIcon (symbol, own image or initials as on the desktop)
+  app/        (tabs)/ with _layout, index (home), chats (without a project), projects, devices, library;
               on top in the stack: project/[id], thread/[id], device/[mac], artifact/[id] (full-screen modal),
-              new-thread (sheet), threads (all threads), settings with settings/ (connectors, skills, plugins, routing,
+              new-thread (sheet), new-project (sheet), threads (all threads), settings with settings/ (connectors, skills, plugins, routing,
               usage, permissions, notifications), add-mac (sheet)
-  lib/        brand (mark K1, copy of src/shared/brand.ts), attachments (copy of src/shared/attachments.ts),
+  lib/        artifactPage (page color, document layout), displayFont (headline font for documents), brand (mark K1, copy of src/shared/brand.ts), harnessIcons (harness logos, generated from the desktop's brand-icons.ts by scripts/build-harness-icons.mjs), attachments (copy of src/shared/attachments.ts),
               tool-labels (copy of src/shared/tool-labels.ts), upload (chunked), speech (dictation), thumbs (thumbnail
               cache), notifications (local), afterSheet, format, auth (Face ID), storage, useAction
 ```
 
 Styling inline from the theme tokens (no NativeWind, no `StyleSheet.create`). Add new packages only with
 `npx expo install <package>`.
+
+## Projects as on the desktop
+
+- `state/sidebar.tsx` loads the projects of all Macs and per Mac `sidebar.view` (order, symbols, sorting, pinned and opened artifacts, image
+  versions) once for the whole app; own images only when their version changed (`sidebar.images`), kept in `sidebar.json`.
+- `lib/sidebarOrder.ts` is an exact copy of the desktop's `src/shared/sidebar-order.ts`: `cp src/shared/sidebar-order.ts mobile/src/lib/sidebarOrder.ts`.
+- Several Macs (`lib/sidebar.ts`): Macs count in the order in which they were added. Pinned: first those of the first Mac in its own order, then the
+  next Mac's. Recent items and tasks: all Macs together, last activity first. A project on several Macs appears once and opens on the Mac
+  where it runs. The projects page uses the sorting of the first Mac that tells one.
+- Macs without `sidebar.view` (403): own images via `projects.icons`, otherwise initials; pinned projects by name.
+
+## Runa
+
+- Page "Runa" (`runa.tsx`), opened from the sidebar, not from the tab bar: one Mac at a time, what she says, what needs you, one leaf per project, input field to her. `runa-project.tsx` is her page in a
+  project (button in the chat header), `runa-task.tsx` gives or changes a task, `runa-heartbeat.tsx` shows her looks and settings.
+- `lib/runa.ts` holds labels, speech and moods as on the desktop; `components/runa/RunaMessage.tsx` shows her messages in the project chat.
+- The figure is the desktop's: `node mobile/scripts/build-runa-figure.mjs` (repo root) packs `figure.js` with three.js into `components/runa/figurePage.ts`
+  for a WebView. `tests/mobile-runa.test.ts` fails if it is outdated. Until it is drawn, and whenever 3D is not available, a picture stands there.
+- Macs that do not know her channels answer 403: the page says so, the button in the project is missing.
+- Long press on a thread opens its menu with "Delete"; the Mac says beforehand what would be lost.

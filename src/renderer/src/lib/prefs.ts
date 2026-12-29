@@ -1,5 +1,6 @@
 // Local UI settings (localStorage) with a subscription hook: appearance, sorting, reactions, groups.
 import { useSyncExternalStore } from 'react'
+import type { ProjectSort } from '@shared/sidebar-order'
 
 const PREFIX = 'leitstand.'
 const listeners = new Map<string, Set<() => void>>()
@@ -55,6 +56,8 @@ export const PREF = {
   /** Font size of the sidebar in px (lib/fontSize.ts). */
   sidebarSize: 'sidebarSize',
   projectOrder: 'projectOrder',
+  /** Project id → chosen symbol (components/project-symbols.ts). */
+  projectSymbols: 'projectSymbols',
   projectUnread: 'projectUnread',
   /** Per project: time of the latest unread thread that was already there while the project was open (lib/statusDots.ts). */
   projectSeen: 'projectSeen',
@@ -100,4 +103,4 @@ export function clampFontSize(kind: FontSizeKind, value: unknown): number {
   return Math.min(f.max, Math.max(f.min, Math.round(value)))
 }
 
-export type ProjectSort = 'updated' | 'created' | 'alpha'
+export type { ProjectSort }

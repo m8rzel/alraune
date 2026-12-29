@@ -1,5 +1,5 @@
 // Threads of a project, opened from the coordinator chat (list button at the top right), laid out like in Claude:
-// artifact previews in a row at the top, then collapsible groups "Waiting for you", "In progress", "Ready for review", "Inactive".
+// artifact previews in a row at the top, then the desktop's groups (lib/sidebarOrder.ts), collapsible.
 import { useState } from 'react'
 import { Pressable, ScrollView, TextInput, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
@@ -7,43 +7,38 @@ import { ChevronDown, ChevronRight, CircleDashed, Copy, Search, X } from 'lucide
 import type { Artifact, Thread } from '@/api/contract'
 import { THREAD_STATUS_LABELS } from '@/api/contract'
 import { ArtifactCard } from '@/components/ArtifactThumb'
+import { ProjectIcon } from '@/components/ProjectIcon'
 import { FloatButton, Header, Screen } from '@/components/Screen'
-import { Display, Dot, Empty, Loading, Notice, Txt } from '@/components/ui'
+import { ThreadMenu } from '@/components/ThreadMenu'
+import { Display, Dot, Empty, HarnessBadge, Loading, Notice, Txt } from '@/components/ui'
 import { needsYou, relTime, threadDot } from '@/lib/format'
+import { GROUP_ORDER, STATUS_GROUP, type StatusGroup } from '@/lib/sidebarOrder'
+import { useStableOrder } from '@/lib/stableOrder'
 import { useMacData } from '@/state/data'
+import { useSidebar } from '@/state/sidebar'
 import { fonts, useTheme } from '@/theme'
 import { t, tn } from '@/i18n'
 
-type GroupId = 'waiting' | 'running' | 'review' | 'inactive'
-
-function groupOf(th: Thread): GroupId {
-  if (needsYou(th.status)) return 'waiting'
-  if (th.status === 'running' || th.status === 'queued') return 'running'
-  if (th.status === 'review') return 'review'
-  return 'inactive'
-}
-
-const GROUPS: { id: GroupId; label: string }[] = [
-  { id: 'waiting', label: 'Waiting for you' },
-  { id: 'running', label: 'In progress' },
-  { id: 'review', label: 'Ready for review' },
-  { id: 'inactive', label: 'Inactive' },
-]
+const GROUP_LABELS: Record<StatusGroup, string> = { needs: 'Needs you', running: 'In progress', review: 'Ready for review', reminder: 'Reminder set', done: 'Resolved' }
 
 export default function ProjectThreadsScreen() {
   const { c } = useTheme()
   const { id, mac } = useLocalSearchParams<{ id: string; mac: string }>()
   const threads = useMacData<Thread[]>(mac, `threads:${id}`, (tr) => tr.call('threads.list', id), (e) => e.type === 'thread.updated' && e.projectId === id)
   const artifacts = useMacData<Artifact[]>(mac, `artifacts:${id}`, (tr) => tr.call('artifacts.list', id), (e) => e.type === 'chat.changed' && e.projectId === id)
+  const project = useSidebar().macs.find((m) => m.macId === mac)?.projects.find((p) => p.id === id)
   const [searching, setSearching] = useState(false)
   const [q, setQ] = useState('')
-  const [closed, setClosed] = useState<Record<string, boolean>>({})
+  const [picked, setPicked] = useState<Thread | null>(null)
+  const [closed, setClosed] = useState<Record<string, boolean>>({ reminder: true, done: true })
   const toggle = (k: string) => setClosed((prev) => ({ ...prev, [k]: !prev[k] }))
 
   const needle = q.trim().toLowerCase()
-  const list = [...(threads.data ?? [])]
-    .filter((th) => !needle || th.title.toLowerCase().includes(needle) || (th.stepText ?? '').toLowerCase().includes(needle))
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+  const list = useStableOrder(
+    [...(threads.data ?? [])].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+    (th) => th.id,
+    (th) => th.status === 'running' || th.status === 'queued'
+  ).filter((th) => !needle || th.title.toLowerCase().includes(needle) || (th.stepText ?? '').toLowerCase().includes(needle))
   const arts = [...(artifacts.data ?? [])].filter((a) => !needle || a.title.toLowerCase().includes(needle)).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   const artCount = (threadId: string) => (artifacts.data ?? []).filter((a) => a.threadId === threadId).length
 
@@ -56,6 +51,8 @@ export default function ProjectThreadsScreen() {
       header={
         <Header
           nav="back"
+          title={project?.name}
+          icon={project ? <ProjectIcon macId={mac} id={id} name={project.name} color={project.color} size={20} /> : null}
           right={
             <FloatButton
               icon={searching ? <X size={19} color={c.ink} strokeWidth={1.9} /> : <Search size={19} color={c.ink} strokeWidth={1.9} />}
@@ -106,19 +103,20 @@ export default function ProjectThreadsScreen() {
         </View>
       ) : null}
 
-      {GROUPS.map((g) => {
-        const items = list.filter((th) => groupOf(th) === g.id)
+      {GROUP_ORDER.map((g) => {
+        const items = list.filter((th) => (STATUS_GROUP[th.status] ?? 'running') === g)
         if (!items.length) return null
         return (
-          <View key={g.id} style={{ gap: 4 }}>
-            <GroupHeader label={`${t(g.label)} · ${items.length}`} open={!closed[g.id]} onPress={() => toggle(g.id)} />
-            {!closed[g.id] ? items.map((th) => <ThreadItem key={th.id} th={th} artifacts={artCount(th.id)} onPress={() => openThread(th)} />) : null}
+          <View key={g} style={{ gap: 4 }}>
+            <GroupHeader label={`${t(GROUP_LABELS[g])} · ${items.length}`} open={!closed[g] || !!needle} onPress={() => toggle(g)} />
+            {!closed[g] || needle ? items.map((th) => <ThreadItem key={th.id} th={th} artifacts={artCount(th.id)} onPress={() => openThread(th)} onLongPress={() => setPicked(th)} />) : null}
           </View>
         )
       })}
 
       {threads.loading && !threads.data ? <Loading /> : null}
       {threads.data && !list.length && !arts.length ? <Empty text={needle ? t('No thread found.') : t('No threads in this project yet.')} /> : null}
+      <ThreadMenu target={picked && { thread: picked, macId: mac }} onClose={() => setPicked(null)} />
     </Screen>
   )
 }
@@ -136,13 +134,15 @@ function GroupHeader({ label, open, onPress }: { label: string; open: boolean; o
   )
 }
 
-function ThreadItem({ th, artifacts, onPress }: { th: Thread; artifacts: number; onPress: () => void }) {
+function ThreadItem({ th, artifacts, onPress, onLongPress }: { th: Thread; artifacts: number; onPress: () => void; onLongPress: () => void }) {
   const { c } = useTheme()
   const dot = threadDot(th)
   const line = th.stepText || t(THREAD_STATUS_LABELS[th.status])
   return (
     <Pressable
       onPress={onPress}
+      onLongPress={onLongPress}
+      accessibilityHint={t('Long press for more options')}
       accessibilityRole="button"
       accessibilityLabel={[th.title, th.unread ? t('unread') : null, t(THREAD_STATUS_LABELS[th.status]), relTime(th.updatedAt), artifacts ? tn(artifacts, '{count} artifact', '{count} artifacts') : null].filter(Boolean).join(', ')}
       style={({ pressed }) => ({ flexDirection: 'row', gap: 12, paddingVertical: 10, opacity: pressed ? 0.6 : 1 })}
@@ -151,10 +151,11 @@ function ThreadItem({ th, artifacts, onPress }: { th: Thread; artifacts: number;
         {dot === 'none' ? <CircleDashed size={18} color={c.muted} strokeWidth={1.8} /> : <Dot kind={dot} size={10} />}
       </View>
       <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 10 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <Txt size={17} weight={needsYou(th.status) ? 'semibold' : 'regular'} lines={1} style={{ flex: 1 }}>
             {th.title}
           </Txt>
+          <HarnessBadge harness={th.harness} size={18} />
           <Txt size={14} color={c.muted}>
             {relTime(th.updatedAt)}
           </Txt>

@@ -29,6 +29,12 @@ export interface Palette {
   dangerBg: string
   code: string
   scrim: string
+  /** Runa: lilac like the figure, only in her views (as --c-runa* on the desktop) */
+  runa: string
+  runa2: string
+  runaLine: string
+  runaInk: string
+  runaBar: string
   shadowColor: string
   shadowOpacity: number
 }
@@ -61,6 +67,11 @@ export const light: Palette = {
   dangerBg: '#fdf2f2',
   code: '#f0f0f2',
   scrim: 'rgba(17,17,19,0.32)',
+  runa: '#f1eefb',
+  runa2: '#e2dbf7',
+  runaLine: '#9d8fe0',
+  runaInk: '#5a45b5',
+  runaBar: '#b6a8ea',
   shadowColor: '#000000',
   shadowOpacity: 0.1,
 }
@@ -93,6 +104,11 @@ export const dark: Palette = {
   dangerBg: 'rgba(240,82,79,0.1)',
   code: '#1f1f23',
   scrim: 'rgba(0,0,0,0.55)',
+  runa: '#27233a',
+  runa2: '#3a3358',
+  runaLine: '#7c68d6',
+  runaInk: '#b9a9f5',
+  runaBar: '#6d5cb0',
   shadowColor: '#000000',
   shadowOpacity: 0.55,
 }

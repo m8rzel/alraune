@@ -13,6 +13,9 @@ android/
 .kotlin/
 *.orig.*
 *.jks
+*.keystore
+*.apk
+*.aab
 *.p8
 *.p12
 *.key

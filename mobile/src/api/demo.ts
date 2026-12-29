@@ -6,13 +6,23 @@ import type {
   Decision,
   Device,
   EventsResponse,
+  FolderListing,
+  CoordinatorChoice,
+  HarnessId,
   HarnessInfo,
   Hello,
   Message,
   Project,
+  RunaLogEntry,
+  RunaLogKind,
+  RunaMandate,
+  RunaMandateInput,
+  RunaMessageMeta,
+  RunaOverview,
   RemoteChannel,
   RemoteEvent,
   RemoteStatus,
+  SidebarView,
   StartThreadInput,
   Thread,
   ArtifactComment,
@@ -23,6 +33,7 @@ import type {
   SkillView,
 } from './contract'
 import { INBOX_LABEL, INBOX_PROJECT_ID } from './contract'
+import { DEMO_LOGO } from './demoLogo'
 import { t } from '@/i18n'
 import { RemoteCallError, type Args, type PollOptions, type Result, type Transport } from './transport'
 
@@ -30,6 +41,9 @@ export const DEMO_MACS = [
   { id: 'demo-mac-mini', name: 'Mac mini', address: '100.84.12.7' },
   { id: 'demo-macbook-pro', name: 'MacBook Pro', address: '100.84.12.3' },
 ] as const
+
+const DEMO_HOME = '/Users/demo'
+const DEMO_FOLDERS = `${DEMO_HOME}/Projects`
 
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
 let idCounter = 0
@@ -43,6 +57,11 @@ interface World {
   checklist: ChecklistItem[]
   decisions: Decision[]
   artifacts: Artifact[]
+  sidebar: Omit<SidebarView, 'images'>
+  /** Project id → own image */
+  images: Record<string, string>
+  /** Threads that were interrupted and do not continue by themselves */
+  interrupted: string[]
   /** Text that arrives piece by piece "live" in the running thread. */
   live: { threadId: string; messageId: string; chunks: string[] } | null
 }
@@ -73,6 +92,8 @@ function macMiniWorld(): World {
     status: { deviceName: 'Mac mini', appVersion: '0.9.2', platform: 'macOS 27', cpuPercent: 34, memUsedGb: 18, memTotalGb: 32 },
     projects: [
       { id: P, name: 'alraune', color: '#3e63ff', pinned: true, archived: false, lockedByDevice: null, updatedAt: ago(4) },
+      { id: 'p-podcast', name: 'Podcast', color: '#f5a524', pinned: true, archived: false, lockedByDevice: null, updatedAt: ago(60 * 30) },
+      { id: 'p-recipes', name: 'Family recipes', color: '#bf2b28', pinned: false, archived: false, lockedByDevice: null, updatedAt: ago(60 * 50) },
       { id: S, name: 'website', color: '#2fbf71', pinned: false, archived: false, lockedByDevice: null, updatedAt: ago(60 * 26) },
     ],
     threads: [
@@ -82,6 +103,8 @@ function macMiniWorld(): World {
       thread({ id: 't-art', projectId: P, title: t('Artifacts per document type'), status: 'done', harness: 'claude-code', model: 'opus', createdAt: ago(60 * 30), updatedAt: ago(60 * 28) }),
       thread({ id: 't-coord', projectId: P, title: t('Coordinator without thread IDs'), status: 'done', harness: 'gemini', createdAt: ago(60 * 50), updatedAt: ago(60 * 49) }),
       thread({ id: 't-landing', projectId: S, title: t('Landing page: update prices'), status: 'done', harness: 'claude-code', model: 'sonnet', createdAt: ago(60 * 27), updatedAt: ago(60 * 26) }),
+      thread({ id: 't-gift', projectId: INBOX_PROJECT_ID, title: t('Birthday present for Mia'), status: 'done', harness: 'claude-code', model: 'sonnet', createdAt: ago(60 * 3), updatedAt: ago(60 * 3) }),
+      thread({ id: 't-pasta', projectId: INBOX_PROJECT_ID, title: t('Pasta for eight people'), status: 'done', harness: 'claude-code', model: 'sonnet', createdAt: ago(60 * 75), updatedAt: ago(60 * 75) }),
       thread({ id: 't-blog', projectId: S, title: t('Tailscale blog post'), status: 'stopped', harness: 'opencode', createdAt: ago(60 * 28), updatedAt: ago(60 * 27) }),
     ],
     messages: [
@@ -97,8 +120,24 @@ function macMiniWorld(): World {
       msg({ id: 'tm4', projectId: P, threadId: 't-mobile', role: 'user', content: t('Please also show the “Mac asleep” state.'), createdAt: ago(3) }),
       msg({ id: 'tm5', projectId: P, threadId: 't-mobile', role: 'thread', content: t('The screens are done. Now I’m writing down how the app connects via the sync server and Tailscale.'), createdAt: ago(2) }),
       msg({ id: 'ts1', projectId: P, threadId: 't-share', role: 'thread', content: t('The share dialog now clearly shows at the top whether and with whom the project is shared. Ready for review.'), createdAt: ago(20) }),
+      msg({ id: 'tg1', projectId: INBOX_PROJECT_ID, threadId: 't-gift', role: 'user', content: t('What do I give a ten-year-old who loves dinosaurs?'), createdAt: ago(60 * 3 + 1) }),
+      msg({ id: 'tg2', projectId: INBOX_PROJECT_ID, threadId: 't-gift', role: 'thread', content: t('A fossil dig kit is a safe choice: she uncovers the skeleton herself and can put it on the shelf afterwards.'), createdAt: ago(60 * 3) }),
+      msg({ id: 'tp1', projectId: INBOX_PROJECT_ID, threadId: 't-pasta', role: 'user', content: t('How much pasta do I need for eight people?'), createdAt: ago(60 * 75 + 1) }),
+      msg({ id: 'tp2', projectId: INBOX_PROJECT_ID, threadId: 't-pasta', role: 'thread', content: t('About one kilogram of dry pasta, so 125 g per person as a main course.'), createdAt: ago(60 * 75) }),
+      msg({ id: 'tb1', projectId: S, threadId: 't-blog', role: 'user', content: t('Write a blog post about working on the road with Tailscale.'), createdAt: ago(60 * 28) }),
+      msg({ id: 'tb2', projectId: S, threadId: 't-blog', role: 'system', kind: 'status', content: t('Interrupted because Alraune was closed.'), meta: { interrupted: true }, createdAt: ago(60 * 27) }),
       msg({ id: 's1', projectId: S, role: 'user', content: t('Switch the prices on the landing page to 2027.'), createdAt: ago(60 * 27) }),
       msg({ id: 's2', projectId: S, role: 'coordinator', content: t('Done, the new prices are on main.'), createdAt: ago(60 * 26) }),
+      msg({
+        id: 's3', projectId: S, role: 'coordinator', content: t('One price is still old.'), createdAt: ago(20),
+        meta: {
+          runa: {
+            verdict: 'back', headline: t('One price is still old.'), text: t('I read the page like someone who has never seen it.'),
+            objections: [{ text: t('The footer still says 2026.'), evidence: 'src/footer.html:12' }],
+            toCoordinator: t('Please change the footer.'), handedOver: false, goalProposal: '', role: 'customer', harness: 'codex', called: true,
+          } satisfies RunaMessageMeta,
+        },
+      }),
     ],
     checklist: [
       { id: 'c1', threadId: 't-mobile', position: 1, text: t('Feature scope captured'), state: 'done' },
@@ -124,6 +163,21 @@ function macMiniWorld(): World {
         createdAt: ago(4),
       },
     ],
+    // As dragged on the desktop: not by name and not by last activity
+    sidebar: {
+      order: ['p-podcast', P],
+      symbols: { 'p-podcast': 'music', [S]: 'globe' },
+      sort: 'updated',
+      unread: [],
+      seen: {},
+      opened: [
+        { key: 'a-quota', title: 'Kontingent-Dashboard', projectId: P, type: 'design', at: ago(60 * 3) },
+        { key: 'a-press', title: t('Press release 2027'), projectId: S, type: 'document', at: ago(60 * 27) },
+      ],
+      pins: [{ key: 'a-sync', title: t('Sync architecture'), projectId: P, type: 'document', at: ago(60 * 48) }],
+    },
+    images: { [P]: DEMO_LOGO },
+    interrupted: ['t-blog'],
     artifacts: [
       { id: 'a-quota', projectId: P, threadId: null, title: 'Kontingent-Dashboard', kind: 'html', version: 4, createdAt: ago(60 * 3) },
       { id: 'a-screens', projectId: P, threadId: 't-mobile', title: t('Alraune Mobile – screens'), kind: 'html', version: 3, createdAt: ago(6) },
@@ -151,7 +205,7 @@ function macBookWorld(): World {
   return {
     status: { deviceName: 'MacBook Pro', appVersion: '0.9.2', platform: 'macOS 27', cpuPercent: 71, memUsedGb: 11, memTotalGb: 24 },
     projects: [
-      { id: D, name: 'shop-backend', color: '#bf2b28', pinned: false, archived: false, lockedByDevice: null, updatedAt: ago(3) },
+      { id: D, name: 'shop-backend', color: '#bf2b28', pinned: true, archived: false, lockedByDevice: null, updatedAt: ago(3) },
       { id: N, name: 'fotostudio', color: '#8a5cf6', pinned: false, archived: false, lockedByDevice: null, updatedAt: ago(41) },
       // Currently running on the Mac mini: read-only here, the app offers to switch
       { id: 'p-alraune', name: 'alraune', color: '#3e63ff', pinned: true, archived: false, lockedByDevice: 'Mac mini', updatedAt: ago(60 * 6) },
@@ -191,6 +245,9 @@ function macBookWorld(): World {
         createdAt: ago(9),
       },
     ],
+    sidebar: { order: ['p-shop', 'p-alraune'], symbols: { 'p-foto': 'sparkles' }, sort: 'updated', unread: [], seen: {}, opened: [], pins: [] },
+    images: {},
+    interrupted: [],
     artifacts: [{ id: 'a-expose', projectId: N, threadId: 't-expose', title: 'Exposé Musterhaus', kind: 'file', version: 1, createdAt: ago(60 * 24 * 7) }],
     live: {
       threadId: 't-cart',
@@ -201,7 +258,11 @@ function macBookWorld(): World {
 }
 
 const HARNESSES: HarnessInfo[] = [
-  { id: 'claude-code', label: 'Claude Code', installed: true, status: 'connected', models: ['opus', 'sonnet', 'haiku'] },
+  { id: 'claude-code', label: 'Claude Code', installed: true, status: 'connected', models: ['opus', 'sonnet', 'haiku'],
+    accounts: [
+      { id: 'main', label: 'Max', isDefault: true, status: 'connected', plan: 'Claude Max' },
+      { id: 'team', label: 'Team', isDefault: false, status: 'connected', plan: 'Claude Team' },
+    ] },
   { id: 'codex', label: 'Codex', installed: true, status: 'connected', models: ['gpt-5.5', 'gpt-5.5-mini'] },
   { id: 'gemini', label: 'Gemini', installed: true, status: 'connected', models: ['gemini-3-pro', 'gemini-3-flash'] },
   { id: 'opencode', label: 'OpenCode', installed: true, status: 'not_logged_in', models: [] },
@@ -245,6 +306,52 @@ h1{font-size:22px;margin:0 0 6px}p{color:#5b5f6a;margin:0 0 20px}
 <div class="bars"><div style="height:40%"></div><div style="height:72%"></div><div style="height:58%"></div><div style="height:95%"></div></div></body></html>`
 }
 
+/** Document as the Mac delivers it: plain rendered Markdown, the app adds the reading layout (artifactPage.ts). */
+function demoDocumentHtml(): string {
+  const p = (text: string) => t(text).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body>
+<h2>${t('What this is about')}</h2>
+<p>${p('Your iPhone talks **directly** to Alraune on your Macs. Nothing runs on the phone itself, so your code stays where it is.')}</p>
+<h2>${t('Ways to the Mac')}</h2>
+<table><thead><tr><th>${t('Way')}</th><th>${t('When')}</th><th>${t('Status')}</th></tr></thead><tbody>
+<tr><td>Tailscale</td><td>${t('At home and on the road')}</td><td>${t('works')}</td></tr>
+<tr><td>${t('Sync server')}</td><td>${t('Without Tailscale on the iPhone')}</td><td>${t('planned')}</td></tr></tbody></table>
+<h2>${t('Next steps')}</h2>
+<ul><li><input type="checkbox" disabled checked> ${t('Test the connection over mobile data')}</li><li><input type="checkbox" disabled> ${t('Write down the sync route')}</li></ul>
+</body></html>`
+}
+
+const runaMandate = (m: Partial<RunaMandate> & Pick<RunaMandate, 'projectId' | 'goal'>): RunaMandate => ({
+  role: 'review', persona: '', tone: 'clear', done: [], met: [], rights: 'nudge', maxRounds: 6, round: 0, status: 'active', note: '', lastLookAt: ago(20), createdAt: ago(60 * 24), updatedAt: ago(20), ...m,
+})
+
+function demoRuna(macBook: boolean): RunaOverview {
+  const log = (projectId: string | null, kind: RunaLogKind, text: string, min: number): RunaLogEntry => ({ id: `rl-${projectId}-${min}`, projectId, kind, text, createdAt: ago(min) })
+  const settings = { intervalMinutes: 30, fromHour: 7, toHour: 22, maxRunsPerDay: 20, rights: 'nudge' as const, harness: null, model: null, effort: null }
+  if (macBook) return { settings, mandates: [], log: [], busy: [], nextLookAt: null, runsToday: 0 }
+  const question = t('Should the old prices stay visible for existing customers?')
+  return {
+    settings,
+    mandates: [
+      runaMandate({
+        projectId: 'p-website', role: 'customer', goal: t('Every price on the website is right and easy to find.'), status: 'waiting', note: question, round: 2,
+        done: [t('All prices show 2027'), t('The price page can be read on the phone')], met: [true, false],
+      }),
+      runaMandate({ projectId: 'p-alraune', goal: t('The iPhone app can do everything I need on the go.'), done: [t('Threads can be started and stopped'), t('Decisions work with Face ID')], met: [true, false], round: 1 }),
+    ],
+    log: [
+      log('p-website', 'ask', question, 20),
+      log('p-alraune', 'back', t('The “Mac asleep” state is still missing.'), 50),
+      log('p-alraune', 'idle', '', 80),
+      log('p-website', 'fine', t('The new prices match your list.'), 110),
+      log('p-alraune', 'idle', '', 140),
+    ],
+    busy: [],
+    nextLookAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+    runsToday: 3,
+  }
+}
+
 export class DemoTransport implements Transport {
   readonly kind = 'demo' as const
   private world: World
@@ -271,8 +378,17 @@ export class DemoTransport implements Transport {
     { id: 'pl-game', name: 'gamedev', marketplace: 'claude-plugins', version: '1.1.0', description: t('Skills for game development'), enabled: false, missing: false },
   ]
 
+  private runa: RunaOverview
+  private coordinators = new Map<string, CoordinatorChoice>()
+  private accounts = new Map<string, string>()
+  /** Model noted for a harness switch */
+  private noted = new Map<string, { model: string | null; effort: string | null }>()
+  private goals = new Map<string, string>()
+
   constructor(readonly name: string) {
     this.world = name === 'MacBook Pro' ? macBookWorld() : macMiniWorld()
+    this.runa = demoRuna(name === 'MacBook Pro')
+    for (const m of this.runa.mandates) this.goals.set(m.projectId, m.goal)
   }
 
   async artifactCall(): Promise<unknown> {
@@ -282,7 +398,32 @@ export class DemoTransport implements Transport {
   async artifactPreview(artifactId: string): Promise<{ html: string } | null> {
     const art = this.world.artifacts.find((x) => x.id === artifactId)
     if (!art) return null
-    return { html: demoArtifactHtml(art.title) }
+    return { html: art.kind === 'markdown' ? demoDocumentHtml() : demoArtifactHtml(art.title) }
+  }
+
+  /** Invented folders for "New project"; the Mac's own projects lie in Projects. */
+  private folders = [DEMO_HOME, `${DEMO_HOME}/Desktop`, `${DEMO_HOME}/Documents`, DEMO_FOLDERS, `${DEMO_FOLDERS}/recipes`, `${DEMO_FOLDERS}/recipes/photos`, `${DEMO_FOLDERS}/weather-station`]
+  private folderProjects = new Map<string, string>()
+
+  private folderListing(path: string): FolderListing {
+    if (!this.folderProjects.size)
+      for (const p of this.world.projects) {
+        if (p.lockedByDevice || p.id === INBOX_PROJECT_ID) continue
+        this.folders.push(`${DEMO_FOLDERS}/${p.name}`)
+        this.folderProjects.set(`${DEMO_FOLDERS}/${p.name}`, p.name)
+      }
+    const base = (p: string) => p.slice(p.lastIndexOf('/') + 1)
+    const up = (p: string) => p.slice(0, p.lastIndexOf('/'))
+    const place = (p: string) => ({ name: base(p), path: p })
+    return {
+      ...place(path),
+      parent: path === DEMO_HOME ? null : up(path),
+      project: this.folderProjects.get(path) ?? null,
+      selectable: path !== DEMO_HOME,
+      folders: this.folders.filter((p) => up(p) === path).sort().map((p) => ({ ...place(p), project: this.folderProjects.get(p) ?? null })),
+      more: 0,
+      places: [place(DEMO_HOME), place(DEMO_FOLDERS)],
+    }
   }
 
   private emit(e: RemoteEvent) {
@@ -314,6 +455,31 @@ export class DemoTransport implements Transport {
     const th = this.world.threads.find((x) => x.id === id)
     if (!th) throw new RemoteCallError(t('Thread not found'), 400)
     return th
+  }
+
+  private runaLog(projectId: string | null, kind: RunaLogKind, text: string) {
+    this.runa.log.unshift({ id: newId('rl'), projectId, kind, text, createdAt: new Date().toISOString() })
+  }
+
+  /** She looks for a moment, then `done` runs. */
+  private runaLooks(key: string, done: () => void) {
+    const projectId = key === '*' ? null : key
+    this.runa.busy.push(key)
+    this.emit({ type: 'runa.updated', projectId })
+    setTimeout(() => {
+      // Stopped in the meantime
+      if (!this.runa.busy.includes(key)) return
+      this.runa.busy = this.runa.busy.filter((x) => x !== key)
+      this.runa.runsToday += 1
+      done()
+      this.emit({ type: 'runa.updated', projectId })
+    }, 2500)
+  }
+
+  private mandate(projectId: string): RunaMandate {
+    const m = this.runa.mandates.find((x) => x.projectId === projectId)
+    if (!m) throw new RemoteCallError(t('Runa has no task in this project'), 400)
+    return m
   }
 
   private touchThread(th: Thread, patch: Partial<Thread>) {
@@ -351,6 +517,10 @@ export class DemoTransport implements Transport {
     throw new RemoteCallError(t('Not available in demo mode.'), 404)
   }
 
+  async artifactFile(): Promise<never> {
+    throw new RemoteCallError(t('Not available in demo mode.'), 404)
+  }
+
   async simPicture(): Promise<string> {
     throw new RemoteCallError(t('Not available in demo mode.'), 404)
   }
@@ -364,16 +534,44 @@ export class DemoTransport implements Transport {
     return this.dispatch(channel, args as unknown[]) as Result<C>
   }
 
+  private resume(th: Thread): void {
+    this.world.interrupted = this.world.interrupted.filter((id) => id !== th.id)
+    this.addMessage(msg({ id: newId('m'), projectId: th.projectId, threadId: th.id, role: 'system', kind: 'status', content: t('Continues where it was.'), createdAt: new Date().toISOString() }))
+    this.touchThread(th, { status: 'running', stepText: t('reading your message') })
+  }
+
   private dispatch(channel: RemoteChannel, a: unknown[]): unknown {
     const w = this.world
     const s = (i: number) => String(a[i])
     switch (channel) {
       case 'remote.status': {
         const active = w.threads.filter((th) => ['running', 'queued', 'needs_you', 'review'].includes(th.status))
-        return { ...w.status, runningThreads: active.filter((th) => th.status === 'running').length, activeThreads: active } satisfies RemoteStatus
+        return { ...w.status, runningThreads: active.filter((th) => th.status === 'running').length, activeThreads: active, harnessSwitch: true } satisfies RemoteStatus
       }
       case 'projects.list':
         return w.projects
+      case 'sidebar.view':
+        return { ...w.sidebar, images: Object.fromEntries(Object.keys(w.images).map((id) => [id, 'demo'])) } satisfies SidebarView
+      case 'sidebar.images':
+        return Object.fromEntries((a[0] as string[]).flatMap((id) => (w.images[id] ? [[id, w.images[id]]] : [])))
+      case 'projects.icons':
+        return w.images
+      case 'projects.folders':
+        return this.folderListing(a[0] === null ? DEMO_FOLDERS : s(0))
+      case 'projects.makeFolder': {
+        const path = `${s(0)}/${s(1).trim()}`
+        if (this.folders.includes(path)) throw new RemoteCallError(t('“{name}” already exists here.', { name: s(1).trim() }), 400)
+        this.folders.push(path)
+        return path
+      }
+      case 'projects.addFolder': {
+        const input = a[0] as { path: string; name: string }
+        const p: Project = { id: newId('p'), name: input.name, color: '#5a9e6f', pinned: false, archived: false, lockedByDevice: null, updatedAt: new Date().toISOString() }
+        w.projects.push(p)
+        this.folderProjects.set(input.path, p.name)
+        this.emit({ type: 'projects.changed' })
+        return p
+      }
       case 'inbox.ensure': {
         let inbox = w.projects.find((p) => p.id === INBOX_PROJECT_ID)
         if (!inbox) {
@@ -423,7 +621,8 @@ export class DemoTransport implements Transport {
       case 'threads.get': {
         const th = this.thread(s(0))
         return {
-          thread: th,
+          // A new object like from a Mac, otherwise the views do not notice the change
+          thread: { ...th },
           messages: w.messages.filter((m) => m.threadId === th.id),
           checklist: w.checklist.filter((c) => c.threadId === th.id).sort((x, y) => x.position - y.position),
           decisions: w.decisions.filter((d) => d.threadId === th.id),
@@ -461,7 +660,9 @@ export class DemoTransport implements Transport {
         const th = this.thread(s(0))
         this.assertUnlocked(th.projectId)
         this.addMessage(msg({ id: newId('m'), projectId: th.projectId, threadId: th.id, role: 'user', content: s(1), createdAt: new Date().toISOString() }))
-        this.touchThread(th, { status: 'running', stepText: t('reading your message') })
+        const to = (a[2] as { harness?: HarnessId } | undefined)?.harness
+        const model = to ? this.noted.get(th.id) : undefined
+        this.touchThread(th, { status: 'running', stepText: t('reading your message'), ...(to ? { harness: to, model: model?.model ?? null, effort: model?.effort ?? null } : {}) })
         return null
       }
       case 'threads.stop': {
@@ -469,11 +670,123 @@ export class DemoTransport implements Transport {
         this.touchThread(th, { status: 'stopped', stepText: null })
         return null
       }
+      case 'threads.resume': {
+        const th = this.thread(s(0))
+        this.assertUnlocked(th.projectId)
+        this.resume(th)
+        return null
+      }
+      case 'threads.interruptedNotice': {
+        const threads = w.interrupted
+          .map((id) => this.thread(id))
+          .filter((th) => th.status === 'stopped')
+          .map((th) => ({ threadId: th.id, projectId: th.projectId, projectName: w.projects.find((p) => p.id === th.projectId)?.name ?? '', title: th.title }))
+        return threads.length ? { at: ago(60 * 27), threads } : null
+      }
+      case 'threads.resumeInterrupted': {
+        const list = w.interrupted.map((id) => this.thread(id)).filter((th) => th.status === 'stopped')
+        for (const th of list) this.resume(th)
+        return { resumed: list.length, failed: [] }
+      }
+      case 'threads.dismissInterrupted': {
+        const only = a[0] as string[] | undefined
+        const gone = w.interrupted.filter((id) => !only || only.includes(id)).map((id) => this.thread(id))
+        w.interrupted = w.interrupted.filter((id) => !gone.some((th) => th.id === id))
+        for (const th of gone) this.touchThread(th, {})
+        return null
+      }
       case 'threads.markRead': {
         const th = this.thread(s(0))
         if (th.unread) this.touchThread(th, { unread: false })
         return null
       }
+      case 'threads.deletePreview': {
+        const th = this.thread(s(0))
+        this.assertUnlocked(th.projectId)
+        return { running: th.status === 'running' || th.status === 'queued', unappliedFiles: th.status === 'review' ? 7 : 0 }
+      }
+      case 'threads.delete': {
+        const th = this.thread(s(0))
+        this.assertUnlocked(th.projectId)
+        w.threads = w.threads.filter((x) => x.id !== th.id)
+        w.messages = w.messages.filter((m) => m.threadId !== th.id && m.meta.threadId !== th.id)
+        w.decisions = w.decisions.filter((d) => d.threadId !== th.id)
+        this.emit({ type: 'thread.updated', projectId: th.projectId, threadId: th.id })
+        this.emit({ type: 'chat.changed', projectId: th.projectId })
+        return { trashedFolder: null }
+      }
+      case 'runa.overview':
+        return { ...this.runa, log: [...this.runa.log], busy: [...this.runa.busy], mandates: this.runa.mandates.map((m) => ({ ...m })) }
+      case 'runa.brief':
+        return {
+          goal: this.goals.get(s(0)) ?? null,
+          milestones: this.goals.has(s(0)) ? { done: 2, total: 5 } : { done: 0, total: 0 },
+          decided: null,
+          mandate: this.runa.mandates.find((m) => m.projectId === s(0)) ?? null,
+          heads: { builds: 'claude-code', checks: 'codex' },
+        }
+      case 'runa.ask': {
+        const projectId = s(0)
+        this.assertUnlocked(projectId)
+        this.runaLooks(projectId, () => {
+          const goal = this.goals.get(projectId)
+          const meta: RunaMessageMeta = {
+            verdict: 'back', headline: t('Almost. Two things are missing.'), text: '',
+            objections: [
+              { text: t('The empty state has no way out.'), evidence: t('Checked on the start page') },
+              { text: t('Nobody has tested it without a network yet.'), evidence: t('No test run in the last thread') },
+            ],
+            toCoordinator: t('Please add both.'), handedOver: false, goalProposal: goal ? '' : t('Everything works on the phone without explanation.'),
+            role: this.runa.mandates.find((m) => m.projectId === projectId)?.role ?? null, harness: 'codex', called: true,
+          }
+          this.addMessage(msg({ id: newId('m'), projectId, role: 'coordinator', content: meta.headline, meta: { runa: meta }, createdAt: new Date().toISOString() }))
+          this.emit({ type: 'chat.changed', projectId })
+          this.runaLog(projectId, 'back', meta.headline)
+        })
+        return null
+      }
+      case 'runa.tell':
+        this.runaLog(null, 'question', s(0))
+        this.runaLooks('*', () => this.runaLog(null, 'answer', t('I am only here as an example.\nOnce your Mac is connected, I look after your real projects.')))
+        return null
+      case 'runa.stop':
+        this.runa.busy = this.runa.busy.filter((x) => x !== s(0))
+        this.emit({ type: 'runa.updated', projectId: s(0) })
+        return null
+      case 'runa.handOver':
+      case 'runa.acceptGoal': {
+        const m = w.messages.find((x) => x.id === s(0))
+        const meta = m?.meta.runa as RunaMessageMeta | undefined
+        if (!m || !meta) throw new RemoteCallError(t('Message not found'), 400)
+        if (channel === 'runa.acceptGoal') this.goals.set(m.projectId, meta.goalProposal)
+        m.meta = { ...m.meta, runa: channel === 'runa.handOver' ? { ...meta, handedOver: true } : { ...meta, goalSaved: true } }
+        this.emit({ type: 'chat.changed', projectId: m.projectId })
+        return null
+      }
+      case 'runa.mandate.save': {
+        const input = a[0] as RunaMandateInput
+        this.assertUnlocked(input.projectId)
+        const old = this.runa.mandates.find((m) => m.projectId === input.projectId)
+        const m = runaMandate({ ...old, ...input, met: [], status: 'active', note: '', round: 0 })
+        this.runa.mandates = old ? this.runa.mandates.map((x) => (x === old ? m : x)) : [...this.runa.mandates, m]
+        this.goals.set(m.projectId, m.goal)
+        this.emit({ type: 'runa.updated', projectId: m.projectId })
+        return m
+      }
+      case 'runa.mandate.setActive': {
+        const m = this.mandate(s(0))
+        m.status = a[1] === true ? 'active' : 'paused'
+        this.emit({ type: 'runa.updated', projectId: m.projectId })
+        return { ...m }
+      }
+      case 'runa.mandate.end':
+        this.runa.mandates = this.runa.mandates.filter((m) => m.projectId !== s(0))
+        this.emit({ type: 'runa.updated', projectId: s(0) })
+        return null
+      case 'runa.settings.save':
+        Object.assign(this.runa.settings, a[0])
+        this.emit({ type: 'runa.updated', projectId: null })
+        return { ...this.runa.settings }
       case 'decisions.list':
         return w.decisions.filter((d) => d.projectId === s(0))
       case 'decisions.answer': {
@@ -518,9 +831,26 @@ export class DemoTransport implements Transport {
       }
       case 'threads.setModel': {
         const th = this.thread(s(0))
-        this.touchThread(th, { model: (a[1] as string | null) ?? null, effort: (a[2] as string | null) ?? null })
+        const next = { model: (a[1] as string | null) ?? null, effort: (a[2] as string | null) ?? null }
+        if (a[3] && a[3] !== th.harness) this.noted.set(th.id, next)
+        else this.touchThread(th, next)
         return th
       }
+      case 'accounts.thread':
+        return { 'claude-code': { accountId: this.accounts.get(s(0)) ?? 'main', source: 'thread' } }
+      case 'accounts.setThread':
+        this.accounts.set(s(0), s(2))
+        return null
+      case 'accounts.project':
+        return {}
+      case 'coordinator.effective': {
+        const own = this.coordinators.get(s(0))
+        return { ...(own ?? { harness: 'claude-code', model: null, effort: null }), inherited: !own }
+      }
+      case 'coordinator.set':
+        this.coordinators.set(s(0), a[1] as CoordinatorChoice)
+        this.emit({ type: 'project.updated', projectId: s(0) })
+        return w.projects.find((p) => p.id === s(0))
       case 'threads.moveTargets': {
         const th = this.thread(s(0))
         return w.projects
@@ -563,6 +893,17 @@ export class DemoTransport implements Transport {
         if (art.threadId) this.addMessage(msg({ id: newId('m'), projectId: art.projectId, threadId: art.threadId, role: 'user', content: t('Comment on “{title}”: {body}', { title: art.title, body: c.body }), createdAt: c.createdAt }))
         return c
       }
+      case 'remote.artifact.options':
+        return {
+          formats: [
+            { format: 'html', label: t('HTML file'), description: t('One file, own images and styles embedded') },
+            { format: 'pdf', label: 'PDF', description: t('The page for printing') },
+            { format: 'png', label: 'PNG', description: t('The whole page as an image') },
+          ],
+          link: { blocked: null, external: false, days: 7, live: false },
+        }
+      case 'remote.artifact.link':
+        throw new RemoteCallError(t('Not available in demo mode.'), 400)
       case 'hub.artifacts.thumbnail':
       case 'files.thumbnail':
         return null

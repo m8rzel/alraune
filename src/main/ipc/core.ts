@@ -11,6 +11,7 @@ import { ensureInbox } from '../threads/inbox'
 import { INBOX_PROJECT_ID } from '@shared/types'
 import { chosenProjectsDir } from '../projects/default-dir'
 import { projectIcons, setProjectIcon } from '../projects/icon'
+import { saveSidebarReport, sidebarView, smallProjectImages } from '../projects/sidebar'
 import { hullIds, piecesShownIn } from '../sync/pieces'
 import { t } from '@shared/i18n'
 
@@ -50,6 +51,9 @@ export function registerCoreIpc(): void {
     await setProjectIcon(id, dataUrl)
     emitUi({ type: 'projects.changed' })
   })
+  handle('sidebar.report', saveSidebarReport)
+  handle('sidebar.view', sidebarView)
+  handle('sidebar.images', smallProjectImages)
   handle('projects.pickFolder', async () => {
     const win = BrowserWindow.getFocusedWindow()
     const opts = { properties: ['openDirectory', 'createDirectory'] as Array<'openDirectory' | 'createDirectory'>, title: t('Choose project folder'), defaultPath: chosenProjectsDir(getRepo()) ?? undefined }

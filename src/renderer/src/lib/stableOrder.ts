@@ -3,7 +3,7 @@
 // second, the displayed order stays put; after that the entries move up with a smooth animation (FLIP).
 // Entries that are working at the same time don't overtake each other with every message: they keep their order among themselves.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { keepHeldOrder } from './heldOrder'
+import { keepHeldOrder } from '@shared/sidebar-order'
 
 const REST_MS = 500
 const MOVE_MS = 180

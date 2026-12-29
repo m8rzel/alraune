@@ -171,7 +171,7 @@ export function ReorderProjectsDialog({ onClose }: { onClose: () => void }) {
 /** Icon and color picker (project header, settings). Color in the DB, icon locally. */
 export function SymbolColorPicker({ project, onChanged }: { project: Project; onChanged?: () => void }) {
   const s = useStore()
-  const [symbols, setSymbols] = usePref<Record<string, string>>('projectSymbols', {})
+  const [symbols, setSymbols] = usePref<Record<string, string>>(PREF.projectSymbols, {})
   const current = symbols[project.id]
   const image = useProjectImage(project.id)
   const showsImage = !current && !!image

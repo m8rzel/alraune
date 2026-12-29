@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { keepHeldOrder } from '../src/renderer/src/lib/heldOrder'
+import { keepHeldOrder } from '../src/shared/sidebar-order'
 
 describe('order of entries working at the same time', () => {
   it('two working entries do not swap places when the other one gets a message', () => {
