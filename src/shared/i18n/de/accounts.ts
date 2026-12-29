@@ -6,6 +6,7 @@ export default {
   'The account “{account}” is not signed in': 'Der Account „{account}“ ist nicht angemeldet',
   'This project always uses the account “{account}”. You can change that in the project settings.': 'Dieses Projekt nutzt immer den Account „{account}“. Ändern kannst du das in den Projekteinstellungen.',
   'Continues with the account “{account}”. The chat so far goes to this account with your message.': 'Weiter mit dem Account „{account}“. Der bisherige Chat geht mit deiner Nachricht an diesen Account.',
+  'Continues with your default account “{account}”. The chat so far goes to this account too.': 'Weiter mit deinem Standard-Account „{account}“. Der bisherige Chat geht mit an diesen Account.',
   'Limit reached for “{account}”: {message}': 'Limit erreicht bei „{account}“: {message}',
   'The session could not be continued with this account – starting a new one with a summary of the chat.': 'Die Sitzung ließ sich mit diesem Account nicht fortsetzen – neue Sitzung mit einer Kurzfassung des Chats.',
   'Default account, unless one is fixed in the project settings.': 'Standard-Account, solange in den Projekteinstellungen keiner fest gewählt ist.',

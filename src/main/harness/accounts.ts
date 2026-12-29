@@ -141,6 +141,7 @@ export function setProjectAccount(projectId: string, harness: HarnessId, id: str
   getRepo().setSetting(projectKey(projectId), next)
 }
 
+/** Only for a choice the user made. The account of a mere run belongs into noteThreadRun, otherwise the thread no longer follows the default. */
 export function setThreadAccount(threadId: string, harness: HarnessId, id: string): void {
   checkAccount(harness, id)
   getRepo().setSetting(threadKey(threadId), { ...setting(threadKey(threadId), {}), [harness]: id })
@@ -156,17 +157,9 @@ const isLocal = (projectId: string | null | undefined): boolean => {
   }
 }
 
-function hasThreadSession(threadId: string, harness: HarnessId): boolean {
-  try {
-    return !!getRepo().db.prepare('SELECT 1 FROM thread_sessions WHERE thread_id = ? AND harness = ?').get(threadId, harness)
-  } catch {
-    return false
-  }
-}
-
 /**
- * Order: fixed in the project, then the thread's own account, then the default. A thread that already ran before accounts
- * existed stays on the main account, so a new default does not move old chats to another login.
+ * Order: fixed in the project, then the account the user chose in the thread, then the current default – also for threads
+ * that already ran under another account (their session continues, see manager.ts runOnce).
  * Remote work locations (SSH, Docker) use the login of the target, i.e. always the main account here.
  */
 export function resolveAccount(harness: HarnessId, ctx: { projectId?: string | null; threadId?: string | null; /** coordinator: runs on this computer even if the project's threads do not */ local?: boolean } = {}): ThreadAccount {
@@ -176,7 +169,6 @@ export function resolveAccount(harness: HarnessId, ctx: { projectId?: string | n
   if (ctx.threadId) {
     const own = setting<Partial<Record<HarnessId, string>>>(threadKey(ctx.threadId), {})[harness]
     if (own && hasAccount(harness, own)) return { accountId: own, source: 'thread' }
-    if (!own && hasThreadSession(ctx.threadId, harness)) return { accountId: MAIN_ACCOUNT, source: 'thread' }
   }
   return { accountId: defaultAccount(harness), source: 'default' }
 }
@@ -369,13 +361,14 @@ export const accountDirs = (harness: HarnessId): string[] => (ACCOUNT_HARNESSES.
 
 const lastKey = (threadId: string) => `threads.lastAccount.${threadId}`
 
-export const lastRunAccount = (threadId: string, harness: HarnessId): string => setting<Partial<Record<HarnessId, string>>>(lastKey(threadId), {})[harness] ?? MAIN_ACCOUNT
+/** undefined = no run recorded (never ran, or only before there were several accounts). */
+export const recordedRunAccount = (threadId: string, harness: HarnessId): string | undefined => setting<Partial<Record<HarnessId, string>>>(lastKey(threadId), {})[harness]
+export const lastRunAccount = (threadId: string, harness: HarnessId): string => recordedRunAccount(threadId, harness) ?? MAIN_ACCOUNT
 
-/** Remembers the account of a run and pins the thread to it, so a later change of the default does not move the chat. */
-export function noteThreadRun(threadId: string, harness: HarnessId, chosen: ThreadAccount): void {
-  if (!extraAccounts(harness).length) return
-  if (lastRunAccount(threadId, harness) !== chosen.accountId) getRepo().setSetting(lastKey(threadId), { ...setting(lastKey(threadId), {}), [harness]: chosen.accountId })
-  if (chosen.source === 'default') setThreadAccount(threadId, harness, chosen.accountId)
+/** Remembers the account of a run. This is no choice: the next run follows the default again. */
+export function noteThreadRun(threadId: string, harness: HarnessId, accountId: string): void {
+  if (!extraAccounts(harness).length || recordedRunAccount(threadId, harness) === accountId) return
+  getRepo().setSetting(lastKey(threadId), { ...setting(lastKey(threadId), {}), [harness]: accountId })
 }
 
 /** The login is missing or expired: a fresh session would fail the same way. */

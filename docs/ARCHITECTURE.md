@@ -263,17 +263,21 @@ CLI. Alraune never signs in itself and never reads or stores a token.
 - **Shared by links:** settings, skills, plugins, instructions and sessions lead to the main folder (list `SHARED`), checked before
   every run. A real file in place of a link is never replaced; the settings show it as "Has its own settings". `.claude.json`
   holds the login state and stays separate, so threads get the MCP servers from it with the run (`claudeMainMcpServers`).
-- **Which account applies** (`resolveAccount`): fixed in the project, then the thread's own, then the default. A thread is pinned
-  at its first run, so a new default does not move old chats. The coordinator follows project and default. SSH and Docker use
-  the login of the target.
+- **Which account applies** (`resolveAccount`): fixed in the project, then the account the user chose in the thread
+  (`threads.account.<id>`), then the current default. A run is no choice: `noteThreadRun` only records its account
+  (`threads.lastAccount.<id>`), so threads without a choice follow a new default from their next run on. A run in progress keeps
+  its account, and the thread shows that one until it ends. Older versions pinned every thread at its first run; the migration
+  `accounts-1-only-chosen-threads` keeps only entries with a trace of a choice. The coordinator follows project and default.
+  SSH and Docker use the login of the target.
 - **Switching in a thread** applies from the next message and continues the same session. During a run the message is not fed
   into the process; the run is interrupted after the tool step. If the session cannot be continued under the other account, a
   new one starts once with a summary.
 - **Limits and levels per account:** key `accountKey()` (main account = plain harness ID), field `account` in the events
   `harness.limit`, `harness.limit_cleared`, `harness.usage` and `thread.run`. Codex levels come from the shared session logs;
   `noteCodexSession` remembers which account ran a session last.
-- **No automatic switch between accounts:** at a limit the thread offers "Continue with …" buttons. The automatic fallback only
-  goes to other harnesses, as before.
+- **No cycling through accounts:** if the default (or the choice) changed while a run was going and that run hits its limit,
+  the thread continues with the account that applies now (`planAccountFallback`), provided it is signed in and not limited.
+  Otherwise the automatic fallback goes to other harnesses, and the thread offers "Continue with …" buttons.
 - **Checks:** `tests/harness-accounts.test.ts` and `scripts/check-accounts.cjs` (fake CLI). Continuing a session from another
   folder was checked with claude 2.1.355 and codex 0.179.0 against a local stand-in for the API. Not yet checked: two real
   logins and the keychain entries.

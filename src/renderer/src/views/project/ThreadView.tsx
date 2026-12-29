@@ -603,7 +603,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
       return (
         <div key={m.id} className="selectable rounded-xl border border-[#F1D2CD] bg-[#FDF6F5] px-3 py-2.5 read-[13px] text-[#A33A31]">
           {content}
-          {m.id === lastLimitId && !there && <LimitAccounts message={m} harness={harness.data} fixed={accounts.data} onPick={continueWith} />}
+          {m.id === lastLimitId && !there && <LimitAccounts message={m} current={th.harness} harness={harness.data} fixed={accounts.data} onPick={continueWith} />}
         </div>
       )
     // Task or message from the coordinator: as input on the right, marked, with the user's words to expand

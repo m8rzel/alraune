@@ -24,7 +24,7 @@ import { refreshExpiringTokens } from '../hub/connector-oauth'
 import { getActiveConnectors, adoptDraftConnectors } from '../hub/connectors'
 import { activeSkills, adoptDraftSkills, skillsContextNote } from '../hub/skills'
 import { activePlugins, adoptDraftPlugins, managedPluginIds } from '../hub/plugins'
-import { MAIN_ACCOUNT } from '@shared/api/harness-accounts'
+import { MAIN_ACCOUNT, type ThreadAccount } from '@shared/api/harness-accounts'
 import { assertLocationSupported, type HarnessEvent, type HarnessRun, type HarnessRunInput, type ToolImage, type WorkLocation, workLocationFor } from '../harness/types'
 import { connectorProxyUrl, getMcpEndpoint, releaseMcpThread, reserveMcpThread } from '../mcp/endpoint'
 import { availabilityForLocation, clearHarnessLimit, getHarnessAvailability, harnessLimitedUntil, markHarnessLimited } from '../routing/availability'
@@ -718,10 +718,19 @@ export function warmRunCount(): number {
   return HARNESS_IDS.reduce((n, id) => n + (getAdapter(id).warmCount?.() ?? 0), 0)
 }
 
-/** Was another account chosen for the thread since its process started? */
+/** Was another account chosen for the thread since its process started? A new default does not count: it waits for the next run. */
 function accountSwitched(ar: ActiveRun): boolean {
   const t = ar.accountId === null ? null : getRepo().getThread(ar.threadId)
-  return !!t && resolveAccount(t.harness, { projectId: t.projectId, threadId: t.id }).accountId !== ar.accountId
+  if (!t) return false
+  const next = resolveAccount(t.harness, { projectId: t.projectId, threadId: t.id })
+  return next.source !== 'default' && next.accountId !== ar.accountId
+}
+
+/** Account to show for a thread: the one the next message uses. While a run follows the default, that is the account it runs under. */
+export function currentThreadAccount(t: Thread, harness: HarnessId): ThreadAccount {
+  const next = resolveAccount(harness, { projectId: t.projectId, threadId: t.id })
+  const running = harness === t.harness ? active.get(t.id)?.accountId : null
+  return running && next.source === 'default' ? { ...next, accountId: running } : next
 }
 
 /** Is a thread running with this account? */
@@ -809,9 +818,17 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   /** Only recorded for additional accounts: without the field, limits and usage count for the main account. */
   const accountMeta = accountId === MAIN_ACCOUNT ? {} : { account: accountId }
   const withAccounts = location.kind === 'local' && extraAccounts(t.harness).length > 0
-  const accountChanged = withAccounts && !!resumeSessionId && lastRunAccount(t.id, t.harness) !== accountId
-  if (accountChanged) statusLine(t, tr('Continues with the account “{account}”. The chat so far goes to this account with your message.', { account: accountLabel(t.harness, accountId) }), { account: accountId })
-  if (location.kind === 'local') noteThreadRun(t.id, t.harness, chosen)
+  const prevAccount = lastRunAccount(t.id, t.harness)
+  const accountChanged = withAccounts && !!resumeSessionId && prevAccount !== accountId
+  if (accountChanged)
+    statusLine(
+      t,
+      chosen.source === 'default'
+        ? tr('Continues with your default account “{account}”. The chat so far goes to this account too.', { account: accountLabel(t.harness, accountId) })
+        : tr('Continues with the account “{account}”. The chat so far goes to this account with your message.', { account: accountLabel(t.harness, accountId) }),
+      { account: accountId }
+    )
+  if (location.kind === 'local') noteThreadRun(t.id, t.harness, accountId)
   ar.accountId = accountId
   // The old process of a crashed app gets its time to end first (if that stays uncertain, only the user starts the thread)
   const leftover = leftoverGone(t.id)
@@ -1105,8 +1122,10 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   }
   finalizeStream()
   ar.run = null
+  ar.accountId = null
   ar.nudge = null
   ar.turnEnded = false
+  const interrupted = ar.interrupting
   ar.interrupting = false
   // Injected but not acknowledged by the CLI: deliver with the next run (at the front, order is kept)
   if (ar.injected.length && !ar.stopping) {
@@ -1164,10 +1183,12 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   // Completion
   const cur = repo.getThread(t.id)!
   if (cur.sessionId) saveThreadSession(t.id, cur.harness, cur.sessionId) // "Last active" timestamp for the handover
+  // No answer under the new account yet (limit, connection, stop): the next run still counts as the switch and may start fresh
+  if (accountChanged && !sawOutput) noteThreadRun(t.id, t.harness, prevAccount)
   if (ar.stopping) return // stopThread sets the status itself
-  // Limit → continue with the next available harness (handover instead of a foreign session)
+  // Limit → the account that applies by now, otherwise the next available harness (handover instead of a foreign session)
   if (limitHit) {
-    const next = await planLimitFallback(cur, opts, limitResetsAt)
+    const next = (await planAccountFallback(cur, opts, accountId, sawOutput)) ?? (await planLimitFallback(cur, opts, limitResetsAt))
     if (next) return { next }
   }
   // Ended from outside: an interruption, not a failure. Also after a result: then background work was still running.
@@ -1182,7 +1203,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   const runFailed = result ? (result as { isError: boolean }).isError : exitCode !== 0 || errors.length > 0
   if (runFailed) for (const m of heldErrors) addMsg({ projectId: t.projectId, threadId: t.id, role: 'system', kind: 'error', content: m })
   // The session may contain parts only the previous account can use: start fresh once, with the history as text
-  if (accountChanged && !sawOutput && !limitHit && !ar.queue.length && (result ? (result as { isError: boolean }).isError : exitCode !== 0) && !errors.concat((result as { text: string } | null)?.text ?? '').some((m) => AUTH_ERROR_RE.test(m))) {
+  if (accountChanged && !sawOutput && !limitHit && !interrupted && (result ? (result as { isError: boolean }).isError : exitCode !== 0) && !errors.concat((result as { text: string } | null)?.text ?? '').some((m) => AUTH_ERROR_RE.test(m))) {
     statusLine(t, tr('The session could not be continued with this account – starting a new one with a summary of the chat.'), { account: accountId })
     return { next: { prompt: opts.prompt, resume: false, history: buildHistorySummary(t.id), tried: opts.tried } }
   }
@@ -1429,6 +1450,19 @@ async function switchHarness(threadId: string, to: HarnessId, reason: string, pr
   })
   repo.addEvent('thread.handover', { from, to, reason, resumed: false, chars: handover.length }, t.projectId, threadId)
   return { resume: false, prompt, history: handover }
+}
+
+/**
+ * After a limit: the run still used an account that no longer applies to the thread (new default or other choice since it
+ * started). Then the same session continues under the current one. Never tries accounts one after the other.
+ */
+async function planAccountFallback(t: Thread, opts: RunOptions, limited: string, sawOutput: boolean): Promise<RunOptions | null> {
+  const ctx = { projectId: t.projectId, threadId: t.id }
+  if (resolveAccount(t.harness, ctx).accountId === limited) return null
+  if (!(await getHarnessAvailability(ctx))[t.harness]?.available) return null
+  // The rest of opts stays: a handover from another harness (history) is not part of the session
+  const next = { ...opts, deliverIds: undefined, reconnects: undefined }
+  return t.sessionId ? { ...next, prompt: sawOutput ? 'Continue where you left off.' : opts.prompt, resume: true } : next
 }
 
 /** After a limit: next available harness per fallback order, prepare the handover. null = none available. */

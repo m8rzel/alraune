@@ -661,7 +661,7 @@ async function runTurn(projectId: string, texts: string[]): Promise<void> {
     if (!run.stopped) res = await attempt(planTurn(projectId, harness, texts.map((x) => x.trim())), true)
   }
   repo.setSetting(lastHarnessKey(projectId), harness)
-  noteThreadRun(`coordinator:${projectId}`, harness, { accountId, source: 'project' })
+  noteThreadRun(`coordinator:${projectId}`, harness, accountId)
   // Session state: it has seen everything up to here (otherwise its own answer would come as an addendum next turn)
   const seen = loadSessions(projectId)[harness]
   if (seen) saveSession(projectId, harness, seen.sessionId)

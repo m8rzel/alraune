@@ -226,11 +226,11 @@ function LoginDialog({ harness, account, onOpen, onClose }: { harness: HarnessId
 }
 
 /** Below the last limit message of a thread: other signed-in accounts of that harness, each as a button. */
-export function LimitAccounts({ message, harness, fixed, onPick }: { message: Message; harness: HarnessInfo[] | undefined; fixed: Partial<Record<HarnessId, ThreadAccount>> | undefined; onPick: (h: HarnessId, accountId: string) => Promise<void> }) {
+export function LimitAccounts({ message, current, harness, fixed, onPick }: { message: Message; /** harness the thread uses now */ current: HarnessId; harness: HarnessInfo[] | undefined; fixed: Partial<Record<HarnessId, ThreadAccount>> | undefined; onPick: (h: HarnessId, accountId: string) => Promise<void> }) {
   const [busy, setBusy] = useState(false)
   const id = message.meta.harness as HarnessId
-  // Already switched, or the project allows only one account
-  if (fixed?.[id]?.accountId !== message.meta.accountId || fixed?.[id]?.source === 'project') return null
+  // Already goes on with another account, or the project allows only one. After the fallback to another harness the way back stays.
+  if (!fixed?.[id] || fixed[id].source === 'project' || (current === id && fixed[id].accountId !== message.meta.accountId)) return null
   const others = (harness?.find((h) => h.id === id)?.accounts ?? []).filter((a) => a.id !== message.meta.accountId && a.status === 'connected')
   if (!others.length) return null
   return (

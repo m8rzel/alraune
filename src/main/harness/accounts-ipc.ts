@@ -8,8 +8,8 @@ import { t } from '@shared/i18n'
 import { emitUi } from '../bus'
 import { getRepo } from '../context'
 import { handle } from '../ipc/handle'
-import { accountInUse, chooseThreadAccount, prewarmThread } from '../threads/manager'
-import { accountEnv, accountLoginCommand, addAccount, codexCredentialArgs, extraAccounts, projectAccounts, removeAccount, renameAccount, resolveAccount, setDefaultAccount, setProjectAccount } from './accounts'
+import { accountInUse, chooseThreadAccount, currentThreadAccount, prewarmThread } from '../threads/manager'
+import { accountEnv, accountLoginCommand, addAccount, codexCredentialArgs, extraAccounts, projectAccounts, removeAccount, renameAccount, setDefaultAccount, setProjectAccount } from './accounts'
 import { LOGIN_COMMANDS } from './login'
 import { openTerminal } from './open-terminal'
 import { getAdapter, recheckHarnesses } from './registry'
@@ -64,7 +64,7 @@ export function registerHarnessAccountsIpc(): void {
     const thread = getRepo().getThread(threadId)
     if (!thread) return {}
     const out: Partial<Record<HarnessId, ThreadAccount>> = {}
-    for (const h of ACCOUNT_HARNESSES) out[h] = resolveAccount(h, { projectId: thread.projectId, threadId })
+    for (const h of ACCOUNT_HARNESSES) out[h] = currentThreadAccount(thread, h)
     return out
   })
   handle('accounts.setThread', (threadId, harness, accountId) => {

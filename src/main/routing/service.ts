@@ -7,7 +7,7 @@ import { emitUi } from '../bus'
 import { getCtx, getRepo } from '../context'
 import { postMessage } from '../coordinator/chat'
 import { syncRoutingDoc } from '../services/memory'
-import { resolveAccount } from '../harness/accounts'
+import { recordedRunAccount, resolveAccount } from '../harness/accounts'
 import { availabilityForLocation, getHarnessAvailability, markHarnessLimited } from './availability'
 import { savedRemoteHarnesses } from '../locations/remote-harness'
 import { applyHarnessPolicy } from '../sync/harness-policy'
@@ -320,7 +320,9 @@ export function recordRoutingFeedback(threadId: string, signal: RoutingSignal, o
   }
   if (signal === 'limit') {
     const h = opts.harness ?? thread.harness
-    markHarnessLimited(h, opts.resetsAt, resolveAccount(h, { projectId: thread.projectId, threadId }).accountId)
+    // The account that ran, not the next one: the default may have changed since. Remote locations always use their own login.
+    const ran = (repo.getProject(thread.projectId)?.location || 'local') === 'local' ? recordedRunAccount(threadId, h) : undefined
+    markHarnessLimited(h, opts.resetsAt, ran ?? resolveAccount(h, { projectId: thread.projectId, threadId }).accountId)
     return `${HARNESS_LABELS[opts.harness ?? thread.harness]} is considered at its limit for now.`
   }
   const rule = dec?.ruleId ? repo.getRule(dec.ruleId) : null

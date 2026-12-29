@@ -16,7 +16,7 @@ export const accountKey = (h: HarnessId, accountId: string = MAIN_ACCOUNT): stri
 export interface HarnessAccountInfo {
   id: string
   label: string
-  /** Used for new threads and the coordinator unless a project or thread says otherwise. */
+  /** Used for the coordinator and all threads unless the project fixes one or the user chose one in the thread. */
   isDefault: boolean
   status: HarnessInfo['status']
   loggedIn: boolean | null
@@ -31,7 +31,7 @@ export interface HarnessAccountInfo {
 
 export interface ThreadAccount {
   accountId: string
-  /** 'project' = fixed in the project settings, the thread cannot switch. */
+  /** 'project' = fixed in the project settings, the thread cannot switch. 'thread' = chosen there by the user. 'default' = follows the default. */
   source: 'project' | 'thread' | 'default'
 }
 

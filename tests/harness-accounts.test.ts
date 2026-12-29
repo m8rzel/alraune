@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import type { HarnessId, HarnessInfo } from '@shared/types'
 import { harnessPickability } from '@shared/harness-pick'
+import { migrate } from '../src/main/db/db'
 import { getRepo, initContext } from '../src/main/context'
 import {
   accountEnv,
@@ -34,7 +35,8 @@ import { AsyncQueue } from '../src/main/harness/util'
 import { setMcpEndpointResolver } from '../src/main/mcp/endpoint'
 import { listQuotas, restoreLimits } from '../src/main/quota/service'
 import { clearHarnessLimit, getHarnessAvailability, harnessLimitedUntil, markHarnessLimited } from '../src/main/routing/availability'
-import { chooseThreadAccount, sendToThread, startThread, waitForThreadIdle } from '../src/main/threads/manager'
+import { recordRoutingFeedback } from '../src/main/routing/service'
+import { chooseThreadAccount, currentThreadAccount, sendToThread, startThread, waitForThreadIdle } from '../src/main/threads/manager'
 
 const keep = { claude: process.env.CLAUDE_CONFIG_DIR, codex: process.env.CODEX_HOME }
 let home: string
@@ -46,6 +48,8 @@ class FakeAdapter implements HarnessAdapter {
   loggedIn = new Map<string, boolean>()
   /** Set: the run waits in an open tool step until it is called. */
   hold: Promise<void> | null = null
+  /** Set: the limit is reported only after this. */
+  limitHold: Promise<void> | null = null
   constructor(
     readonly id: HarnessId,
     readonly midRunInput?: 'stream' | 'after_step'
@@ -66,6 +70,7 @@ class FakeAdapter implements HarnessAdapter {
       } else {
         q.push({ type: 'session', sessionId: input.resumeSessionId ?? `s-${this.id}-${this.inputs.length}` })
         if (what === 'limit') {
+          await this.limitHold
           q.push({ type: 'limit', message: 'usage limit', resetsAt: new Date(Date.now() + 3600_000).toISOString() })
           q.push({ type: 'result', text: 'usage limit', isError: true })
         } else {
@@ -295,20 +300,160 @@ describe('limits per account', () => {
 })
 
 describe('threads', () => {
-  it('keeps the account of a thread when the default changes', async () => {
+  for (const h of ['claude-code', 'codex'] as const)
+    it(`${h}: a thread without a choice follows a new default and keeps its session`, async () => {
+      const fake = h === 'codex' ? codex : claude
+      const p = project()
+      const a = addAccount(h, 'Work')
+      const t = await startThread({ projectId: p.id, title: 'T', prompt: 'one', harness: h })
+      await waitForThreadIdle(t.id)
+      setDefaultAccount(h, a.id)
+      for (const text of ['two', 'three']) {
+        await sendToThread(t.id, text)
+        await waitForThreadIdle(t.id)
+      }
+      expect(fake.inputs.map((i) => [i.account?.id, i.resumeSessionId])).toEqual([[undefined, null], [a.id, `s-${h}-1`], [a.id, `s-${h}-1`]])
+      expect(resolveAccount(h, { projectId: p.id, threadId: t.id })).toEqual({ accountId: a.id, source: 'default' })
+      expect(texts(p.id, t.id).filter((x) => /Standard-Account „Work“/.test(x))).toHaveLength(1)
+      setDefaultAccount(h, 'main')
+      await sendToThread(t.id, 'four')
+      await waitForThreadIdle(t.id)
+      expect(fake.inputs.at(-1)!.account).toBeUndefined()
+    })
+
+  it('a thread from before there were accounts follows the default too', async () => {
     const p = project()
-    const before = await startThread({ projectId: p.id, title: 'T', prompt: 'one', harness: 'claude-code' })
-    await waitForThreadIdle(before.id)
+    const t = await startThread({ projectId: p.id, title: 'T', prompt: 'one', harness: 'claude-code' })
+    await waitForThreadIdle(t.id)
     const a = addAccount('claude-code', 'Work')
     setDefaultAccount('claude-code', a.id)
-    await sendToThread(before.id, 'two')
-    await waitForThreadIdle(before.id)
-    expect(claude.inputs.map((i) => i.account?.id)).toEqual([undefined, undefined])
-    const t = await startThread({ projectId: p.id, title: 'T', prompt: 'three', harness: 'claude-code' })
+    await sendToThread(t.id, 'two')
     await waitForThreadIdle(t.id)
-    expect(claude.inputs.at(-1)!.account).toEqual({ id: a.id, dir: a.dir })
-    setDefaultAccount('claude-code', 'main')
-    expect(resolveAccount('claude-code', { projectId: p.id, threadId: t.id })).toEqual({ accountId: a.id, source: 'thread' })
+    expect(claude.inputs.at(-1)).toMatchObject({ account: { id: a.id }, resumeSessionId: 's-claude-code-1' })
+  })
+
+  it('an account chosen in the thread stays when the default changes', async () => {
+    const p = project()
+    const a = addAccount('claude-code', 'Work')
+    const t = await startThread({ projectId: p.id, title: 'T', prompt: 'one', harness: 'claude-code' })
+    await waitForThreadIdle(t.id)
+    chooseThreadAccount(t.id, 'claude-code', 'main')
+    setDefaultAccount('claude-code', a.id)
+    await sendToThread(t.id, 'two')
+    await waitForThreadIdle(t.id)
+    expect(claude.inputs.at(-1)!.account).toBeUndefined()
+    expect(currentThreadAccount(getRepo().getThread(t.id)!, 'claude-code')).toEqual({ accountId: 'main', source: 'thread' })
+  })
+
+  it('a new default does not touch the run in progress; the thread shows its account until it ends', async () => {
+    const p = project()
+    const a = addAccount('claude-code', 'Work')
+    let release!: () => void
+    claude.hold = new Promise((r) => (release = r))
+    const t = await startThread({ projectId: p.id, title: 'T', prompt: 'one', harness: 'claude-code' })
+    while (!texts(p.id, t.id).includes('step')) await new Promise((r) => setTimeout(r, 5))
+    setDefaultAccount('claude-code', a.id)
+    const shown = () => currentThreadAccount(getRepo().getThread(t.id)!, 'claude-code').accountId
+    expect(shown()).toBe('main')
+    recordRoutingFeedback(t.id, 'limit')
+    expect([!!harnessLimitedUntil('claude-code'), !!harnessLimitedUntil('claude-code', a.id)]).toEqual([true, false])
+    expect((await sendToThread(t.id, 'into the running process')).delivery).toBe('step')
+    release()
+    await waitForThreadIdle(t.id)
+    expect(claude.inputs[0].account).toBeUndefined()
+    expect(texts(p.id, t.id).some((x) => /unterbrochen/.test(x))).toBe(false)
+    expect(shown()).toBe(a.id)
+  })
+
+  const limitDuringRun = async (prepare: (a: string) => void | Promise<void>) => {
+    const p = project()
+    const a = addAccount('claude-code', 'Work')
+    await recheckHarnesses(['claude-code', 'codex'])
+    let release!: () => void
+    claude.limitHold = new Promise((r) => (release = r))
+    claude.behaviour.set('main', 'limit')
+    const t = await startThread({ projectId: p.id, title: 'T', prompt: 'one', harness: 'claude-code' })
+    while (!claude.inputs.length) await new Promise((r) => setTimeout(r, 5))
+    await prepare(a.id)
+    setDefaultAccount('claude-code', a.id)
+    release()
+    await waitForThreadIdle(t.id)
+    return { a, t }
+  }
+
+  it('limit: continues with the default set meanwhile before another harness takes over', async () => {
+    const { a, t } = await limitDuringRun(() => {})
+    expect(claude.inputs.map((i) => [i.account?.id, i.resumeSessionId, i.prompt])).toEqual([[undefined, null, 'one'], [a.id, 's-claude-code-1', 'one']])
+    expect(codex.inputs).toHaveLength(0)
+    expect(getRepo().getThread(t.id)!.harness).toBe('claude-code')
+  })
+
+  it('limit: another harness takes over if the default is at its limit too', async () => {
+    const { t } = await limitDuringRun((id) => markHarnessLimited('claude-code', undefined, id))
+    expect(claude.inputs).toHaveLength(1)
+    expect(codex.inputs).toHaveLength(1)
+    expect(getRepo().getThread(t.id)!.harness).toBe('codex')
+  })
+
+  it('limit, message waiting, session not usable under the new default: starts fresh with the history, then delivers the message', async () => {
+    const p = project()
+    const a = addAccount('codex', 'Work')
+    let release!: () => void
+    codex.limitHold = new Promise((r) => (release = r))
+    codex.behaviour.set('main', 'limit')
+    codex.behaviour.set(a.id, 'broken')
+    const t = await startThread({ projectId: p.id, title: 'T', prompt: 'one', harness: 'codex' })
+    while (!getRepo().getThread(t.id)!.sessionId) await new Promise((r) => setTimeout(r, 5))
+    expect((await sendToThread(t.id, 'waiting')).delivery).toBe('end')
+    setDefaultAccount('codex', a.id)
+    codex.behaviour.set(a.id, 'broken')
+    release()
+    while (codex.inputs.length < 3) await new Promise((r) => setTimeout(r, 5))
+    codex.behaviour.set(a.id, 'ok')
+    await waitForThreadIdle(t.id)
+    expect(codex.inputs.map((i) => [i.account?.id, !!i.resumeSessionId])).toEqual([[undefined, false], [a.id, true], [a.id, false], [a.id, true]])
+    expect(codex.inputs[2].systemContext).toContain('one')
+    expect(codex.inputs[3].prompt).toContain('waiting')
+    expect(claude.inputs).toHaveLength(0)
+  })
+
+  it('a limit in the first run after the switch does not block starting fresh later', async () => {
+    const p = project()
+    const a = addAccount('codex', 'Work')
+    claude.loggedIn.set('main', false)
+    await recheckHarnesses(['claude-code', 'codex'])
+    const t = await startThread({ projectId: p.id, title: 'T', prompt: 'one', harness: 'codex' })
+    await waitForThreadIdle(t.id)
+    setDefaultAccount('codex', a.id)
+    for (const [text, what] of [['two', 'limit'], ['three', 'broken']] as const) {
+      codex.behaviour.set(a.id, what)
+      await sendToThread(t.id, text)
+      await waitForThreadIdle(t.id)
+    }
+    expect(codex.inputs.map((i) => !!i.resumeSessionId)).toEqual([false, true, true, false])
+    expect(codex.inputs.at(-1)!.systemContext).toContain('one')
+  })
+
+  it('entries of older versions: only accounts with a trace of a choice stay', () => {
+    const repo = getRepo()
+    const p = project()
+    const [auto, switched, pending, both] = ['auto', 'switched', 'pending', 'both'].map((title) => repo.createThread({ projectId: p.id, title, harness: 'claude-code' }).id)
+    const status = (threadId: string, account: string) => repo.addMessage({ projectId: p.id, threadId, role: 'system', kind: 'status', content: 'x', meta: { account } })
+    const set = (id: string, own: object, last?: object) => {
+      repo.setSetting(`threads.account.${id}`, own)
+      if (last) repo.setSetting(`threads.lastAccount.${id}`, last)
+    }
+    set(auto, { 'claude-code': 'main' })
+    set(switched, { 'claude-code': 'acc_a' }, { 'claude-code': 'acc_a' })
+    status(switched, 'acc_a')
+    set(pending, { 'claude-code': 'acc_a' })
+    set(both, { 'claude-code': 'acc_a', codex: 'acc_b' }, { 'claude-code': 'acc_a', codex: 'acc_b' })
+    status(both, 'acc_b')
+    repo.db.prepare("DELETE FROM applied_migrations WHERE name = 'accounts-1-only-chosen-threads'").run()
+    migrate(repo.db)
+    const own = (id: string) => repo.getSetting(`threads.account.${id}`, null)
+    expect([auto, switched, pending, both].map(own)).toEqual([null, { 'claude-code': 'acc_a' }, { 'claude-code': 'acc_a' }, { codex: 'acc_b' }])
+    expect(repo.getSetting(`threads.lastAccount.${switched}`, null)).toEqual({ 'claude-code': 'acc_a' })
   })
 
   it('switching continues the same session under the other account and says so once', async () => {
@@ -337,7 +482,7 @@ describe('threads', () => {
     expect(getRepo().getThread(t.id)!.status).not.toBe('failed')
   })
 
-  it('limit: message names the account, no automatic switch to another account, continuing by hand works', async () => {
+  it('limit: message names the account, no switch through the other accounts, continuing by hand works', async () => {
     const p = project()
     const a = addAccount('claude-code', 'Work')
     claude.behaviour.set('main', 'limit')
