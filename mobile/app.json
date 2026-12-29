@@ -39,7 +39,7 @@
     },
     "android": {
       "package": "io.spacelane.alraune.android",
-      "versionCode": 2,
+      "versionCode": 3,
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "monochromeImage": "./assets/images/android-icon-foreground.png",
