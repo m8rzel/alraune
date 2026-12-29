@@ -41,6 +41,8 @@ import { recordHarnessSwitch, recordRoutingDecision, resolveRouting } from '../r
 import { cancelOpenThreadDecisions, onDecisionAnswered } from '../services/decisions'
 import { buildProjectContext } from '../services/memory'
 import { emitThreadAttention } from './events'
+import { rememberInterruption, takeInterruption, wasInterrupted } from './interruption'
+import { clearCrashResumes, dropAutoResume, dropFromNotice, forgetRun, leftoverGone, noteRun, noteRunProcess, noteSpawn } from './run-record'
 import { briefResult } from '@shared/thread-result'
 import { failedHead, finishedHead, plainInline } from '@shared/notice-text'
 import { existsSync, rmdirSync } from 'node:fs'
@@ -107,6 +109,8 @@ interface ActiveRun {
   /** Account the current process runs under (null = not started yet). */
   accountId: string | null
   stopping: boolean
+  /** Stopped because the app quits: the thread continues later. */
+  forQuit?: boolean
   /** The computer went to sleep during the current run: its connections are dead, an abort afterwards is no real error. */
   slept: boolean
   /** Last time the computer woke up during this run (ms, 0 = never). */
@@ -241,8 +245,19 @@ export function settleDirectThreads(): number {
     .run(tr('Done', undefined, 'finished')).changes
 }
 
-/** On app start: set threads that were still running, waiting to start or waiting on a card at crash time to 'stopped'. */
-export function recoverCrashedThreads(): number {
+const worksRemotely = (t: Thread): boolean => (getRepo().getProject(t.projectId)?.location || 'local') !== 'local'
+
+/** A run was ended from outside while the app goes on (set by interrupted.ts: notice and next start). */
+let runInterrupted: (threadId: string, remote: boolean) => void = () => {}
+export function onRunInterrupted(h: (threadId: string, remote: boolean) => void): void {
+  runInterrupted = h
+}
+
+/**
+ * On app start: set threads that were still running, waiting to start or waiting on a card at crash time to 'stopped'.
+ * auto: these continue by themselves right after (interrupted.ts).
+ */
+export function recoverCrashedThreads(auto: ReadonlySet<string> = new Set()): number {
   const repo = getRepo()
   // needs_you only with an open card: then a run was waiting for the answer. Without a card it is a question in the text
   // after a cleanly finished run – that one stays.
@@ -257,6 +272,7 @@ export function recoverCrashedThreads(): number {
       .map((d) => d.threadId)
       .filter((id): id is string => !!id && !active.has(id))
   )
+  for (const t of crashed) if (!active.has(t.id)) rememberInterruption(t.id)
   for (const id of orphaned) cancelOpenThreadDecisions(id)
   for (const t of crashed) {
     if (active.has(t.id)) continue
@@ -266,7 +282,13 @@ export function recoverCrashedThreads(): number {
       repo.updateMessage(m.id, { content: m.content.trim() ? m.content : tr('_(Text was lost when quitting)_'), meta: { ...m.meta, streaming: false, interrupted: true } })
     }
     patchThread(t.id, { status: 'stopped', stepText: tr('Interrupted (app was quit)') })
-    statusLine(t, tr('The run was interrupted because {product} was quit. Click “Resume” to continue.', { product: PRODUCT_NAME }))
+    statusLine(
+      t,
+      auto.has(t.id)
+        ? tr('The run was interrupted because {product} was quit. It continues by itself.', { product: PRODUCT_NAME })
+        : tr('The run was interrupted because {product} was quit. Click “Resume” to continue.', { product: PRODUCT_NAME }),
+      { interrupted: true }
+    )
   }
   return crashed.length
 }
@@ -447,11 +469,17 @@ function launch(threadId: string, opts: RunOptions): ActiveRun {
   let resolveDone!: () => void
   const ar: ActiveRun = { threadId, projectId: t.projectId, run: null, queue: [], injected: [], interrupting: false, openTools: new Set(), turnEnded: false, nudge: null, accountId: null, stopping: false, slept: false, wokeAt: 0, stalled: false, lastEventAt: Date.now(), done: new Promise((r) => (resolveDone = r)) }
   active.set(threadId, ar)
+  dropAutoResume(threadId)
+  dropFromNotice([threadId])
+  noteRun(threadId, worksRemotely(t))
   void (async () => {
     let next: RunOptions | null = opts
     try {
       while (next) {
+        const before = ar.run
         const r = await runOnce(ar, next)
+        // Stopped before the harness started: the messages for it do not go out anymore
+        if (ar.stopping && !ar.forQuit && ar.run === before) for (const id of next.deliverIds ?? []) setDelivery(id, 'dropped')
         if (r?.next && !ar.stopping) {
           next = r.next // Fallback harness after limit
           continue
@@ -469,10 +497,13 @@ function launch(threadId: string, opts: RunOptions): ActiveRun {
       }
     } finally {
       active.delete(threadId)
+      // Waiting for the internet still counts as running if the app ends now
+      if (!isWaitingForConnection(threadId)) forgetRun(threadId)
       leaveRunDirs(threadId) // also if the run was aborted before completion
       // Cards this run was waiting on are worthless without a run
       try {
         // If the thread was only waiting on these cards, it would otherwise hang on "wartet auf dich"
+        const askedAgain = wasInterrupted(threadId) // the continued run asks again
         const cancelled = cancelOpenThreadDecisions(threadId)
         if (cancelled > 0) {
           const after = getRepo().getThread(threadId)
@@ -482,7 +513,7 @@ function launch(threadId: string, opts: RunOptions): ActiveRun {
               threadId,
               role: 'system',
               kind: 'status',
-              content: tn(cancelled, 'An open question expired with the run – keep writing to continue.', '{count} open questions expired with the run – keep writing to continue.')
+              content: askedAgain ? tr('The open question will be asked again when the thread continues.') : tn(cancelled, 'An open question expired with the run – keep writing to continue.', '{count} open questions expired with the run – keep writing to continue.')
             })
           if (after?.status === 'needs_you' && getRepo().listThreadDecisions(threadId).every((d) => d.status !== 'open'))
             patchThread(threadId, { status: 'review', stepText: tr('The run ended while a question was open – just keep writing to continue') })
@@ -490,6 +521,8 @@ function launch(threadId: string, opts: RunOptions): ActiveRun {
       } catch (err) {
         console.error('[threads] Open cards not cancelled:', err)
       }
+      // Only now it counts as ended: the notice with the button appears
+      if (!ar.stopping && wasInterrupted(threadId)) emitUi({ type: 'thread.updated', projectId: ar.projectId, threadId })
       resolveDone()
       // Next message without CLI startup time: prewarm the process right away (not after stop or device switch)
       if (!ar.stopping && !isWaitingForConnection(threadId)) void prewarmThread(threadId)
@@ -780,9 +813,15 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   if (accountChanged) statusLine(t, tr('Continues with the account “{account}”. The chat so far goes to this account with your message.', { account: accountLabel(t.harness, accountId) }), { account: accountId })
   if (location.kind === 'local') noteThreadRun(t.id, t.harness, chosen)
   ar.accountId = accountId
+  // The old process of a crashed app gets its time to end first (if that stays uncertain, only the user starts the thread)
+  const leftover = leftoverGone(t.id)
+  if (leftover) await leftover
+  if (ar.stopping) return
+  noteSpawn(t.id)
   const run = adapter.start(runInput(t, location, opts, resumeSessionId, mcp, extraMcp))
   mark(t.id, 'spawn')
   ar.run = run
+  if (location.kind === 'local') noteRunProcess(t.id, () => (ar.run === run ? run.pid : undefined))
   for (const id of opts.deliverIds ?? []) setDelivery(id, 'delivered')
   // Written during startup: straight into the input stream (if the harness has one), otherwise it stays in the queue
   while (run.inject && ar.queue.length && !accountSwitched(ar) && run.inject(ar.queue[0].prompt)) {
@@ -804,6 +843,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   let lastText = ''
   let result: { text: string; isError: boolean } | null = null
   let exitCode: number | null = null
+  let killed = false
   const errors: string[] = []
   /** Connection errors: only shown if the thread does not continue by itself. */
   const heldErrors: string[] = []
@@ -1050,6 +1090,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
       }
       case 'exit':
         exitCode = e.code
+        killed = !!e.killed
         break
     }
   }
@@ -1129,6 +1170,8 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
     const next = await planLimitFallback(cur, opts, limitResetsAt)
     if (next) return { next }
   }
+  // Ended from outside: an interruption, not a failure. Also after a result: then background work was still running.
+  if (killed && !limitHit && !(result as { isError: boolean } | null)?.isError) return markInterrupted(ar, cur)
   // Connection gone (lid closed, Wi-Fi off): the thread waits and continues by itself instead of failing
   const lost = !limitHit && connectionLost()
   if (lost) {
@@ -1163,6 +1206,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   }
   // Without an own branch (chat, project folder) there is nothing to apply; only read (no file changed, no commit): nothing
   // to review either. Both go straight to "Erledigt" instead of "Review bereit".
+  clearCrashResumes(t.id)
   const direct = !cur.branch
   const untouched = !failed && !direct && (await threadDiff(t.id).then((d) => d.available && !d.files.length && !d.commits && !d.uncommitted, () => false))
   const status: ThreadStatus = failed ? 'failed' : direct || untouched ? 'done' : 'review'
@@ -1183,6 +1227,16 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   })
   emitThreadAttention({ kind: failed ? 'failed' : 'finished', thread: done, text: firstLine(stripArtifactLinks(summary)) || (failed ? 'Fehlgeschlagen' : 'Fertig') })
   emitFinished(done, done.status, summary)
+}
+
+/** The process was ended from outside (another program, a script, the computer shutting down): stopped and resumable. */
+function markInterrupted(ar: ActiveRun, t: Thread): void {
+  rememberInterruption(t.id)
+  ar.queue.length = 0 // the messages stay marked as waiting and go along when the thread continues
+  runInterrupted(t.id, worksRemotely(t))
+  const u = patchThread(t.id, { status: 'stopped', stepText: tr('Interrupted from outside'), unread: true })
+  statusLine(u, tr('The run was interrupted: {harness} was ended from outside, for example by another program or because the computer was shut down. The work so far is kept. Click “Resume” to continue.', { harness: HARNESS_LABELS[t.harness] }), { interrupted: true })
+  emitFinished(u, 'stopped', 'interrupted from outside, can be resumed')
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1531,11 +1585,15 @@ export async function sendToThread(
   assertProjectUnlocked(t.projectId)
   assertThreadUnlocked(threadId)
   assertNotMoving(threadId)
+  dropAutoResume(threadId) // this message continues it
   if (opts?.accountId) chooseThreadAccount(threadId, opts.harness ?? t.harness, opts.accountId)
   if (!active.has(threadId)) startClock(threadId) // queued message: don't reset the clock of the running run
   closeChecklistTurn(t)
   // Was waiting for the internet: this message starts it now, together with what has not gone out yet
   const held = releaseHeld(threadId)
+  const interruption = active.has(threadId) ? null : takeInterruption(threadId)
+  const deliverIds = [...(held?.deliverIds ?? []), ...(interruption?.deliverIds ?? [])]
+  clearCrashResumes(threadId)
   const userWords = opts?.from === 'coordinator' ? cleanUserWords(opts.userWords) : undefined
   const userMsg = addMsg({ projectId: t.projectId, threadId, role: opts?.from === 'coordinator' ? 'coordinator' : 'user', kind: 'text', content: text, meta: userWords ? { userWords } : opts?.from === 'schedule' ? { scheduled: true } : undefined })
   // Written directly in the thread: the coordinator gets a sentence about it on the next turn (never the thread history).
@@ -1573,12 +1631,12 @@ export async function sendToThread(
       ),
       { switch: true, from, to, mode, resumed: prep.resume }
     )
-    launch(threadId, { ...(prep.resume ? { prompt: prep.prompt, resume: true } : { prompt: prep.prompt, resume: false, history: prep.history }), deliverIds: held?.deliverIds })
+    launch(threadId, { ...(prep.resume ? { prompt: prep.prompt, resume: true } : { prompt: prep.prompt, resume: false, history: prep.history }), deliverIds })
     return { delivery: 'started' }
   }
 
   // The user's 👍/👎 on earlier answers goes along as a note (only its text stays stored)
-  const prompt = [held?.prompt, withReactionHints(t.projectId, threadId, text)].filter(Boolean).join('\n\n')
+  const prompt = [held?.prompt, interruption?.prompt, withReactionHints(t.projectId, threadId, text)].filter(Boolean).join('\n\n')
   const ar = active.get(threadId)
   if (ar && !ar.stopping) {
     // Input stream (Claude Code): directly into the running process, the CLI reads it after the tool step
@@ -1604,15 +1662,18 @@ export async function sendToThread(
   }
   if (ar) await ar.done
   t = repo.getThread(threadId)!
-  launch(threadId, { ...(t.sessionId ? { prompt, resume: true } : { prompt, resume: false, history: buildHistorySummary(threadId) }), deliverIds: held?.deliverIds })
+  launch(threadId, { ...(t.sessionId ? { prompt, resume: true } : { prompt, resume: false, history: buildHistorySummary(threadId) }), deliverIds })
   return { delivery: 'started' }
 }
 
-async function stopRun(threadId: string): Promise<boolean> {
+/** keep: the app quits and the thread continues later – waiting messages and open questions are not lost. */
+async function stopRun(threadId: string, keep = false): Promise<boolean> {
   const ar = active.get(threadId)
   if (!ar) return false
+  if (keep && !ar.stopping) rememberInterruption(threadId)
+  if (!ar.stopping) ar.forQuit = keep
   ar.stopping = true
-  dropPending(ar)
+  if (!keep) dropPending(ar)
   try {
     await ar.run?.stop()
   } catch (err) {
@@ -1622,14 +1683,17 @@ async function stopRun(threadId: string): Promise<boolean> {
   return true
 }
 
-export async function stopThread(threadId: string, opts?: { reason?: string; /** true = pause for device switch, resume later */ forHandoff?: boolean }): Promise<void> {
+export async function stopThread(threadId: string, opts?: { reason?: string; /** true = pause for device switch, resume later */ forHandoff?: boolean; /** The app quits, see stopRun */ forQuit?: boolean }): Promise<void> {
   const repo = getRepo()
   const t = repo.getThread(threadId)
   if (!t) throw new Error(tr('Thread not found'))
+  // Stopped on purpose: does not continue by itself, even if the app ends right now
+  dropAutoResume(threadId)
+  if (!opts?.forQuit) forgetRun(threadId)
   // Stopped or paused for the device switch: no prewarmed process stays around
   await discardWarmRuns(threadId)
   for (const id of releaseHeld(threadId)?.deliverIds ?? []) setDelivery(id, 'dropped')
-  const wasRunning = await stopRun(threadId)
+  const wasRunning = await stopRun(threadId, opts?.forQuit)
   if (!wasRunning && !['running', 'queued', 'needs_you'].includes(t.status)) return
   if (opts?.forHandoff) {
     const paused = new Set(repo.getSetting<string[]>(HANDOFF_KEY, []))
@@ -1645,7 +1709,7 @@ export async function stopThread(threadId: string, opts?: { reason?: string; /**
  * Resumes a thread. by: who resumes ('user' via the UI, 'coordinator' via thread_resume); if missing
  * (device switch, resumption after restart), the previous origin of the run stays.
  */
-export async function resumeThread(threadId: string, note?: string, context?: string, opts?: { by?: RunOrigin }): Promise<void> {
+export async function resumeThread(threadId: string, note?: string, context?: string, opts?: { by?: RunOrigin; /** Continued by the app itself after a restart */ auto?: boolean }): Promise<void> {
   initThreadManager()
   const repo = getRepo()
   const t = repo.getThread(threadId)
@@ -1660,18 +1724,21 @@ export async function resumeThread(threadId: string, note?: string, context?: st
   // After a device switch where the thread had to wait: pass the file list along once
   const pendingCtx = context ?? repo.getSetting<string | null>(handoffContextKey(threadId), null) ?? undefined
   if (pendingCtx) repo.deleteSetting(handoffContextKey(threadId))
-  const prompt = [note?.trim() || 'Continue where you left off.', pendingCtx?.trim()].filter(Boolean).join('\n\n')
+  const interruption = takeInterruption(threadId)
+  if (!opts?.auto) clearCrashResumes(threadId)
+  const prompt = [note?.trim() || 'Continue where you left off.', interruption?.prompt, pendingCtx?.trim()].filter(Boolean).join('\n\n')
   if (opts?.by) setRunOrigin(threadId, opts.by)
   if (opts?.by === 'coordinator') {
     // The coordinator's note appears in the thread like its other messages ("vom Koordinator")
     statusLine(t, tr('Resumed by the coordinator.'), { resumedBy: 'coordinator' })
     if (note?.trim()) addMsg({ projectId: t.projectId, threadId, role: 'coordinator', kind: 'text', content: note.trim() })
-  } else statusLine(t, note?.trim() ? tr('Resumed: {note}', { note: note.trim() }) : tr('Resumed.'))
+  } else if (opts?.auto) statusLine(t, tr('Continues automatically after the restart.'), { autoResumed: true })
+  else statusLine(t, note?.trim() ? tr('Resumed: {note}', { note: note.trim() }) : tr('Resumed.'))
   if (!t.worktreePath) {
     const project = repo.getProject(t.projectId)
     if (project) patchThread(threadId, { worktreePath: project.path })
   }
-  launch(threadId, t.sessionId ? { prompt, resume: true } : { prompt, resume: false, history: buildHistorySummary(threadId) })
+  launch(threadId, { ...(t.sessionId ? { prompt, resume: true } : { prompt, resume: false, history: buildHistorySummary(threadId) }), deliverIds: interruption?.deliverIds })
 }
 
 /** Threads that were paused for the device switch (for resuming on the target device). */
@@ -1685,6 +1752,9 @@ export function threadsPausedForHandoff(projectId?: string): string[] {
 export function isThreadActive(threadId: string): boolean {
   return active.has(threadId)
 }
+
+/** The user is stopping this run right now. */
+export const isThreadStopping = (threadId: string): boolean => !!active.get(threadId)?.stopping
 
 /** Threads currently being moved to another project: no run starts during this time. */
 const moving = new Set<string>()
@@ -1712,7 +1782,7 @@ export async function waitForThreadIdle(threadId: string): Promise<void> {
 /** On app quit: pause all runs (status 'stopped', resumable later). */
 export async function stopAllThreads(reason = tr("{product} was quit", { product: PRODUCT_NAME })): Promise<void> {
   void discardWarmRuns()
-  await Promise.all([...active.keys()].map((id) => stopThread(id, { reason }).catch(() => {})))
+  await Promise.all([...active.keys()].map((id) => stopThread(id, { reason, forQuit: true }).catch(() => {})))
 }
 
 /** Number of active runs (all projects). */

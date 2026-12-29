@@ -17,6 +17,7 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  CirclePause,
   Maximize2,
   ChevronLeft,
   ChevronRight,
@@ -153,8 +154,14 @@ function StepIcon({ state, running }: { state: string; running: boolean }) {
         <Check size={10} strokeWidth={3.4} color="#fff" />
       </span>
     )
-  if (state === 'doing')
-    return <span title={running ? t('In progress', undefined, 'step') : t('Started, run is paused')} className={cx('mt-[2px] box-border h-4 w-4 flex-none rounded-full border-2 border-accent border-r-transparent', running && 'animate-spin-slow')} />
+  // Not running: no open ring, it looks like a spinner even when it stands still
+  if (state === 'doing' && !running)
+    return (
+      <span title={t('Started, run is paused')} className="mt-[2px] flex h-4 w-4 flex-none items-center justify-center text-muted">
+        <CirclePause size={16} />
+      </span>
+    )
+  if (state === 'doing') return <span title={t('In progress', undefined, 'step')} className="mt-[2px] box-border h-4 w-4 flex-none animate-spin-slow rounded-full border-2 border-accent border-r-transparent" />
   return <span className="mt-[2px] box-border h-4 w-4 flex-none rounded-full border-[1.5px] border-dashed border-line3" />
 }
 
@@ -584,7 +591,12 @@ export function ThreadView({ threadId }: { threadId: string }) {
     if (m.kind === 'status')
       return (
         <div key={m.id} className="flex items-center gap-1.5 read-[13px] text-muted">
-          <Info size={13} /> {content}
+          <Info size={13} className="flex-none" /> <span className="min-w-0">{content}</span>
+          {m.meta.interrupted === true && canResume && d.messages.at(-1)?.id === m.id && (
+            <button onClick={() => void run('threads.resume', threadId)} className="inline-flex h-6 flex-none items-center gap-1 rounded-md bg-ink px-2 read-[12px] font-medium whitespace-nowrap text-surface hover:opacity-90">
+              <Play size={11} /> {t('Resume')}
+            </button>
+          )}
         </div>
       )
     if (m.kind === 'error')

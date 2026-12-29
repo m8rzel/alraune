@@ -20,7 +20,7 @@ import { killGuardEnv, OPENCODE_KILL_GUARD_PLUGIN, withKillShims } from '../perm
 import { permissionsForRun } from '../permissions/store'
 import { ollamaProviderConfig, ollamaStatus } from '../quota/ollama'
 import { isCoordinatorRun, type HarnessAdapter, type HarnessEvent, type HarnessRun, type HarnessRunInput, type ToolImage } from './types'
-import { AsyncQueue, TOOL_IMAGES_MAX, childPathEnv, extractVersion, findBinary, guardHarnessCmd, imageFromDataUrl, launchable, missingFolderText, runQuiet, summarizeToolUse, withImages } from './util'
+import { AsyncQueue, TOOL_IMAGES_MAX, childPathEnv, endedBySignal, extractVersion, findBinary, guardHarnessCmd, imageFromDataUrl, launchable, missingFolderText, runQuiet, summarizeToolUse, withImages } from './util'
 import { PRODUCT_NAME } from '@shared/brand'
 import { t as tr } from '@shared/i18n'
 
@@ -360,17 +360,18 @@ export class OpenCodeAdapter implements HarnessAdapter {
     let base = ''
     let sessionId: string | null = input.resumeSessionId ?? null
     let finished = false
+    let stopping = false
     const abort = new AbortController()
     const secrets = new OpenCodeSecretFiles()
     const connectorServers = (input.extraMcp ?? []).map((c) => c.name).filter((n) => n !== MCP_SERVER_NAME)
 
-    const finish = (code: number | null) => {
+    const finish = (code: number | null, killed = false) => {
       if (finished) return
       finished = true
       abort.abort()
       if (child && child.exitCode === null) child.kill('SIGTERM')
       secrets.cleanup()
-      q.push({ type: 'exit', code })
+      q.push({ type: 'exit', code, ...(killed ? { killed } : {}) })
       q.close()
     }
     const fail = (message: string) => {
@@ -449,8 +450,11 @@ export class OpenCodeAdapter implements HarnessAdapter {
       child.on('error', (err) =>
         fail((err as NodeJS.ErrnoException).code === 'ENOENT' ? missingFolderText(input.location.cwd) ?? tr('OpenCode is not installed (opencode not found)') : `OpenCode: ${err.message}`)
       )
-      child.on('close', (code) => {
-        if (!finished) fail(stderr ? tr('OpenCode server exited (code {code}):\n{stderr}', { code, stderr: stderr.trim() }) : tr('OpenCode server exited (code {code})', { code }))
+      child.on('close', (code, signal) => {
+        if (finished) return
+        if (stopping) return finish(null)
+        if (endedBySignal(code, signal)) return finish(code, true)
+        fail(stderr ? tr('OpenCode server exited (code {code}):\n{stderr}', { code, stderr: stderr.trim() }) : tr('OpenCode server exited (code {code})', { code }))
       })
       // Wait until the server responds
       let up = false
@@ -508,14 +512,20 @@ export class OpenCodeAdapter implements HarnessAdapter {
       }
       await pump
     }
-    run().catch((err) => {
+    run().catch(async (err) => {
+      // If the server was ended, its connections break first: its own exit says why
+      await sleep(300)
       if (!finished) fail(`OpenCode: ${(err as Error).message}`)
     })
 
     return {
       events: q,
+      get pid() {
+        return child?.pid
+      },
       async stop() {
         if (finished) return
+        stopping = true
         if (sessionId && base) {
           try {
             await fetch(`${base}/session/${sessionId}/abort`, { method: 'POST', headers: { authorization: authHeader } })

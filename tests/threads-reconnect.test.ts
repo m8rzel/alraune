@@ -8,8 +8,9 @@ import { setAdapterForTests } from '../src/main/harness/registry'
 import type { HarnessAdapter, HarnessEvent, HarnessRun, HarnessRunInput } from '../src/main/harness/types'
 import { AsyncQueue } from '../src/main/harness/util'
 import { setOnlineProbe } from '../src/main/net/online'
-import { collectInterruptedAtStartup, interruptedNotice } from '../src/main/threads/interrupted'
+import { autoResumeInterrupted, collectInterruptedAtStartup, rememberRunningAtQuit } from '../src/main/threads/interrupted'
 import { noteSleep, noteWake, runningThreadIds, sendToThread, startThread, stopThread } from '../src/main/threads/manager'
+import { autoResumeList } from '../src/main/threads/run-record'
 import { isConnectionError, setReconnectTiming, waitingForConnection } from '../src/main/threads/reconnect'
 
 const inputs: HarnessRunInput[] = []
@@ -24,7 +25,7 @@ const fake: HarnessAdapter = {
     const script = scripts.shift() ?? [{ type: 'text', text: 'fertig' }, { type: 'result', text: 'fertig' }, { type: 'exit', code: 0 }]
     for (const e of script) q.push(e)
     if (script.some((e) => e.type === 'exit')) q.close()
-    return { events: q, stop: async () => (q.push({ type: 'exit', code: null }), q.close()) }
+    return { events: q, pid: 2 ** 30, stop: async () => (q.push({ type: 'exit', code: null }), q.close()) }
   }
 }
 const cut = (message = 'API Error: Unable to connect to API (ECONNRESET)', before: HarnessEvent[] = []): HarnessEvent[] => [
@@ -164,13 +165,26 @@ describe('threads after a lost connection', () => {
     await stopThread(id)
   })
 
-  it('app quit while waiting: the notice with the button offers the thread after the restart', async () => {
+  it('app ended while waiting: the thread continues by itself after the restart', async () => {
     online = false
     scripts.push(cut())
     const id = await start()
     await until(() => status(id) === 'queued')
+    online = true
     collectInterruptedAtStartup()
-    expect(interruptedNotice()!.threads.map((t) => t.threadId)).toEqual([id])
+    expect(await autoResumeInterrupted()).toBe(1)
+    await until(() => status(id) !== 'queued' && status(id) !== 'stopped')
+  })
+
+  it('app quit while waiting: continues too, and does not count as a crash', async () => {
+    online = false
+    scripts.push(cut())
+    const id = await start()
+    await until(() => status(id) === 'queued')
+    rememberRunningAtQuit()
+    collectInterruptedAtStartup()
+    expect(autoResumeList()).toEqual({ [id]: { crash: false } })
+    await stopThread(id)
   })
 
   it('tells connection errors from other ones', () => {

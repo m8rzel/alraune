@@ -153,8 +153,10 @@ Found a vulnerability? Please do not open a public issue; report it privately, s
   In the iPhone app without side buttons and video; devices started outside Alraune have to be opened on the Mac first.
 - **SSH locations:** MCP tunnels and live output over SSH have not been tested with a real harness; pull requests over SSH
   are deliberately disabled.
-- **After a restart**, running threads show "Stopped" and can be resumed; the hint about this is missing
-  when the sidebar is collapsed.
+- **After a restart**, threads that were running continue by themselves. Only with the "Resume" button: after more than two crashes
+  within an hour, over SSH or in Docker after a crash, if the old process of a crashed app may still be running (Windows), if the thread
+  had no work folder yet, and if a run was ended from outside while Alraune went on for more than 5 minutes. The hint
+  about these threads is missing when the sidebar is collapsed. Runa and the incognito chat do not continue by themselves.
 - **Moved threads:** the card in the source chat still shows "preparing" afterwards.
 - **"Sign in in Terminal …"** always uses the CLI on the default path, not a custom CLI path.
 - **Helper commits** made when applying changes are not GPG-signed.

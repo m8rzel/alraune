@@ -85,7 +85,8 @@ export type HarnessEvent =
    * Claude Code: acknowledgement via --replay-user-messages or user_message_uuids in the result.
    */
   | { type: 'input_ack' }
-  | { type: 'exit'; code: number | null }
+  /** killed: ended from outside by SIGTERM/SIGINT/SIGHUP (not by Alraune itself) – an interruption, not a failure. */
+  | { type: 'exit'; code: number | null; killed?: boolean }
 
 export interface HarnessRun {
   /** Events in order; ends after 'exit'. */

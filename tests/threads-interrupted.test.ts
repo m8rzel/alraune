@@ -8,7 +8,7 @@ import { getRepo, initContext } from '../src/main/context'
 import { setAdapterForTests } from '../src/main/harness/registry'
 import type { HarnessAdapter, HarnessEvent, HarnessRun, HarnessRunInput } from '../src/main/harness/types'
 import { AsyncQueue } from '../src/main/harness/util'
-import { collectInterruptedAtStartup, dismissInterrupted, interruptedNotice, rememberRunningAtQuit, resumeInterrupted } from '../src/main/threads/interrupted'
+import { autoResumeInterrupted, collectInterruptedAtStartup, dismissInterrupted, interruptedNotice, rememberRunningAtQuit, resumeInterrupted } from '../src/main/threads/interrupted'
 import { startThread, stopAllThreads, waitForThreadIdle } from '../src/main/threads/manager'
 
 const SCRATCH = process.env.LEITSTAND_TEST_SCRATCH || tmpdir()
@@ -55,7 +55,7 @@ beforeEach(() => {
 afterEach(() => setAdapterForTests('claude-code', null))
 
 describe('hint after restart', () => {
-  it('remembers running threads on quit, shows them once after start and resumes all', async () => {
+  it('remembers running threads on quit, continues them after start and shows the rest with a button', async () => {
     const repo = getRepo()
     const p = repo.createProject({ name: 'Alpha', path: gitProject() })
     const a = await startThread({ projectId: p.id, title: 'A', prompt: 'A', harness: 'claude-code', startedBy: 'user' })
@@ -70,17 +70,19 @@ describe('hint after restart', () => {
     const crashed = repo.createThread({ projectId: p.id, title: 'Abgestürzt', harness: 'claude-code', status: 'running' })
 
     expect(collectInterruptedAtStartup()).toBe(1)
+    // A and B continue by themselves; the leftover this app has no record of only gets the button
     const n = interruptedNotice()!
-    expect(n.threads.map((t) => t.threadId).sort()).toEqual([a.id, b.id, crashed.id].sort())
+    expect(n.threads.map((t) => t.threadId)).toEqual([crashed.id])
     expect(n.threads.some((t) => t.threadId === idle.id)).toBe(false)
     expect(n.threads[0].projectName).toBe('Alpha')
 
-    // Second start without a new interruption: hint stays (not viewed yet)
+    // Second start without a new interruption: hint stays (not viewed yet), and A and B still continue
     collectInterruptedAtStartup()
-    expect(interruptedNotice()!.threads).toHaveLength(3)
+    expect(interruptedNotice()!.threads).toHaveLength(1)
+    expect(await autoResumeInterrupted()).toBe(2)
 
     const r = await resumeInterrupted()
-    expect(r).toEqual({ resumed: 3, failed: [] })
+    expect(r).toEqual({ resumed: 1, failed: [] })
     expect(interruptedNotice()).toBeNull()
     for (const id of [a.id, b.id, crashed.id]) await waitForThreadIdle(id)
   })

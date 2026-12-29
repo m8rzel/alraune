@@ -1,4 +1,5 @@
-// One-time notice in the sidebar after a restart: threads that were running at shutdown and are now "Stopped".
+// Notice in the sidebar: threads that were interrupted (app quit or crashed, process ended from outside), are now "Stopped"
+// and do not continue by themselves.
 // "Resume all" or "View individually" (list, click opens the thread). × hides it permanently; resumed
 // threads drop out on their own, with none left the notice disappears.
 import { useState } from 'react'
@@ -37,7 +38,7 @@ export function InterruptedNotice() {
         <div className="flex items-start gap-2">
           <CirclePause size={14} className="mt-px flex-none text-warn" />
           <span className="min-w-0 flex-1 leading-snug text-ink">
-            {tn(n, '{count} thread was stopped when quitting.', '{count} threads were stopped when quitting.')}
+            {tn(n, '{count} thread was interrupted.', '{count} threads were interrupted.')}
           </span>
           <button aria-label={t('Hide notice')} title={t('Hide')} className="-mt-0.5 -mr-1 flex h-5 w-5 flex-none items-center justify-center rounded text-muted hover:bg-hover hover:text-ink" onClick={() => void dismiss()}>
             <X size={12} />

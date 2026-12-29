@@ -409,9 +409,17 @@ export interface JsonlRunOptions {
   onText?: (line: string) => HarnessEvent[]
   /** After process end, before 'exit' (e.g. to clean up or add final events). */
   onClose?: (code: number | null, stderrTail: string, sawResult: boolean) => HarnessEvent[]
+  /** For CLIs that catch SIGTERM and then exit with an ordinary code: did this end look like that? */
+  looksKilled?: (code: number | null, sawResult: boolean, stderrTail: string) => boolean
   /** Label for error messages. */
   label: string
 }
+
+const KILL_SIGNALS = new Set<string>(['SIGTERM', 'SIGINT', 'SIGHUP'])
+/** 128 + signal number: how CLIs that clean up first report SIGHUP, SIGINT and SIGTERM. */
+const KILL_CODES = new Set([129, 130, 143])
+/** Was a process ended by a signal that asks it to quit (another program, a script, the computer shutting down)? */
+export const endedBySignal = (code: number | null, signal?: string | null): boolean => (signal ? KILL_SIGNALS.has(signal) : code !== null && KILL_CODES.has(code))
 
 /**
  * Starts a CLI, reads stdout line by line as JSON and returns HarnessEvents.
@@ -469,7 +477,7 @@ export function spawnJsonlRun(o: JsonlRunOptions): JsonlRun {
       emit([{ type: 'error', message: tr('{harness}: output not readable ({error})', { harness: o.label, error: (err as Error).message }) }])
     }
   }
-  const finish = (code: number | null) => {
+  const finish = (code: number | null, signal: NodeJS.Signals | null = null) => {
     if (exited) return
     exited = true
     if (remote) void remote.cleanup().catch(() => {})
@@ -481,11 +489,12 @@ export function spawnJsonlRun(o: JsonlRunOptions): JsonlRun {
         /* doesn't matter */
       }
     }
-    if (!sawResult && !stopRequested && code !== 0 && code !== null) {
+    const killed = !stopRequested && (endedBySignal(code, signal) || !!o.looksKilled?.(code, sawResult, stderrTail))
+    if (!sawResult && !stopRequested && !killed && code !== 0 && code !== null) {
       const tail = stderrTail.trim().split('\n').slice(-6).join('\n')
       emit([{ type: 'error', message: tail ? tr('{harness} exited with code {code}:\n{tail}', { harness: o.label, code, tail }) : tr('{harness} exited with code {code}', { harness: o.label, code }) }])
     }
-    q.push({ type: 'exit', code })
+    q.push({ type: 'exit', code, ...(killed ? { killed } : {}) })
     q.close()
     exitWaiters.splice(0).forEach((w) => w())
   }
@@ -538,7 +547,7 @@ export function spawnJsonlRun(o: JsonlRunOptions): JsonlRun {
     sawResult = true // no second error message about the exit code
     finish(null)
   })
-  child.on('close', (code, signal) => finish(code ?? (signal ? null : 0)))
+  child.on('close', (code, signal) => finish(code ?? (signal ? null : 0), signal))
   if (remote && child.stdin) {
     child.stdin.on('error', () => {})
     child.stdin.write(remote.preamble)

@@ -625,7 +625,9 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     })()
     return {
       events: q,
-      pid: first.run.pid,
+      get pid() {
+        return cur.pid
+      },
       stop: async () => {
         stopped = true
         await cur.stop()

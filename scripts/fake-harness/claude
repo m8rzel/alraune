@@ -29,6 +29,15 @@ const session = 'ersatz-' + process.pid
 // Scenario "pr-links": answer that mentions pull requests (scripts/check-pr-links.cjs)
 const pr = (n) => `https://github.com/m8rzel/zwumi/pull/${n}`
 const PR_LINKS_TEXT = `[PR 61](${pr(61)}), [62](${pr(62)}) und [63](${pr(63)}) warten auf dich.\n\n- **Wochencheck:** Soll ich [PR 64](${pr(64)}) mergen? Damit ist die Änderung vor dem Wochencheck da.\n- Nicht lesbar: ${pr(99)}`
+// FAKE_HARNESS_TERM_FILE: as soon as this file exists, the process is "ended from outside" (scripts/check-crash-resume.cjs).
+// Like Claude Code it catches SIGTERM, reports a cancelled hook and exits with code 143.
+if (process.env.FAKE_HARNESS_TERM_FILE) {
+  process.on('SIGTERM', () => {
+    process.stderr.write('SessionEnd hook [ersatz] failed: Hook cancelled\n')
+    process.exit(143)
+  })
+  setInterval(() => process.getBuiltinModule('node:fs').existsSync(process.env.FAKE_HARNESS_TERM_FILE) && process.kill(process.pid, 'SIGTERM'), 200).unref()
+}
 let buf = ''
 let done = false
 // Thread runs (with --replay-user-messages) go through the input stream; pre-warmed coordinator runs send only one

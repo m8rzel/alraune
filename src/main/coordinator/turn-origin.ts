@@ -17,6 +17,9 @@ export function queueTurnOrigin(projectId: string, messageId: string): void {
   queued.set(projectId, [...(queued.get(projectId) ?? []), messageId])
 }
 
+/** User messages of the running turn and the waiting ones, in this order. */
+export const turnOriginIds = (projectId: string): string[] => [...(current.get(projectId) ?? []), ...(queued.get(projectId) ?? [])]
+
 /** Does this user message still wait, i.e. the running turn does not answer it yet? */
 export function isQueuedOrigin(projectId: string, messageId: string): boolean {
   return !!queued.get(projectId)?.includes(messageId)

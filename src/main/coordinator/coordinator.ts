@@ -27,11 +27,12 @@ import { buildCatchUpNote } from '../routing/handover'
 import { markHarnessLimited } from '../routing/availability'
 import { buildProjectContext } from '../services/memory'
 import { assertProjectUnlocked } from '../services/locks'
+import { forgetRun, leftoverGone, noteRun, noteRunProcess, noteSpawn, readLocal, writeLocal } from '../threads/run-record'
 import { harnessPolicyBlock } from '../sync/harness-policy'
 import { postMessage, pushCoordinatorNote, takeCoordinatorNotes } from './chat'
 import { clearThreadWorking, settleRoutedReactions, takeReactionHints } from '../messages/reactions'
 import { buildCoordinatorSystemContext } from './prompt'
-import { beginTurnOrigin, clearQueuedOrigins, endTurnOrigin, queueTurnOrigin } from './turn-origin'
+import { beginTurnOrigin, clearQueuedOrigins, endTurnOrigin, queueTurnOrigin, turnOriginIds } from './turn-origin'
 import { coordinatorToolsSignature } from './tools'
 import { PRODUCT_NAME } from '@shared/brand'
 import { t } from '@shared/i18n'
@@ -200,6 +201,8 @@ interface ProjectRun {
   busy: boolean
   run: HarnessRun | null
   queue: string[]
+  /** User messages the running turn answers. */
+  answering: string[]
   /** Messages from Runa (src/main/runa): each gets a turn of its own, without the origin of a user message. */
   fromRuna: { text: string; done: () => void }[]
   /** Hash of the last sent context (only resend when changed) – applies to the running session. */
@@ -207,13 +210,17 @@ interface ProjectRun {
   /** Harness that contextHash applies to. */
   contextHarness: HarnessId | null
   stopped: boolean
+  /** The next turn repeats one that was cut off from outside. */
+  interrupted?: boolean
 }
+
+export const coordinatorRetry = { pauseMs: 1000 }
 
 const runs = new Map<string, ProjectRun>()
 const getRun = (projectId: string): ProjectRun => {
   let r = runs.get(projectId)
   if (!r) {
-    r = { busy: false, run: null, queue: [], fromRuna: [], contextHash: null, contextHarness: null, stopped: false }
+    r = { busy: false, run: null, queue: [], answering: [], fromRuna: [], contextHash: null, contextHarness: null, stopped: false }
     runs.set(projectId, r)
   }
   return r
@@ -234,6 +241,55 @@ function setBusy(projectId: string, busy: boolean): void {
   emitUi({ type: 'coordinator.busy', projectId, busy })
 }
 
+// Unanswered user messages survive the end of the app: the next start answers them (resumeCoordinatorTurns).
+const openTurnKey = (projectId: string) => `coordinator.openTurn.${projectId}`
+interface OpenTurn {
+  texts: string[]
+  /** Message IDs of the texts (origin of the turn). */
+  ids: string[]
+  /** How many starts have already tried to answer (loop protection). */
+  tries: number
+}
+/** Continued by itself this often, then the user has to write again. */
+const OPEN_TURN_TRIES = 2
+
+function saveOpenTurn(projectId: string): void {
+  const run = getRun(projectId)
+  const texts = [...run.answering, ...run.queue]
+  if (!texts.length) return getRepo().deleteSetting(openTurnKey(projectId))
+  const tries = readLocal<OpenTurn | null>(openTurnKey(projectId), null)?.tries ?? 0
+  writeLocal(openTurnKey(projectId), { texts, ids: turnOriginIds(projectId), tries } satisfies OpenTurn)
+}
+
+/** On start: answer what the coordinator had not answered yet when the app ended (crash or quit). */
+export function resumeCoordinatorTurns(): number {
+  const repo = getRepo()
+  let n = 0
+  for (const p of repo.listProjects()) {
+    const open = readLocal<OpenTurn | null>(openTurnKey(p.id), null)
+    const run = getRun(p.id)
+    // Written again meanwhile: that turn has the history anyway
+    if (!open?.texts?.length || run.busy) continue
+    if (p.lockedByDevice || open.tries >= OPEN_TURN_TRIES) {
+      repo.deleteSetting(openTurnKey(p.id))
+      postMessage({ projectId: p.id, role: 'system', kind: 'status', content: t('The coordinator was interrupted before it could reply. Write again to continue.') })
+      continue
+    }
+    writeLocal(openTurnKey(p.id), { ...open, tries: open.tries + 1 })
+    for (const id of open.ids) queueTurnOrigin(p.id, id)
+    run.queue.push(...open.texts)
+    run.interrupted = true
+    postMessage({ projectId: p.id, role: 'system', kind: 'status', content: t('The coordinator was interrupted and continues by itself.') })
+    void drain(p.id)
+    n++
+  }
+  return n
+}
+
+/** Note for a turn that starts a second time: its first attempt may already have done something. */
+const INTERRUPTED_NOTE =
+  'Your previous turn on the following message was cut off from outside. Part of it may already be done: check with thread_list before you start or message a thread, and do not do anything twice.'
+
 /** User message in the project chat. Starts the coordinator (or queues if it is currently working). */
 export function sendChat(projectId: string, text: string): void {
   const repo = getRepo()
@@ -246,6 +302,7 @@ export function sendChat(projectId: string, text: string): void {
   queueTurnOrigin(projectId, m.id)
   const run = getRun(projectId)
   run.queue.push(body)
+  saveOpenTurn(projectId)
   if (!run.busy) void drain(projectId)
 }
 
@@ -269,10 +326,11 @@ export function stopChat(projectId: string): void {
   run.queue = []
   run.fromRuna.splice(0).forEach((x) => x.done())
   clearQueuedOrigins(projectId)
-  if (run.run) {
-    run.stopped = true
-    void run.run.stop().catch(() => undefined)
-  }
+  run.answering = []
+  saveOpenTurn(projectId)
+  // busy without a process: between an interruption and the second attempt
+  if (run.busy) run.stopped = true
+  if (run.run) void run.run.stop().catch(() => undefined)
 }
 
 async function drain(projectId: string): Promise<void> {
@@ -285,7 +343,10 @@ async function drain(projectId: string): Promise<void> {
       const fromRuna = run.queue.length ? undefined : run.fromRuna.shift()
       const texts = fromRuna ? [fromRuna.text] : run.queue.splice(0)
       // Origin of the turn: thread_start/thread_message record on this user message where it went
-      if (!fromRuna) beginTurnOrigin(projectId)
+      if (!fromRuna) {
+        beginTurnOrigin(projectId)
+        run.answering = texts
+      }
       try {
         await runTurn(projectId, texts)
       } catch (err) {
@@ -294,6 +355,8 @@ async function drain(projectId: string): Promise<void> {
       } finally {
         endTurnOrigin(projectId)
         fromRuna?.done()
+        run.answering = []
+        saveOpenTurn(projectId)
       }
     }
   } finally {
@@ -422,6 +485,8 @@ async function runTurn(projectId: string, texts: string[]): Promise<void> {
   if (!project) return
   const run = getRun(projectId)
   run.stopped = false
+  const repeats = !!run.interrupted
+  run.interrupted = false
   const choice = coordinatorChoiceFor(project)
   const harness = choice.harness
   const accountId = coordinatorAccount(projectId, harness)
@@ -453,13 +518,21 @@ async function runTurn(projectId: string, texts: string[]): Promise<void> {
     run.contextHarness = harness
   }
 
-  const attempt = async (plan: TurnPlan): Promise<{ ok: boolean; error?: string; sessionLost?: boolean }> => {
+  const attempt = async (plan: TurnPlan, again = repeats): Promise<{ ok: boolean; error?: string; sessionLost?: boolean; killed?: boolean }> => {
+    // Never by itself next to the old process of a crashed app
+    const leftover = leftoverGone(`coordinator:${projectId}`)
+    const gone = leftover ? await leftover : true
+    if (run.stopped) return { ok: true }
+    if (!gone && again) return { ok: false, killed: true }
     if (!plan.resumeSessionId) run.contextHash = null
     const { prompt, contextHash } = buildTurnPrompt(projectId, texts, run)
-    const fullPrompt = plan.catchUp ? `${plan.catchUp}\n\n${prompt}` : prompt
+    const fullPrompt = [plan.catchUp, again ? INTERRUPTED_NOTE : '', prompt].filter(Boolean).join('\n\n')
     const adapter = getAdapter(harness)
+    noteRun(`coordinator:${projectId}`)
+    noteSpawn(`coordinator:${projectId}`)
     const handle = adapter.start(coordinatorRunInput(project, choice, plan, mcp, fullPrompt))
     run.run = handle
+    noteRunProcess(`coordinator:${projectId}`, () => (run.run === handle ? handle.pid : undefined))
 
     let streamId: string | null = null
     let streamBuf = ''
@@ -469,6 +542,7 @@ async function runTurn(projectId: string, texts: string[]): Promise<void> {
     let result: { text: string; isError: boolean; costUsd?: number; inputTokens?: number; outputTokens?: number } | null = null
     const errors: string[] = []
     let exitCode: number | null = null
+    let killed = false
     const flush = (finalText?: string, stopped = false) => {
       const content = (finalText ?? streamBuf).trim() ? (finalText ?? streamBuf) : ''
       if (content) {
@@ -535,6 +609,7 @@ async function runTurn(projectId: string, texts: string[]): Promise<void> {
           break
         case 'exit':
           exitCode = e.code
+          killed = !!e.killed
           break
         default:
           break
@@ -550,6 +625,7 @@ async function runTurn(projectId: string, texts: string[]): Promise<void> {
       }
     } finally {
       run.run = null
+      forgetRun(`coordinator:${projectId}`)
     }
     if (run.stopped) {
       flush(undefined, true)
@@ -558,6 +634,7 @@ async function runTurn(projectId: string, texts: string[]): Promise<void> {
     const res = result as { text: string; isError: boolean; costUsd?: number; inputTokens?: number; outputTokens?: number } | null
     if (res && !res.isError && res.text.trim() && res.text.trim() !== lastPosted.trim() && !streamBuf.trim()) flush(res.text)
     else flush()
+    if (killed && !res && !limitNoted) return { ok: false, killed }
     const failed = res ? res.isError : exitCode !== 0 || errors.length > 0
     if (failed) {
       if (limitNoted) return { ok: true } // Limit has already been reported
@@ -578,6 +655,11 @@ async function runTurn(projectId: string, texts: string[]): Promise<void> {
     plan = planTurn(projectId, harness, texts.map((x) => x.trim()))
     res = await attempt(plan)
   }
+  // Ended from outside (not by the app): once more right away, the user is waiting for the reply
+  if (res.killed && !run.stopped) {
+    await new Promise((r) => setTimeout(r, coordinatorRetry.pauseMs))
+    if (!run.stopped) res = await attempt(planTurn(projectId, harness, texts.map((x) => x.trim())), true)
+  }
   repo.setSetting(lastHarnessKey(projectId), harness)
   noteThreadRun(`coordinator:${projectId}`, harness, { accountId, source: 'project' })
   // Session state: it has seen everything up to here (otherwise its own answer would come as an addendum next turn)
@@ -585,6 +667,10 @@ async function runTurn(projectId: string, texts: string[]): Promise<void> {
   if (seen) saveSession(projectId, harness, seen.sessionId)
   if (run.stopped) {
     postMessage({ projectId, role: 'system', kind: 'status', content: t('Stopped.') })
+    return
+  }
+  if (res.killed) {
+    postMessage({ projectId, role: 'system', kind: 'status', content: t('The coordinator was interrupted before it could reply. Write again to continue.') })
     return
   }
   if (!res.ok) {

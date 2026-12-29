@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { View, type ScrollViewInstance } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
-import { Check, Smartphone } from 'lucide-react-native'
+import { Check, CirclePause, Smartphone } from 'lucide-react-native'
 import { INBOX_LABEL, INBOX_PROJECT_ID, THREAD_STATUS_LABELS, type Artifact, type Project, type ThreadDetail } from '@/api/contract'
 import { Composer } from '@/components/Composer'
 import { MessageList } from '@/components/Messages'
@@ -131,7 +131,7 @@ export default function ThreadScreen() {
                 {item.state === 'done' ? (
                   <Check size={15} color={c.ok} strokeWidth={2} />
                 ) : item.state === 'doing' ? (
-                  <Dot kind="busy" size={7} />
+                  running ? <Dot kind="busy" size={7} /> : <CirclePause size={15} color={c.muted} strokeWidth={2} />
                 ) : (
                   <View style={{ width: 13, height: 13, borderRadius: 7, borderWidth: 1.5, borderColor: c.line2 }} />
                 )}

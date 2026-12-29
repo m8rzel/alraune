@@ -49,6 +49,7 @@ import { appWindows, closeHelpers } from './windows'
 import { LOGIN_ENV_COMMAND, loginEnv } from './login-env'
 import { rememberRunningAtQuit } from './threads/interrupted'
 import { discardWarmRuns, hasPendingNewChat, runningCount, stopAllThreads, warmRunCount } from './threads/manager'
+import { waitingForConnection } from './threads/reconnect'
 import { closeAllPtys } from './threads/pty'
 import { closeAllBridgeSessions } from './hub/connector-bridge'
 
@@ -302,6 +303,8 @@ function installQuitHook(): void {
     // End stdio connectors (and SSE connections) started by Leitstand
     closeAllBridgeSessions()
     // Even without warm processes: a prepared worktree of a never-sent chat is still cleaned up
+    // Nothing runs, but threads wait for the internet: they continue after the restart
+    if (!quitting && runningCount() === 0 && waitingForConnection().length) rememberRunningAtQuit()
     if (quitting || (runningCount() === 0 && warmRunCount() === 0 && !hasPendingNewChat() && incognitoCount() === 0)) return
     quitting = true
     e.preventDefault()

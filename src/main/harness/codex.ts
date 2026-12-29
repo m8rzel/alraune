@@ -183,10 +183,14 @@ export class CodexJsonParser {
     this.serverNames = new Map([...names.keys].map(([name, key]) => [key, name]))
   }
   private lastAgentText = ''
+  /** A turn began and neither ended nor failed yet. */
+  turnOpen = false
   private startedTools = new Set<string>()
 
   parse(o: Record<string, any>): HarnessEvent[] {
     const out: HarnessEvent[] = []
+    if (o.type === 'turn.started') this.turnOpen = true
+    else if (o.type === 'turn.completed' || o.type === 'turn.failed' || o.type === 'error') this.turnOpen = false
     switch (o.type) {
       case 'thread.started':
         if (typeof o.thread_id === 'string') out.push({ type: 'session', sessionId: o.thread_id })
@@ -359,7 +363,9 @@ export class CodexAdapter implements HarnessAdapter {
         if (input.location.kind === 'ssh' && input.location.host && evs.some((e) => (e.type === 'error' && CODEX_AUTH_RE.test(e.message)) || (e.type === 'result' && e.isError && CODEX_AUTH_RE.test(e.text))))
           noteRemoteLoginFailure(input.projectId, `ssh:${input.location.host}`, 'codex', tr('Last run on the target: login expired – run `codex login` in the terminal there'))
         return evs
-      }
+      },
+      // Codex catches SIGTERM, drops the turn without a word and exits with code 1; a real failure reports turn.failed, error or a reason on stderr
+      looksKilled: (code, sawResult, stderr) => code === 1 && !sawResult && parser.turnOpen && !/^Error:|panicked at/m.test(stderr)
     })
   }
 }

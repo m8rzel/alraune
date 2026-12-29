@@ -189,15 +189,26 @@ Sending: `internal.emit('thread.finished', { projectId, threadId, status, summar
   (Codex: `login status` plus `auth_mode`/`last_refresh` from `auth.json`, never tokens; older than 30 days counts as
   "probably expired"). Stored in `location_checks`; routing (`routing/availability.ts`) and harness selection in the
   thread avoid harnesses that are not usable on the target. Without a check, everything stays selectable.
-- `threads/interrupted.ts`: on quit, `rememberRunningAtQuit` records running threads; on start,
-  `collectInterruptedAtStartup` collects them (plus crash leftovers) as a notice in the sidebar; threads that are resumed, viewed individually
-  or paused for device handoff drop out.
+- `threads/interrupted.ts`: on quit, `rememberRunningAtQuit` records running threads; on start, `collectInterruptedAtStartup` collects
+  them plus the crash leftovers, and `autoResumeInterrupted` continues them one after another. What must not continue by itself stays as a
+  notice with a button in the sidebar; threads that are resumed, viewed individually or paused for device handoff drop out.
+- `threads/run-record.ts`: every run (threads and coordinator) is recorded in the settings with app pid, harness pid and process start time
+  while it lasts. After a crash the old harness process may still work: it is ended only if pid **and** start time match and its app is gone,
+  and nothing continues by itself before that is certain (SSH, Docker, Windows, crash before the pid was known: not certain → button only,
+  for the coordinator a request to write again). Entries carry the data folder, so a copied
+  database never continues or ends anything. Loop protection: at most 2 automatic continuations after crashes per hour and thread.
+- Ended from outside: SIGTERM/SIGINT/SIGHUP or the exit codes 129/130/143 not caused by `stop()` arrive as `exit` with `killed`
+  (`harness/util.ts` `endedBySignal`; Codex exits with 1 without a word, see `looksKilled`). The thread becomes `stopped` with a plain
+  sentence instead of `failed`, and continues by itself only if the app also ends within 5 minutes. Any other exit stays an error.
+- `threads/interruption.ts`: open questions, undelivered messages and a possibly lost last message go along with the next run.
+  Coordinator turns: unanswered user messages are in `coordinator.openTurn.<project>` and are repeated at most twice; a turn
+  ended from outside while the app goes on is tried once more right away.
 - `threads/reconnect.ts`: threads that lose the internet (lid closed, Wi-Fi gone) do not fail. `runOnce` recognises the lost
   connection (offline according to the system, a connection error of the CLI, or an abort after sleep), sets the thread to `queued` with the
   step "No internet – continues by itself" and resumes the session once `net.isOnline()` is true again. If the network is there but
   the provider stays unreachable, there are 10 attempts with growing pauses, then the thread fails as usual. `powerMonitor`
   (`threads/startup.ts`) reports sleep and wake-up: a run without a sign of life 3 minutes after waking up, with no open tool step,
-  is ended and continued. The waiting list lives in memory only; after an app restart these threads appear in the notice above.
+  is ended and continued. The waiting list lives in memory only; after an app restart these threads continue as described above.
 - Long lists (thread transcript, project chat) use `components/VirtualList.tsx` (`@tanstack/react-virtual`);
   state that has to survive unmounting (expanded tool groups, free text in cards) lives outside the row.
   The list compensates height changes above the viewport itself, so the scroll container needs `overflow-anchor: none`
