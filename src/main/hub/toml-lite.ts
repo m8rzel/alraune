@@ -3,6 +3,8 @@
 // Date/time are read as text. On anything unknown: error with line number (the import then reports the file as unreadable).
 
 type Tbl = Record<string, unknown>
+/** Without a prototype: keys like __proto__ or hasOwnProperty from foreign project files stay plain entries. */
+const newTable = (): Tbl => Object.create(null) as Tbl
 
 /** Syntax error in a configuration file: only the position, never the content (the file may contain secrets). */
 export class ConfigSyntaxError extends Error {
@@ -21,7 +23,7 @@ function positionOf(src: string, offset: number): { line: number; column: number
 }
 
 export function parseTomlLite(src: string): Tbl {
-  const root: Tbl = {}
+  const root = newTable()
   let cur: Tbl = root
   let i = 0
   const n = src.length
@@ -81,6 +83,7 @@ export function parseTomlLite(src: string): Tbl {
     }
     if (src[i] === "'") {
       const e = src.indexOf("'", i + 1)
+      if (e < 0) throw err('Unterminated key')
       const k = src.slice(i + 1, e)
       i = e + 1
       return k
@@ -103,6 +106,7 @@ export function parseTomlLite(src: string): Tbl {
       i += 3
       if (src[i] === '\n') i++
       const e = src.indexOf('"""', i)
+      if (e < 0) throw err('Unterminated string')
       const raw = src.slice(i, e)
       i = e + 3
       return raw.replace(/\\\r?\n\s*/g, '').replace(/\\(["\\nt])/g, (_, x) => ({ n: '\n', t: '\t' })[x as 'n' | 't'] ?? x)
@@ -111,6 +115,7 @@ export function parseTomlLite(src: string): Tbl {
       i += 3
       if (src[i] === '\n') i++
       const e = src.indexOf("'''", i)
+      if (e < 0) throw err('Unterminated string')
       const raw = src.slice(i, e)
       i = e + 3
       return raw
@@ -143,7 +148,7 @@ export function parseTomlLite(src: string): Tbl {
     }
     if (c === '{') {
       i++
-      const t: Tbl = {}
+      const t = newTable()
       ws()
       if (src[i] === '}') {
         i++
@@ -168,19 +173,20 @@ export function parseTomlLite(src: string): Tbl {
     const m = /^[^\s,\]}#]+/.exec(src.slice(i, i + 100))
     if (!m) throw err('Value expected')
     const w = m[0]
-    if (!/^(true|false|[+-]?\d[\d_]*(\.\d[\d_]*)?([eE][+-]?\d+)?|0x[0-9a-fA-F_]+|\d{4}-\d{2}-\d{2}.*)$/.test(w)) throw err('Unknown value') // position = start of the value
+    if (!/^(true|false|[+-]?\d[\d_]*(\.\d[\d_]*)?([eE][+-]?\d+)?|0x[0-9a-fA-F_]+|\d{4}-\d{2}-\d{2}.*|\d{2}:\d{2}(:\d{2}(\.\d+)?)?|[+-]?(inf|nan))$/.test(w)) throw err('Unknown value') // position = start of the value
     i += w.length
     if (w === 'true') return true
     if (w === 'false') return false
     if (/^[+-]?(\d[\d_]*)(\.\d[\d_]*)?([eE][+-]?\d+)?$/.test(w)) return Number(w.replace(/_/g, ''))
     if (/^0x[0-9a-fA-F_]+$/.test(w)) return parseInt(w.slice(2).replace(/_/g, ''), 16)
-    if (/^\d{4}-\d{2}-\d{2}/.test(w)) return w
+    if (/^(\d{4}-\d{2}-\d{2}|\d{2}:)/.test(w)) return w
+    if (/(inf|nan)$/.test(w)) return w.endsWith('nan') ? NaN : w[0] === '-' ? -Infinity : Infinity
     throw err('Unknown value')
   }
   function setPath(t: Tbl, kp: string[], v: unknown): void {
     let o = t
     for (const k of kp.slice(0, -1)) {
-      if (o[k] === undefined) o[k] = {}
+      if (o[k] === undefined) o[k] = newTable()
       if (typeof o[k] !== 'object' || Array.isArray(o[k])) throw err(`"${k}" is not a table`)
       o = o[k] as Tbl
     }
@@ -193,12 +199,12 @@ export function parseTomlLite(src: string): Tbl {
       if (last && arrayOf) {
         if (o[k] === undefined) o[k] = []
         const arr = o[k] as Tbl[]
-        const t: Tbl = {}
+        const t = newTable()
         arr.push(t)
         o = t
         return
       }
-      if (o[k] === undefined) o[k] = {}
+      if (o[k] === undefined) o[k] = newTable()
       const v = o[k]
       o = (Array.isArray(v) ? v[v.length - 1] : v) as Tbl
     })

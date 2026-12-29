@@ -360,13 +360,16 @@ out({ type: 'turn.completed', usage: { input_tokens: 10, output_tokens: 5 } })
 
 describe('Coordinator without foreign MCP servers', () => {
   it('Codex: servers from config.toml and plugins off, Alraune stays', async () => {
-    const { codexConfiguredMcpServers, codexCoordinatorConnectors, codexUserMcpOffArgs } = await import('../src/main/harness/codex')
-    expect(codexConfiguredMcpServers('[mcp_servers.blender]\ncommand="x"\n[mcp_servers.blender.env]\nA="1"\n[mcp_servers."mein server"]\nurl="u"\n[mcp_servers.leitstand]\nurl="v"\n')).toEqual(['blender', 'mein server'])
+    const { codexMcpNames, codexUserMcpOffArgs } = await import('../src/main/harness/codex-mcp-names')
     const home = mkdtempSync(join(tmpdir(), 'codex-home-'))
     writeFileSync(join(home, 'config.toml'), '[mcp_servers.rounds]\ncommand = "r"\n')
-    expect(codexUserMcpOffArgs(home)).toEqual(['-c', 'features.plugins=false', '-c', 'features.apps=false', '-c', 'mcp_servers.rounds.enabled=false'])
+    const off = ['-c', 'features.plugins=false', '-c', 'features.apps=false', '-c', 'mcp_servers.rounds.enabled=false']
+    expect(codexUserMcpOffArgs(home)).toEqual(off)
     // a same-named Alraune connector gets its own key in the coordinator, the user one stays off
-    expect(codexCoordinatorConnectors([{ name: 'rounds', transport: 'http', url: 'http://127.0.0.1:1/connector/c' }, { name: 'echo', transport: 'http', url: 'http://127.0.0.1:1/connector/d' }] as never, home).map((c) => c.name)).toEqual(['rounds-leitstand', 'echo'])
+    const extraMcp = ['rounds', 'echo'].map((name) => ({ name, transport: 'http', url: `http://127.0.0.1:1/connector/${name}` }))
+    const names = codexMcpNames({ role: 'coordinator', location: { kind: 'local', cwd: home }, account: { id: 'a', dir: home }, extraMcp } as never)
+    expect([...names.keys]).toEqual([['rounds', 'rounds-leitstand']])
+    expect(names.off).toEqual(off)
   })
   it('OpenCode: everything forbidden except read, web and Alraune', async () => {
     const { OPENCODE_COORDINATOR_PERMISSION: p } = await import('../src/main/harness/opencode')

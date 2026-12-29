@@ -16,6 +16,7 @@ import { codexConnectorConfig, codexPermissionArgs, connectorServerPolicy } from
 import { permissionsForRun } from '../permissions/store'
 import { reportUsage } from '../quota/sink'
 import { noteRemoteLoginFailure } from '../locations/remote-harness'
+import { codexMcpNames, codexMcpNamesNote, NO_CODEX_RENAMES, type CodexMcpNames } from './codex-mcp-names'
 import { accountEnv, codexCredentialArgs, mainDir, noteCodexSession, type RunAccount } from './accounts'
 import { coordinatorExtraMcp, isCoordinatorRun, type HarnessAdapter, type HarnessEvent, type HarnessRun, type HarnessRunInput } from './types'
 import { extractVersion, findBinary, promptWithContext, runQuiet, spawnJsonlRun, summarizeToolUse, toolOutputImages, toolOutputText, withImages } from './util'
@@ -81,8 +82,9 @@ const tomlKey = (k: string) => JSON.stringify(k)
 /**
  * Connectors (extraMcp) as Codex `-c mcp_servers.<name>.…`. Never secrets in the arguments:
  * headers via env_http_headers (value in an environment variable), stdio environment via env_vars (pass-through).
+ * names: different key in Codex if the user's configuration has a server of the same name; permissions stay with c.name.
  */
-export function codexExtraMcp(extra: McpServerSpec[] = [], perms?: ProjectPermissions | null): { args: string[]; env: Record<string, string> } {
+export function codexExtraMcp(extra: McpServerSpec[] = [], perms?: ProjectPermissions | null, names: CodexMcpNames = NO_CODEX_RENAMES): { args: string[]; env: Record<string, string> } {
   const args: string[] = []
   const env: Record<string, string> = {}
   for (const c of extra) {
@@ -90,7 +92,7 @@ export function codexExtraMcp(extra: McpServerSpec[] = [], perms?: ProjectPermis
     // Connector permissions (see codexConnectorConfig): rejected → don't include at all
     const pol = codexConnectorConfig(connectorServerPolicy(perms, c.name))
     if (!pol) continue
-    const k = `mcp_servers.${c.name}`
+    const k = `mcp_servers.${names.keys.get(c.name) ?? c.name}`
     const before = args.length
     if (c.transport === 'http' && c.url) {
       args.push('-c', `${k}.url=${tomlStr(c.url)}`)
@@ -136,52 +138,7 @@ export function codexAuthHint(msg: string): string {
   return `${msg}\n${tr('Codex is no longer signed in at the work location – run `codex login` in the terminal there (for SSH on the target machine).')}`
 }
 
-/** Names of the MCP servers from the Codex configuration (read-only; [mcp_servers.<name>] or [mcp_servers."<name>"] – inline tables and '…' names aren't recognized). */
-export function codexConfiguredMcpServers(toml: string): string[] {
-  const names = new Set<string>()
-  for (const m of toml.matchAll(/^\s*\[mcp_servers\.(?:"([^"]+)"|([A-Za-z0-9_-]+))(?:\]|\.)/gm)) names.add(m[1] ?? m[2])
-  names.delete(MCP_SERVER_NAME)
-  return [...names]
-}
-
-function codexConfigToml(codexHome: string): string {
-  try {
-    return readFileSync(join(codexHome, 'config.toml'), 'utf8')
-  } catch {
-    return '' // no configuration
-  }
-}
-
-/**
- * Coordinator: connectors named like a user's own server in config.toml (e.g. taken over from Codex) get
- * their own key – otherwise the user's disabled entry would disable them too or Codex would merge both entries
- * (command + url).
- */
-export function codexCoordinatorConnectors(extra: McpServerSpec[], codexHome = mainDir('codex')): McpServerSpec[] {
-  const own = new Set(codexConfiguredMcpServers(codexConfigToml(codexHome)))
-  const taken = new Set([...own, ...extra.map((c) => c.name)])
-  return extra.map((c) => {
-    if (!own.has(c.name)) return c
-    // Fallback name that is taken neither by the user nor by another connector
-    let name = `${c.name}-leitstand`
-    for (let i = 2; taken.has(name); i++) name = `${c.name}-leitstand-${i}`
-    taken.add(name)
-    return { ...c, name }
-  })
-}
-
-/**
- * Disables all of the user's MCP servers for the coordinator: those from config.toml via enabled=false, those from plugins
- * and apps via the feature switches (checked with `codex mcp list`; plugin servers can't be disabled individually).
- */
-export function codexUserMcpOffArgs(codexHome = mainDir('codex')): string[] {
-  const toml = codexConfigToml(codexHome)
-  const args = ['-c', 'features.plugins=false', '-c', 'features.apps=false']
-  for (const n of codexConfiguredMcpServers(toml)) args.push('-c', `mcp_servers.${/^[A-Za-z0-9_-]+$/.test(n) ? n : tomlStr(n)}.enabled=false`)
-  return args
-}
-
-export function buildCodexArgs(input: HarnessRunInput, perms?: ProjectPermissions | null): string[] {
+export function buildCodexArgs(input: HarnessRunInput, perms?: ProjectPermissions | null, names: CodexMcpNames = NO_CODEX_RENAMES): string[] {
   const args = ['exec', '--json', '--skip-git-repo-check']
   if (input.account) args.push(...codexCredentialArgs())
   if (input.model) args.push('-m', input.model)
@@ -192,17 +149,18 @@ export function buildCodexArgs(input: HarnessRunInput, perms?: ProjectPermission
   const sandbox = isCoordinatorRun(input) ? 'read-only' : input.location.kind === 'docker' || perms?.level === 'free' ? 'danger-full-access' : 'workspace-write'
   args.push('-c', `sandbox_mode="${sandbox}"`, '-c', 'approval_policy="never"')
   if (input.effort) args.push('-c', `model_reasoning_effort=${tomlStr(input.effort)}`)
-  // Coordinator: the user's MCP servers off (the read-only sandbox doesn't apply to MCP calls) – only the Leitstand tools
-  if (isCoordinatorRun(input)) args.push(...codexUserMcpOffArgs(input.account?.dir))
+  // The user's MCP servers off: of the same name, for the coordinator all. Before our own servers (see offArgs)
+  args.push(...names.off)
   // Project permissions, as far as Codex can map them without asking (write folders, network)
   if (perms) args.push(...codexPermissionArgs(perms))
   if (input.mcp?.url) {
-    args.push('-c', `mcp_servers.${MCP_SERVER_NAME}.url=${tomlStr(input.mcp.url)}`)
-    args.push('-c', `mcp_servers.${MCP_SERVER_NAME}.bearer_token_env_var=${tomlStr(TOKEN_ENV)}`)
+    const k = `mcp_servers.${names.keys.get(MCP_SERVER_NAME) ?? MCP_SERVER_NAME}`
+    args.push('-c', `${k}.url=${tomlStr(input.mcp.url)}`)
+    args.push('-c', `${k}.bearer_token_env_var=${tomlStr(TOKEN_ENV)}`)
     // Leitstand tools (checklist, decisions, browser) check their permissions themselves; without "approve" Codex blocks them
-    args.push('-c', `mcp_servers.${MCP_SERVER_NAME}.default_tools_approval_mode="approve"`)
+    args.push('-c', `${k}.default_tools_approval_mode="approve"`)
   }
-  const extra = codexExtraMcp(input.extraMcp, perms)
+  const extra = codexExtraMcp(input.extraMcp, perms, names)
   args.push(...extra.args)
   args.push(...codexSecretEnvArgs([...Object.keys(extra.env), ...(input.mcp?.url ? [TOKEN_ENV] : [])]))
   if (input.resumeSessionId) args.push('resume', input.resumeSessionId)
@@ -213,7 +171,14 @@ export function buildCodexArgs(input: HarnessRunInput, perms?: ProjectPermission
 }
 
 export class CodexJsonParser {
-  constructor(private accountId?: string) {}
+  /** Key in Codex → Alraune's name: cards, history and permissions never see the renamed key. */
+  private serverNames: Map<string, string>
+  constructor(
+    private accountId?: string,
+    names: CodexMcpNames = NO_CODEX_RENAMES
+  ) {
+    this.serverNames = new Map([...names.keys].map(([name, key]) => [key, name]))
+  }
   private lastAgentText = ''
   private startedTools = new Set<string>()
 
@@ -288,7 +253,7 @@ export class CodexJsonParser {
         break
       }
       case 'mcp_tool_call': {
-        const name = `mcp__${it.server ?? 'mcp'}__${it.tool ?? 'tool'}`
+        const name = `mcp__${this.serverNames.get(it.server) ?? it.server ?? 'mcp'}__${it.tool ?? 'tool'}`
         useOnce(name, it.arguments ?? {})
         if (done) {
           // MCP result: text of the blocks; images separately (never as Base64 in the text)
@@ -366,21 +331,24 @@ export class CodexAdapter implements HarnessAdapter {
   }
 
   start(runInput: HarnessRunInput): HarnessRun {
-    const parser = new CodexJsonParser(runInput.account?.id)
     // Coordinator: no project permissions (they apply to threads that write). Connectors only those enabled in the plus
     // menu, via the proxy and read-only there; without permissions "auto" applies (only readOnlyHint runs).
     const coordinator = isCoordinatorRun(runInput)
-    const input = coordinator ? { ...runInput, extraMcp: codexCoordinatorConnectors(coordinatorExtraMcp(runInput) ?? [], runInput.account?.dir) } : runInput
+    const input = coordinator ? { ...runInput, extraMcp: coordinatorExtraMcp(runInput) } : runInput
     const model = input.model ?? codexFallbackModel(input.account?.dir ?? mainDir('codex'))
     const perms = coordinator ? null : permissionsForRun(input.projectId)
+    const names = codexMcpNames(input, perms)
+    const parser = new CodexJsonParser(input.account?.id, names)
+    // Also when resuming: the chat so far may know the servers under other names (earlier run, other account or location)
+    const context = [input.resumeSessionId ? '' : input.systemContext, codexMcpNamesNote(names)].filter((s) => s.trim()).join('\n\n')
     return spawnJsonlRun({
       label: 'Codex',
       cmd: this.bin() ?? 'codex',
-      args: buildCodexArgs({ ...input, model }, perms),
+      args: buildCodexArgs({ ...input, model }, perms, names),
       cwd: input.location.cwd,
       location: input.location,
-      env: { ...accountEnv('codex', input.account), ...input.env, ...codexExtraMcp(input.extraMcp, perms).env, ...(input.mcp?.url ? { [TOKEN_ENV]: input.mcp.token } : {}) },
-      stdin: promptWithContext(input.prompt, input.systemContext, !!input.resumeSessionId),
+      env: { ...accountEnv('codex', input.account), ...input.env, ...codexExtraMcp(input.extraMcp, perms, names).env, ...(input.mcp?.url ? { [TOKEN_ENV]: input.mcp.token } : {}) },
+      stdin: promptWithContext(input.prompt, context, false),
       onJson: (o) => {
         if (o.type === 'thread.started' && typeof o.thread_id === 'string' && input.location.kind === 'local') noteCodexSession(o.thread_id, input.account?.id ?? MAIN_ACCOUNT)
         const evs = parser.parse(o)
