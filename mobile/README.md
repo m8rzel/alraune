@@ -40,10 +40,11 @@ Texts, pictures and scripts of the store entry are in `store/`. For an update:
    sample data only, then `node store/render.mjs` (needs Playwright, see its head).
 4. Create the new version in App Store Connect, upload a build with `scripts/testflight.sh`, then
    `node store/upload.mjs all <build number>`.
-5. Submit in App Store Connect. The scripts never submit, and they leave price, countries, review contact, app privacy and
-   content rights alone.
+5. `node store/submit.mjs` compares the entry with `store/texts/`; with `--submit` it also hands the version in for review.
+   The scripts leave price, countries, review contact, app privacy, content rights and compliance answers alone. Mainland
+   China is switched off on purpose: Apple's questions about AI services there are answered "No" for that reason.
 
-`backup.mjs` and `upload.mjs` need `ASC_KEY_PATH`, `ASC_KEY_ID` and `ASC_ISSUER_ID`. If the app starts to store or send other
+`backup.mjs`, `upload.mjs` and `submit.mjs` need `ASC_KEY_PATH`, `ASC_KEY_ID` and `ASC_ISSUER_ID`. If the app starts to store or send other
 data, the privacy page of the website and the app privacy answers in App Store Connect have to change with it.
 
 ## Android
