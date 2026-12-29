@@ -21,6 +21,8 @@ export default {
   'Allow once': 'Einmal erlauben',
   'Allow for this thread': 'Für diesen Thread erlauben',
   'Always allow for this project': 'Immer für dieses Projekt erlauben',
+  'Always allow all websites': 'Immer für alle Webseiten erlauben',
+  'Opening and viewing, not forms. For all projects without their own choice, can be changed under Settings → Permissions.': 'Öffnen und Ansehen, nicht Formulare. Für alle Projekte ohne eigene Wahl, änderbar unter Einstellungen → Rechte.',
   'Deny': 'Ablehnen',
   'Thread “{title}”': 'Thread „{title}“',
   'The coordinator': 'Der Koordinator',

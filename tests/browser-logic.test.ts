@@ -19,15 +19,17 @@ describe('Addresses and website keys', () => {
   it('answers of the card', () => {
     expect(siteChoiceFromAnswer('o1')).toBe('once')
     expect(siteChoiceFromAnswer('o2')).toBe('always')
-    expect(siteChoiceFromAnswer('o3')).toBe('deny')
+    expect(siteChoiceFromAnswer('o3')).toBe('all')
+    expect(siteChoiceFromAnswer('o4')).toBe('deny')
     expect(siteChoiceFromAnswer('lieber nicht')).toBe('deny')
   })
 })
 
 describe('SiteAccess', () => {
-  const mem = (): GrantStore & { rows: Set<string> } => {
+  const mem = (): GrantStore & { rows: Set<string>; all: boolean } => {
     const rows = new Set<string>()
-    return { rows, hasGrant: (p, s) => rows.has(`${p}|${s}`), addGrant: (p, s) => void rows.add(`${p}|${s}`) }
+    const denied = new Set<string>()
+    return { rows, isDenied: (w, s) => denied.has(`${w}|${s}`), setDenied: (w, s, on) => void (on ? denied.add(`${w}|${s}`) : denied.delete(`${w}|${s}`)), all: false, allowsAll() { return this.all }, hasGrant: (p, s) => rows.has(`${p}|${s}`), addGrant: (p, s) => void rows.add(`${p}|${s}`) }
   }
   it('once applies only to the window, always applies to the project', () => {
     const store = mem()
@@ -43,6 +45,23 @@ describe('SiteAccess', () => {
     expect(a.check('p2', 'w9', 'foo.de')).toBe('ask')
     a.denyForSession('w3', 'bar.de')
     expect(a.check('p1', 'w3', 'bar.de')).toBe('deny')
+  })
+  it('all websites allowed: everything except what was denied, also after the window was closed', () => {
+    const store = mem()
+    const a = new SiteAccess(store)
+    a.denyForSession('w1', 'bar.de')
+    store.all = true
+    expect(a.check('p1', 'w1', 'example.com')).toBe('allow')
+    expect(a.check('p1', 'w1', 'bar.de')).toBe('deny')
+    a.endSession('w1')
+    expect(a.check('p1', 'w1', 'bar.de')).toBe('ask')
+    // after a restart too
+    expect(new SiteAccess(store).check('p1', 'w1', 'bar.de')).toBe('ask')
+    a.allowOnce('w1', 'bar.de')
+    a.endSession('w1')
+    expect(a.check('p1', 'w1', 'bar.de')).toBe('allow')
+    store.all = false
+    expect(a.check('p1', 'w1', 'example.com')).toBe('ask')
   })
 })
 

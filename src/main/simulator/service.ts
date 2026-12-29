@@ -8,7 +8,6 @@ import { PRODUCT_NAME } from '@shared/brand'
 import { androidReady, iosReady, SIM_TAG, simPlatform, type SimDevice, type SimElementInfo, type SimFrame, type SimInput, type SimOrientation, type SimPlatform, type SimSession, type SimSetup } from '@shared/api/simulator'
 import { t } from '@shared/i18n'
 import { emitUi } from '../bus'
-import { siteChoiceFromAnswer, siteOptions } from '../browser/origins'
 import { getRepo } from '../context'
 import { workLocationFor } from '../harness/types'
 import { shq } from '../locations/remote'
@@ -619,14 +618,15 @@ async function ensureDevice(scope: SimScope, d: DriverDevice, signal?: AbortSign
       title: t('Operate simulator {device}', vars),
       note: foreign ? `${t('It was started outside {product} and may show something you are working on.', vars)}\n\n${note}` : note
     }
-    const [allowOnce, always, deny] = siteOptions()
+    const [allowOnce, always, deny] = [t('Allow once'), t('Always allow for this project'), t('Deny')]
     p = (async () => {
       const r = await requestDecisionAndWait(
         // Deliberately without meta.toolName: a later change of the permission level must not answer this card
         { projectId: scope.projectId, threadId: scope.threadId, kind: 'permission', question: `${question}\n\n${note}`, options: foreign ? [allowOnce, deny] : [allowOnce, always, deny], meta: { simulator: d.udid, card } },
         signal
       )
-      const choice = foreign ? (r.answer === 'o1' || r.label === allowOnce ? 'once' : 'deny') : siteChoiceFromAnswer(r.answer)
+      // r.label: label of the chosen option or the free text; anything else counts as a denial
+      const choice = r.label === allowOnce ? 'once' : !foreign && r.label === always ? 'always' : 'deny'
       if (choice === 'deny') throw new SimError(`The user denied the simulator ${d.name}. Do not retry unless they ask for it.`)
       if (choice === 'always') addSimGrant(scope.projectId, d.udid, `${d.name} · ${d.runtime}`, `thread:${scope.threadId}`)
       else once = true

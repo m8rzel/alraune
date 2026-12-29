@@ -8,7 +8,7 @@ import { ArchiveRestore, BookOpen, Building2, CreditCard, FolderOpen, Gauge, Key
 import type { ThemeSource } from '@shared/api/ui'
 import { ShortcutList } from '../ShortcutList'
 import { HarnessModelEffortFields, type HarnessModelEffortValue } from '../HarnessModelEffortFields'
-import { GlobalPermissionsPanel } from '../phase2/GlobalPermissions'
+import { GlobalPermissionsPanel, GlobalWebPermissions } from '../phase2/GlobalPermissions'
 import { QuotaPanel } from '../phase2/QuotaPanel'
 import { SyncSettings } from '../sync/SyncSettings'
 import { BillingSettings } from '../share/BillingSettings'
@@ -294,6 +294,9 @@ export function SettingsDialog() {
               <>
                 <Row label={t('Level')} hint={t('How freely the agents may work – for all projects and chats without a project.')}>
                   <GlobalPermissionsPanel />
+                </Row>
+                <Row label={t('Websites in the browser')} hint={t('What agents may do in the “Browser for tests” below. Projects can choose differently.')}>
+                  <GlobalWebPermissions />
                 </Row>
                 <BrowserEngineSetting />
               </>

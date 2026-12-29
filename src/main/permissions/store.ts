@@ -7,7 +7,8 @@ import {
   type GlobalPermissions,
   type PermissionLevel,
   type ProjectPermissions,
-  type SensitiveId
+  type SensitiveId,
+  type WebPolicy
 } from '@shared/api/phase2'
 import { emitUi } from '../bus'
 import { getCtx, getRepo } from '../context'
@@ -20,6 +21,8 @@ import { t } from '@shared/i18n'
 
 type Row = { data: string; updated_at: string }
 
+const webPolicy = (v: unknown): WebPolicy | null => (v === 'ask' || v === 'allow' ? v : null)
+
 function clean(projectId: string, raw: Partial<ProjectPermissions>, updatedAt: string | null): ProjectPermissions {
   const base = defaultPermissions(projectId)
   return {
@@ -31,6 +34,8 @@ function clean(projectId: string, raw: Partial<ProjectPermissions>, updatedAt: s
     allowTools: raw.allowTools !== undefined ? normalizePatterns(raw.allowTools) : base.allowTools,
     denyTools: raw.denyTools !== undefined ? normalizePatterns(raw.denyTools) : (base.denyTools ?? []),
     network: raw.network === 'allow' || raw.network === 'deny' || raw.network === 'ask' ? raw.network : base.network,
+    websites: webPolicy(raw.websites),
+    webForms: webPolicy(raw.webForms),
     updatedAt
   }
 }
@@ -65,6 +70,8 @@ export function defaultGlobalPermissions(): GlobalPermissions {
     autoAllow: [],
     allowedDirs: [],
     allowTools: [],
+    websites: 'ask',
+    webForms: 'ask',
     updatedAt: null
   }
 }
@@ -80,6 +87,8 @@ function cleanGlobal(raw: Partial<GlobalPermissions> | null | undefined): Global
     autoAllow: raw.autoAllow !== undefined ? normalizePatterns(raw.autoAllow) : [],
     allowedDirs: raw.allowedDirs !== undefined ? normalizePatterns(raw.allowedDirs).map((d) => d.replace(/\/+$/, '') || '/') : [],
     allowTools: raw.allowTools !== undefined ? normalizePatterns(raw.allowTools) : [],
+    websites: webPolicy(raw.websites) ?? base.websites,
+    webForms: webPolicy(raw.webForms) ?? base.webForms,
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : null
   }
 }
@@ -121,6 +130,7 @@ export function setProjectLevel(projectId: string, level: PermissionLevel | null
 export function effectivePermissions(projectId: string): ProjectPermissions {
   const p = getPermissions(projectId)
   const g = getGlobalPermissions()
+  const level = p.levelOverride ?? g.level
   const merge = (a: string[], b: string[]) => [...new Set([...a, ...b])]
   return {
     ...p,
@@ -129,7 +139,10 @@ export function effectivePermissions(projectId: string): ProjectPermissions {
     allowTools: merge(p.allowTools, g.allowTools),
     // Disabled tools of local connectors count as "reject" (the proxy blocks HTTP)
     denyTools: merge(p.denyTools ?? [], disabledToolKeys(projectId)),
-    level: p.levelOverride ?? g.level,
+    // "Unrestricted" promises everything without asking, including forms
+    websites: level === 'free' ? 'allow' : (p.websites ?? g.websites),
+    webForms: level === 'free' ? 'allow' : (p.webForms ?? g.webForms),
+    level,
     sensitive: g.sensitive
   }
 }
@@ -161,6 +174,13 @@ export function rememberPermissionGlobal(remember: NonNullable<PermissionCheck['
   const g = getGlobalPermissions()
   const lists = applyRemember({ ...defaultPermissions('global'), autoAllow: g.autoAllow, allowedDirs: g.allowedDirs, allowTools: g.allowTools }, remember)
   return saveGlobalPermissions({ autoAllow: lists.autoAllow, allowedDirs: lists.allowedDirs, allowTools: lists.allowTools }, 'permission_card')
+}
+
+/** "Always allow all websites" from a website card: opening and viewing in all projects; forms keep asking. */
+export function rememberAllWebsites(projectId: string): void {
+  saveGlobalPermissions({ websites: 'allow' }, 'permission_card')
+  // The project of the card may differ from the global choice: the answer applies there too
+  if (storedPermissions(projectId).websites === 'ask') savePermissions(projectId, { websites: null }, 'permission_card')
 }
 
 /** Folders that are always allowed for a thread (project and thread work folders). */

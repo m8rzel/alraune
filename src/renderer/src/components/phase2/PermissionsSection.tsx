@@ -9,6 +9,7 @@ import { cx } from '../../lib/format'
 import { toast } from '../../lib/toast'
 import { ConnectorPermissions } from './ConnectorPermissions'
 import { LevelPicker } from './GlobalPermissions'
+import { WebPermissions } from './WebPermissions'
 import { AppGrants } from '../browser/AppGrants'
 import { SimulatorGrants } from '../simulator/SimulatorGrants'
 import { HarnessLogo } from '../HarnessLogo'
@@ -216,7 +217,8 @@ export function PermissionsSection({ projectId }: { projectId: string }) {
           <ConnectorPermissions perms={p} onSave={(patch) => void save(patch)} />
           <div className="flex flex-col gap-1.5 border-t border-[#F0EEEA] pt-2.5">
             <span className="text-[13px] font-medium">{t('Websites in the browser')}</span>
-            <span className="text-xs text-muted">{t('Always allowed for this project. Revoking applies from the next browser window.')}</span>
+            <WebPermissions value={p} inherit={global.data ?? undefined} level={level} onSave={(patch) => void save(patch)} />
+            <span className="text-xs text-muted">{t('Individual websites always allowed for this project. Revoking applies from the next browser window.')}</span>
             {(grants.data ?? []).length === 0 && <span className="text-xs text-faint">{t('No website always allowed yet.')}</span>}
             {(grants.data ?? []).map((g) => (
               <span key={g.site} className="flex items-center gap-2 text-xs">

@@ -70,7 +70,7 @@ export function AgentSetupDialog({ target, title, onClose }: { target: AgentSetu
     >
       <div className="flex flex-col gap-4">
         <p className="m-0 text-[13.5px] leading-normal text-text2">
-          {t('In a new chat, an agent opens the provider’s site, creates the app or key there and enters it in {product}. You sign in yourself, and it asks before opening a new website or submitting a form.', { product: PRODUCT_NAME })}
+          {t('In a new chat, an agent opens the provider’s site, creates the app or key there and enters it in {product}. You sign in yourself, and depending on your permissions it asks before opening a new website or submitting a form.', { product: PRODUCT_NAME })}
         </p>
         <RadioGroup label={t('Browser')} className="flex flex-col gap-2">
           {options.map(([id, label, hint]) => (

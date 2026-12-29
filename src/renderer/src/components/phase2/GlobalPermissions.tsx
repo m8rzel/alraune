@@ -5,6 +5,7 @@ import { PERMISSION_LEVELS, SENSITIVE_ITEMS, type GlobalPermissions, type Permis
 import { act, useApi } from '../../lib/api'
 import { cx } from '../../lib/format'
 import { Checkbox } from '../controls'
+import { WebPermissions } from './WebPermissions'
 import { t } from '@shared/i18n'
 
 /** Three cards for choosing the level. */
@@ -66,6 +67,21 @@ function GlobalList({ title, list, onRemove }: { title: string; list: string[]; 
         ))}
       </div>
     </div>
+  )
+}
+
+/** Settings → Permissions: websites and forms in the browser for tests, for all projects. */
+export function GlobalWebPermissions() {
+  const g = useApi('permissions.global.get', [], (e) => e.type === 'projects.changed')
+  if (!g.data) return null
+  return (
+    <WebPermissions
+      value={g.data}
+      level={g.data.level}
+      onSave={async (patch) => {
+        if (await act('permissions.global.save', patch as Partial<GlobalPermissions>)) g.reload()
+      }}
+    />
   )
 }
 

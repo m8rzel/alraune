@@ -2,12 +2,12 @@
 // Without Electron (the window sits behind BrowserDriver), testable with a substitute driver.
 import type { PermissionCardView } from '@shared/permission-card'
 import { getRepo } from '../context'
-import { requestDecisionAndWait } from '../mcp/tools'
-import { getPermissions } from '../permissions/store'
+import { recheckOpenPermissionCards, requestDecisionAndWait } from '../mcp/tools'
+import { effectivePermissions, getPermissions, rememberAllWebsites } from '../permissions/store'
 import { recordBrowserActivity } from './activity'
 import { getBrowserDriver, type PageState } from './driver'
 import { revokeGrant, sqliteGrantStore } from './grants-repo'
-import { BrowserToolError, parseTarget, SiteAccess, siteChoiceFromAnswer, siteOf, siteOptions } from './origins'
+import { BrowserToolError, isLocalSite, parseTarget, SiteAccess, siteChoiceFromAnswer, siteOf, siteOptions } from './origins'
 import { buildElementScript, buildSnapshotScript, FIELD_LIMITS, formatSnapshot, FULL_FIELD_LIMITS, MAX_ELEMENTS, MAX_TEXT, sanitizeRawSnapshot, type ElementInfo } from './snapshot'
 import { PRODUCT_NAME } from '@shared/brand'
 import { BROWSER_OVERLAY_SETTING_KEY, normalizeOverlaySetting } from '@shared/browser-engine'
@@ -168,19 +168,6 @@ export async function removeOverlays(): Promise<void> {
   }
 }
 
-/**
- * Local addresses of this machine (localhost, *.localhost, 127.x, ::1): no network access to the outside, therefore
- * allowed even with "Network: deny" (own dev server). What a local page loads itself (images, scripts, fetch,
- * XHR, WebSocket, subframes) is checked with "deny" by isOfflineRequestAllowed via session.webRequest (window.ts);
- * WebRTC (STUN/TURN) is blocked there by the "disable_non_proxied_udp" policy.
- * Known limit: DNS prefetching (dns-prefetch) and preconnect bypass webRequest – a page can thus
- * have names resolved or open connections (without loading content); so DNS queries as a channel to the
- * outside are not ruled out.
- */
-export function isLocalSite(site: string): boolean {
-  const host = (site.startsWith('[') ? site.slice(1, site.indexOf(']')) : site.replace(/:\d+$/, '')).toLowerCase()
-  return host === 'localhost' || host.endsWith('.localhost') || host === '::1' || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)
-}
 
 /** Schemes without network access to the outside (content in memory or browser-internal). */
 const OFFLINE_SCHEMES = new Set(['data:', 'blob:', 'about:', 'devtools:', 'chrome:', 'chrome-devtools:'])
@@ -236,23 +223,42 @@ export async function ensureSiteAllowed(scope: BrowserScope, site: string, url: 
           kind: 'permission',
           question: askOpen(scope, site, clip(url, 120)),
           options: siteOptions(),
-          meta: { browserSite: site, url, card: { title: t('Open {site}', { site }), target: url } satisfies PermissionCardView }
+          meta: { browserSite: site, url, deniedBefore: access.wasDenied(key, site), card: { title: t('Open {site}', { site }), target: url } satisfies PermissionCardView }
         },
         signal
       )
+      // Card cancelled because the run ended: not a denial by the user
+      if (r.decision.status === 'cancelled') return
       const choice = siteChoiceFromAnswer(r.answer)
       if (choice === 'always') access.allowAlways(scope.projectId, key, site, scope.threadId ? `thread:${scope.threadId}` : 'coordinator')
-      else if (choice === 'once') access.allowOnce(key, site)
+      else if (choice === 'all') {
+        rememberAllWebsites(scope.projectId)
+        access.allowOnce(key, site)
+        // Other threads may be waiting for the same kind of answer
+        recheckOpenPermissionCards()
+      } else if (choice === 'once') access.allowOnce(key, site)
       else access.denyForSession(key, site)
     })().finally(() => pendingAsks.delete(askKey))
     pendingAsks.set(askKey, p)
   }
   await p
+  // The network may have been denied while the card was open
+  if (networkDenied(scope.projectId, site)) throw new BrowserToolError(networkDeniedMessage(site))
   if (!access.isAllowed(scope.projectId, key, site)) throw new BrowserToolError(`The user denied ${site}.`)
 }
 
-/** Extra card (submit form, fill in sign-in form). Throws if denied. */
+/** Forms without a card: own switch, separate from opening websites. Without readable permissions, ask as a precaution. */
+function formsAllowed(projectId: string): boolean {
+  try {
+    return effectivePermissions(projectId).webForms === 'allow'
+  } catch {
+    return false
+  }
+}
+
+/** Extra card (submit form, fill in sign-in form), unless forms are allowed. Throws if denied. */
 async function confirmExtra(scope: BrowserScope, question: string, allowLabel: string, meta: Record<string, unknown>, signal?: AbortSignal): Promise<void> {
+  if (formsAllowed(scope.projectId)) return
   const r = await requestDecisionAndWait(
     { projectId: scope.projectId, threadId: scope.threadId, kind: 'permission', question, options: [allowLabel, t('Deny')], meta: { browserConfirm: true, ...meta } },
     signal

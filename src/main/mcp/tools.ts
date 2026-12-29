@@ -16,6 +16,7 @@ import { buildProjectContext, saveMemoryDoc } from '../services/memory'
 import type { PermissionCheck } from '@shared/api/phase2'
 import { guardToolCall } from '../permissions/kill-guard'
 import { evaluateWithLevel } from '../permissions/levels'
+import { isLocalSite } from '../browser/origins'
 import { effectivePermissions, permissionContext, rememberPermission, rememberPermissionGlobal } from '../permissions/store'
 import { isModelArtifact } from '../cad/models'
 import { addVersionFromText, designDirOf, ensureVersions, getVersionPath, listComments, readArtifactText, replyComment, resolveComment } from '../hub/library'
@@ -282,6 +283,10 @@ export function recheckOpenPermissionCards(projectId?: string): number {
   let n = 0
   for (const { id } of rows) {
     const d = repo.getDecision(id)
+    if (d && typeof d.meta?.browserSite === 'string') {
+      if (recheckBrowserCard(d)) n++
+      continue
+    }
     const toolName = typeof d?.meta?.toolName === 'string' ? d.meta.toolName : null
     const input = d?.meta?.input && typeof d.meta.input === 'object' ? (d.meta.input as Record<string, unknown>) : null
     if (!d || !toolName || !input) continue
@@ -297,6 +302,23 @@ export function recheckOpenPermissionCards(projectId?: string): number {
     }
   }
   return n
+}
+
+/** Card of the browser tools (website or form): answer with "Allow" if it would no longer be asked. */
+function recheckBrowserCard(d: Decision): boolean {
+  try {
+    const p = effectivePermissions(d.projectId)
+    const form = d.meta?.browserConfirm === true
+    // A website the user denied before is only opened with their own answer
+    if (d.meta?.deniedBefore === true || (p.network === 'deny' && !isLocalSite(String(d.meta?.browserSite))) || (form ? p.webForms : p.websites) !== 'allow') return false
+    // The first option is always the one-time permission (o1), see siteOptions and confirmExtra
+    answerDecision(d.id, d.options[0]?.id ?? 'o1')
+    getRepo().addEvent('permission.auto', { toolName: form ? 'browser form' : 'browser_open', verdict: 'allow', reason: t('After a permissions change: {reason}', { reason: form ? t('Allow without asking') : t('Allow all websites') }), what: String(d.meta?.url ?? '').slice(0, 300) }, d.projectId, d.threadId)
+    return true
+  } catch (err) {
+    console.error('[rechte] Could not recheck open card:', (err as Error).message)
+    return false
+  }
 }
 
 function raceAbort<T>(p: Promise<T>, signal?: AbortSignal): Promise<T> {

@@ -59,7 +59,7 @@ export function registerBrowserMcpTools(server: McpServer, scope: BrowserToolSco
     BROWSER_TOOL_NAMES.open,
     {
       description:
-        'Opens an address in the app\'s built-in browser window (one window per thread; the user sees it). Before a website is used for the first time, the app asks the user and the call waits for the answer. Use browser_snapshot afterwards.',
+        'Opens an address in the app\'s built-in browser window (one window per thread; the user sees it). Before a website is used for the first time, the app may ask the user (depending on their settings); the call then waits for the answer. Use browser_snapshot afterwards.',
       inputSchema: { url: z.string().min(1).describe('http(s) address; "example.com" becomes https://example.com') }
     },
     async ({ url }, extra) => use(async () => page(await browserOpen(s, url, extra.signal)))
@@ -77,7 +77,7 @@ export function registerBrowserMcpTools(server: McpServer, scope: BrowserToolSco
   server.registerTool(
     BROWSER_TOOL_NAMES.click,
     {
-      description: 'Clicks an element (ref from browser_snapshot). Submitting a form needs an extra confirmation from the user; the call waits for it.',
+      description: 'Clicks an element (ref from browser_snapshot). Submitting a form may need an extra confirmation from the user (depending on their settings); the call waits for it.',
       inputSchema: { ref }
     },
     async ({ ref: r }, extra) => use(async () => page(await browserClick(s, r, extra.signal)))
@@ -87,7 +87,7 @@ export function registerBrowserMcpTools(server: McpServer, scope: BrowserToolSco
     BROWSER_TOOL_NAMES.type,
     {
       description:
-        'Types text into an input field (ref from browser_snapshot); for select lists the matching option is chosen. Never types into password or payment fields. Sign-in forms and submit=true need an extra confirmation from the user.',
+        'Types text into an input field (ref from browser_snapshot); for select lists the matching option is chosen. Never types into password or payment fields. Sign-in forms and submit=true may need an extra confirmation from the user (depending on their settings).',
       inputSchema: {
         ref,
         text: z.string().describe('Text to enter; replaces the current content'),

@@ -67,6 +67,12 @@ answered, one line that can be opened. Whoever opens a card passes `meta.card` (
 a question mark, complete `target`, `note`) next to the full sentence in `question` (notifications, phone, older versions).
 Denying is always the last option.
 
+**Websites and forms of the browser tools** (`websites`, `webForms` in the global and the project permissions, each `ask` or
+`allow`, default `ask`; per project `null` = like global): `effectivePermissions` resolves them, "Unrestricted" counts as
+`allow` for both. `websites` covers opening and viewing, `webForms` submitting forms and filling in sign-in forms. Network
+"deny" and websites the user denied in the thread take precedence. "Always allow all websites" on a card sets `websites`
+globally; open cards that would no longer be asked are then answered (`recheckOpenPermissionCards`).
+
 ## Lock against mass killing (`src/main/permissions/mass-kill.ts`, `kill-guard.ts`)
 
 On 2026-12-29 two threads ran `pkill` with options after the pattern. macOS reads those as further patterns, "0" and the user

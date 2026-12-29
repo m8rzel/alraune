@@ -676,7 +676,7 @@ export default {
   'An agent creates what is needed at the provider and enters it here': 'Ein Agent legt beim Anbieter an, was nötig ist, und trägt es hier ein',
   'Set up “{name}” with an agent': '„{name}“ mit einem Agenten einrichten',
   'Start chat': 'Chat starten',
-  'In a new chat, an agent opens the provider’s site, creates the app or key there and enters it in {product}. You sign in yourself, and it asks before opening a new website or submitting a form.': 'In einem neuen Chat öffnet ein Agent die Seite des Anbieters, legt dort die App oder den Schlüssel an und trägt alles in {product} ein. Du meldest dich selbst an, und er fragt, bevor er eine neue Website öffnet oder ein Formular abschickt.',
+  'In a new chat, an agent opens the provider’s site, creates the app or key there and enters it in {product}. You sign in yourself, and depending on your permissions it asks before opening a new website or submitting a form.': 'In einem neuen Chat öffnet ein Agent die Seite des Anbieters, legt dort die App oder den Schlüssel an und trägt alles in {product} ein. Du meldest dich selbst an, und je nach deinen Rechten fragt er, bevor er eine neue Webseite öffnet oder ein Formular abschickt.',
   'You are already signed in to most providers there. The agent works in its own tab.': 'Dort bist du bei den meisten Anbietern schon angemeldet. Der Agent arbeitet in einem eigenen Tab.',
   'Separate from your Chrome. You sign in to the provider there once.': 'Getrennt von deinem Chrome. Du meldest dich dort einmal beim Anbieter an.',
   'Some providers, such as Google, do not allow signing in there.': 'Manche Anbieter, zum Beispiel Google, lassen dort keine Anmeldung zu.',

@@ -17,8 +17,10 @@ import { clearLive, listLive } from '../src/main/browser/live'
 import { BROWSER_OVERLAY_SETTING_KEY } from '@shared/browser-engine'
 import { getMcpEndpoint, setMcpEndpointResolver } from '../src/main/mcp/endpoint'
 import { startMcpServer, type RunningMcpServer } from '../src/main/mcp/server'
-import { answerDecision } from '../src/main/services/decisions'
-import { savePermissions } from '../src/main/permissions/store'
+import { answerDecision, cancelOpenThreadDecisions } from '../src/main/services/decisions'
+import { getGlobalPermissions, getPermissions, saveGlobalPermissions, savePermissions, setProjectLevel } from '../src/main/permissions/store'
+import { recheckOpenPermissionCards } from '../src/main/mcp/tools'
+import { permissionOutcome } from '@shared/permission-card'
 
 // ---------- Stub drivers ----------
 const elements: Record<string, ElementInfo> = {
@@ -141,7 +143,7 @@ describe('Browser service', () => {
   })
 
   it('"deny" loads nothing and does not ask again in this window', async () => {
-    nextAnswers = ['o3']
+    nextAnswers = ['o4']
     await expect(browserOpen(scope(), 'https://nein.de')).rejects.toThrow(/denied/)
     await expect(browserOpen(scope(), 'https://nein.de/anders')).rejects.toThrow(/denied/)
     expect(questions).toHaveLength(1)
@@ -301,6 +303,163 @@ describe('Browser service', () => {
   it('without a window: understandable error', async () => {
     browserClose(scope())
     await expect(browserSnapshot(scope())).rejects.toThrow(/Call browser_open/)
+  })
+})
+
+describe('Websites and forms: ask or allow', () => {
+  const reset = () => {
+    browserClose(scope())
+    saveGlobalPermissions({ level: 'workspace', websites: 'ask', webForms: 'ask' })
+    setProjectLevel(projectId, null)
+    savePermissions(projectId, { websites: null, webForms: null, network: 'ask' })
+  }
+  beforeEach(reset)
+  afterAll(reset)
+  const openCards = () => getRepo().listThreadDecisions(threadId).filter((d) => d.status === 'open')
+  const waitCards = async (n: number) => {
+    for (let i = 0; i < 100 && openCards().length < n; i++) await new Promise((r) => setTimeout(r, 5))
+    expect(openCards()).toHaveLength(n)
+    return openCards()
+  }
+
+  it('asks by default, without stored values too', () => {
+    getRepo().setSetting('permissions.global', { level: 'workspace' })
+    expect(getGlobalPermissions()).toMatchObject({ websites: 'ask', webForms: 'ask' })
+    getRepo().setSetting('permissions.global', { level: 'workspace', websites: 'yes', webForms: 1 })
+    expect(getGlobalPermissions()).toMatchObject({ websites: 'ask', webForms: 'ask' })
+  })
+
+  it('all websites allowed globally: opens without a card, forms still ask', async () => {
+    saveGlobalPermissions({ websites: 'allow' })
+    await browserOpen(scope(), 'https://global.test')
+    expect(questions).toHaveLength(0)
+    // page changes and reading work as well
+    expect(windows.get(threadId)!.opts.isUrlAllowed('https://anders.test/')).toBe(true)
+    await browserSnapshot(scope())
+    expect(listGrants(projectId).map((g) => g.site)).not.toContain('global.test')
+    nextAnswers = ['o2']
+    await expect(browserClick(scope(), 'e4')).rejects.toThrow(/Denied/)
+    nextAnswers = ['o2']
+    await expect(browserType(scope(), 'e2', 'x', { submit: true })).rejects.toThrow(/Denied/)
+    // filling in a sign-in form asks too, even without submitting
+    nextAnswers = ['o2']
+    await expect(browserType(scope(), 'e5', 'a@b.de')).rejects.toThrow(/Denied/)
+    expect(questions).toHaveLength(3)
+    // switched back: takes effect in the open window
+    saveGlobalPermissions({ websites: 'ask' })
+    expect(windows.get(threadId)!.opts.isUrlAllowed('https://anders.test/')).toBe(false)
+  })
+
+  it('a project can differ in both directions', async () => {
+    saveGlobalPermissions({ websites: 'allow', webForms: 'allow' })
+    savePermissions(projectId, { websites: 'ask', webForms: 'ask' })
+    nextAnswers = ['o1', 'o2']
+    await browserOpen(scope(), 'https://projekt.test')
+    await expect(browserClick(scope(), 'e4')).rejects.toThrow(/Denied/)
+    expect(questions).toHaveLength(2)
+    browserClose(scope())
+    saveGlobalPermissions({ websites: 'ask', webForms: 'ask' })
+    savePermissions(projectId, { websites: 'allow', webForms: 'allow' })
+    await browserOpen(scope(), 'https://projekt.test')
+    await browserClick(scope(), 'e4')
+    expect(questions).toHaveLength(2)
+  })
+
+  it('forms allowed: submits without a card, websites still ask, passwords stay blocked', async () => {
+    saveGlobalPermissions({ webForms: 'allow' })
+    nextAnswers = ['o1']
+    await browserOpen(scope(), 'https://formular.test')
+    expect(questions).toHaveLength(1)
+    await browserClick(scope(), 'e4')
+    await browserType(scope(), 'e5', 'a@b.de')
+    await browserType(scope(), 'e5', 'a@b.de', { submit: true })
+    expect(questions).toHaveLength(1)
+    expect(calls).toContain('click e4')
+    await expect(browserType(scope(), 'e3', 'geheim')).rejects.toThrow(/password or payment field/)
+  })
+
+  it.each(['global', 'project'])('"Unrestricted" (%s) opens and submits without asking, even if set to ask', async (where) => {
+    if (where === 'global') saveGlobalPermissions({ level: 'free' })
+    else setProjectLevel(projectId, 'free')
+    savePermissions(projectId, { websites: 'ask', webForms: 'ask' })
+    await browserOpen(scope(), 'https://frei.test')
+    await browserClick(scope(), 'e4')
+    await browserType(scope(), 'e5', 'a@b.de', { submit: true })
+    expect(questions).toHaveLength(0)
+    await expect(browserType(scope(), 'e3', 'geheim')).rejects.toThrow(/password or payment field/)
+  })
+
+  it('network "deny" and denied websites take precedence', async () => {
+    nextAnswers = ['o4']
+    await expect(browserOpen(scope(), 'https://gesperrt.test')).rejects.toThrow(/denied/)
+    saveGlobalPermissions({ level: 'free', websites: 'allow' })
+    await expect(browserOpen(scope(), 'https://gesperrt.test')).rejects.toThrow(/denied/)
+    // closing the window does not lift the denial, the user is asked again
+    await browserOpen(scope(), 'https://ok.test')
+    browserClose(scope())
+    expect(questions).toHaveLength(1)
+    const again = browserOpen(scope(), 'https://gesperrt.test')
+    const [card] = await waitCards(1)
+    expect(recheckOpenPermissionCards()).toBe(0)
+    answerDecision(card.id, 'o4')
+    await expect(again).rejects.toThrow(/denied/)
+    savePermissions(projectId, { network: 'deny' })
+    await expect(browserOpen(scope(), 'https://ok.test')).rejects.toThrow(/Network access is denied/)
+  })
+
+  it('a card cancelled with its run is not a denial', async () => {
+    const p = browserOpen(scope(), 'https://abbruch.test').catch((e: Error) => e)
+    await waitCards(1)
+    cancelOpenThreadDecisions(threadId)
+    expect(await p).toBeInstanceOf(Error)
+    saveGlobalPermissions({ websites: 'allow' })
+    await browserOpen(scope(), 'https://abbruch.test')
+    expect(questions).toHaveLength(1)
+  })
+
+  it('network "deny": an open card for a local address is answered after a change, too', async () => {
+    savePermissions(projectId, { network: 'deny' })
+    const p = browserOpen(scope(), 'http://localhost:4999/')
+    await waitCards(1)
+    saveGlobalPermissions({ websites: 'allow' })
+    expect(recheckOpenPermissionCards()).toBe(1)
+    await p
+  })
+
+  it('network denied while the card is open: "allow" opens nothing', async () => {
+    const p = browserOpen(scope(), 'https://spaet.test')
+    const [card] = await waitCards(1)
+    savePermissions(projectId, { network: 'deny' })
+    answerDecision(card.id, 'o1')
+    await expect(p).rejects.toThrow(/Network access is denied/)
+    expect(calls).toHaveLength(0)
+  })
+
+  it('"Always allow all websites" on the card applies everywhere and answers other open website cards, not forms', async () => {
+    savePermissions(projectId, { websites: 'ask' })
+    nextAnswers = ['o1']
+    await browserOpen(scope(), 'https://start.test')
+    const form = browserClick(scope(), 'e4').catch((e: Error) => e)
+    await waitCards(1)
+    const other = { projectId, threadId: null }
+    const waiting = browserOpen(other, 'https://zweite.test')
+    const p = browserOpen(scope(), 'https://dritte.test')
+    await waitCards(2)
+    const card = openCards().find((d) => d.meta?.browserSite === 'dritte.test')!
+    expect(card.options.map((o) => o.label)).toEqual(['Einmal erlauben', 'Immer für dieses Projekt erlauben', 'Immer für alle Webseiten erlauben', 'Ablehnen'])
+    expect(['o1', 'o2', 'o3', 'o4'].map((answer) => permissionOutcome({ options: card.options, status: 'answered', answer }))).toEqual(['allowed', 'allowed', 'allowed', 'denied'])
+    answerDecision(card.id, 'o3')
+    await p
+    await waiting
+    expect(getGlobalPermissions()).toMatchObject({ websites: 'allow', webForms: 'ask' })
+    expect(getPermissions(projectId).websites).toBeNull()
+    // the form card is still waiting
+    const [left] = await waitCards(1)
+    expect(left.meta?.browserConfirm).toBe(true)
+    saveGlobalPermissions({ webForms: 'allow' })
+    expect(recheckOpenPermissionCards()).toBe(1)
+    expect(await form).toContain('Clicked')
+    browserClose(other)
   })
 })
 

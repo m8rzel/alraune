@@ -8,6 +8,9 @@ import type { HarnessId, Thread } from '../types'
 /** What happens with network access (curl, git push, WebFetch …). */
 export type NetworkPolicy = 'ask' | 'allow' | 'deny'
 
+/** Browser tools of the agents: ask with a card or go ahead. */
+export type WebPolicy = 'ask' | 'allow'
+
 export interface ProjectPermissions {
   projectId: string
   /** Additionally allowed folders (absolute). Project and thread working folders are always allowed; outside only after asking. */
@@ -23,6 +26,13 @@ export interface ProjectPermissions {
   /** Tools (not shell) that are always denied, e.g. "mcp__github" or "mcp__github__delete_repo" (connector permissions). */
   denyTools?: string[]
   network: NetworkPolicy
+  /**
+   * Opening and viewing websites with the browser tools; null/missing = like global. In the effective permissions the
+   * value that applies ("Unrestricted" = allow). Network "deny" and a site the user denied always win.
+   */
+  websites?: WebPolicy | null
+  /** Submitting forms and filling in sign-in forms with the browser tools; otherwise like websites. */
+  webForms?: WebPolicy | null
   updatedAt: string | null
   /**
    * Permission level of this project if it differs from the global one (null = global level). Read-only: it is set
@@ -78,6 +88,10 @@ export interface GlobalPermissions {
   autoAllow: string[]
   allowedDirs: string[]
   allowTools: string[]
+  /** Opening and viewing websites with the browser tools (default: ask). */
+  websites: WebPolicy
+  /** Submitting forms and filling in sign-in forms (default: ask); separate from websites. */
+  webForms: WebPolicy
   updatedAt: string | null
 }
 
