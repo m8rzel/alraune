@@ -3,11 +3,9 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { AccessibilityInfo, ActivityIndicator, Animated, Platform, Pressable, Switch, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native'
 import { ChevronRight } from 'lucide-react-native'
-import { SvgXml } from 'react-native-svg'
 import { fonts, radius, useTheme } from '@/theme'
 import type { DotKind } from '@/lib/format'
 import { harnessMeta } from '@/lib/format'
-import { HARNESS_ICONS } from '@/lib/harnessIcons'
 
 type Weight = 'regular' | 'medium' | 'semibold' | 'bold'
 const weightFont: Record<Weight, string> = { regular: fonts.regular, medium: fonts.medium, semibold: fonts.semibold, bold: fonts.bold }
@@ -481,22 +479,12 @@ export function Toggle({ value, onChange, label, disabled }: { value: boolean; o
   return <Switch value={value} onValueChange={onChange} disabled={disabled} accessibilityLabel={label} trackColor={{ true: c.run, false: c.line2 }} ios_backgroundColor={c.line2} thumbColor={Platform.OS === 'android' ? '#ffffff' : undefined} />
 }
 
-/** Harness logo in a tile, as on the desktop (HarnessLogo.tsx); a harness without a logo shows its initials. */
+/** Neutral tile with the initials of the agent; decoration, so screen readers skip it. On purpose no vendor logos or brand colors: see docs/BRANDING.md. */
 export function HarnessBadge({ harness, size = 30 }: { harness: string; size?: number }) {
   const { c } = useTheme()
-  const icon = HARNESS_ICONS[harness]
-  if (icon) {
-    const inner = Math.round(size * 0.64)
-    return (
-      <View style={{ width: size, height: size, borderRadius: size * 0.26, backgroundColor: c.bg, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: c.line2 }}>
-        <SvgXml xml={icon} width={inner} height={inner} color={c.ink} accessible={false} />
-      </View>
-    )
-  }
-  const m = harnessMeta(harness)
   return (
-    <View style={{ width: size, height: size, borderRadius: size * 0.26, backgroundColor: m.color, alignItems: 'center', justifyContent: 'center' }}>
-      <Text style={{ fontFamily: fonts.displayBold, fontSize: size * 0.43, color: '#ffffff' }}>{m.short}</Text>
+    <View accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ width: size, height: size, borderRadius: size * 0.26, backgroundColor: c.raised2, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: c.line2 }}>
+      <Text allowFontScaling={false} style={{ fontFamily: fonts.displayBold, fontSize: size * 0.4, color: c.text2 }}>{harnessMeta(harness).short}</Text>
     </View>
   )
 }

@@ -33,7 +33,6 @@ Tailscale devices for SSH.
 
 To regenerate: fetch both packages with `npm pack` into a folder, unpack them (as `lobe/` and `si/`) and
 run `node scripts/gen-brand-icons.cjs <folder>`; this replaces `brand-icons.ts` entirely.
-Then `node mobile/scripts/build-harness-icons.mjs` for the phone app's copy of the harness logos (`mobile/src/lib/harnessIcons.ts`).
 
 ## Important before distributing
 
@@ -43,6 +42,19 @@ and so does lobe-icons. Alraune is intended for private use; as long as it stays
 is distributed, published or sold, the vendors' brand guidelines must be
 checked** – in particular whether the logos may be used in a third-party product to indicate the integration,
 and which clear space, colors and notices are required.
+
+### Checked on 2026-12-29
+
+| Vendor | Logo in a third-party app without a separate approval | Source |
+|---|---|---|
+| Anthropic | no, only as permitted and in materials approved beforehand | anthropic.com/legal/trademark-guidelines |
+| OpenAI | no, only under their usage terms or with permission; the plain name is fine with a note that the product is independent | openai.com/brand |
+| Google | no, product icons need a request; plain text such as "works with" is fine | partnermarketinghub.withgoogle.com |
+| OpenCode | not clearly; only a "Works with" badge for docs and websites | opencode.ai/brand |
+| xAI | not checked, the page refuses automated reading | x.ai/legal/brand-guidelines |
+
+The phone app therefore shows no vendor logos, only the names and neutral initials (`HarnessBadge` in `mobile/src/components/ui.tsx`,
+`tests/mobile-harness-badge.test.ts`). The desktop app and the browser extension still show the logos.
 
 ## App identity: Alraune
 
@@ -111,7 +123,7 @@ classes onto the tokens.
 - **Status** as dot/area: running `#2FBF71`, waiting `#F5A524` (text on it `#111113`), error `#F0524F`.
   As text color in light mode, darker shades of the same color (`#177A45`, `#9A5B00`, `#BF2B28`, each ≥ 5:1 on white).
 - The logo stays ink/white. Harness colors (e.g. Claude Code's orange) are the vendors' brand colors
-  and stay; so do the freely selectable project and board colors.
+  and stay on the desktop (the phone app uses none); so do the freely selectable project and board colors.
 
 ### App icon
 

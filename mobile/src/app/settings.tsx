@@ -91,7 +91,7 @@ export default function SettingsScreen() {
       </Group>
 
       <Group>
-        <Row first left={icon(Bot, '#c96442')} title="Harnesses" right={<Txt size={14} color={c.muted}>{connected !== undefined ? t('{count} connected', { count: connected }) : '–'}</Txt>} />
+        <Row first left={icon(Bot, '#5f5f67')} title="Harnesses" right={<Txt size={14} color={c.muted}>{connected !== undefined ? t('{count} connected', { count: connected }) : '–'}</Txt>} />
         <Row left={icon(Route, '#3e63ff')} title="Routing" subtitle={t('View rules')} chevron onPress={() => router.push('/settings/routing')} />
         <Row left={icon(Cpu, '#26262b')} title={t('Devices')} right={<Txt size={14} color={c.muted}>{String(conns.length)}</Txt>} chevron onPress={() => router.navigate('/devices')} />
       </Group>

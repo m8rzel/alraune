@@ -215,7 +215,7 @@ src/
               on top in the stack: project/[id], thread/[id], device/[mac], artifact/[id] (full-screen modal),
               new-thread (sheet), new-project (sheet), threads (all threads), settings with settings/ (connectors, skills, plugins, routing,
               usage, permissions, notifications), add-mac (sheet)
-  lib/        artifactPage (page color, document layout), displayFont (headline font for documents), brand (mark K1, copy of src/shared/brand.ts), harnessIcons (harness logos, generated from the desktop's brand-icons.ts by scripts/build-harness-icons.mjs), attachments (copy of src/shared/attachments.ts),
+  lib/        artifactPage (page color, document layout), displayFont (headline font for documents), brand (mark K1, copy of src/shared/brand.ts), attachments (copy of src/shared/attachments.ts),
               tool-labels (copy of src/shared/tool-labels.ts), upload (chunked), speech (dictation), thumbs (thumbnail
               cache), notifications (local), afterSheet, format, auth (Face ID), storage, useAction
 ```

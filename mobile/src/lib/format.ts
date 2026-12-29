@@ -4,12 +4,13 @@ import { t, tn } from '@/i18n'
 
 export { needsYou, threadDot, type DotKind } from './threadStatus'
 
-export const HARNESS_META: Record<HarnessId, { label: string; short: string; color: string }> = {
-  'claude-code': { label: 'Claude Code', short: 'C', color: '#c96442' },
-  codex: { label: 'Codex', short: 'Cx', color: '#26262b' },
-  gemini: { label: 'Gemini', short: 'G', color: '#3e63ff' },
-  opencode: { label: 'OpenCode', short: 'OC', color: '#5f5f67' },
-  grok: { label: 'Grok', short: 'X', color: '#111113' },
+/** `short`: initials for the neutral tile (HarnessBadge). */
+export const HARNESS_META: Record<HarnessId, { label: string; short: string }> = {
+  'claude-code': { label: 'Claude Code', short: 'CC' },
+  codex: { label: 'Codex', short: 'Cx' },
+  gemini: { label: 'Gemini', short: 'Ge' },
+  opencode: { label: 'OpenCode', short: 'OC' },
+  grok: { label: 'Grok', short: 'Gr' },
 }
 
 export const HARNESS_ORDER: HarnessId[] = ['claude-code', 'codex', 'gemini', 'opencode', 'grok']
@@ -28,7 +29,7 @@ export const EFFORT_LABELS: Record<string, string> = { low: 'Low', medium: 'Medi
 
 export const effortLabel = (e: string | null | undefined) => (e ? (EFFORT_LABELS[e] ? t(EFFORT_LABELS[e]) : e) : t('Default'))
 
-export const harnessMeta = (id: string) => HARNESS_META[id as HarnessId] ?? { label: id, short: id.slice(0, 2).toUpperCase(), color: '#5f5f67' }
+export const harnessMeta = (id: string) => HARNESS_META[id as HarnessId] ?? { label: id, short: id.slice(0, 2).toUpperCase() }
 
 function relParts(iso: string): { text: string; absolute: boolean } {
   const min = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000))

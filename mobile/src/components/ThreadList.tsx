@@ -69,7 +69,7 @@ export function matchesThread(x: ThreadEntry, needle: string): boolean {
   return !needle || x.thread.title.toLowerCase().includes(needle) || x.project.toLowerCase().includes(needle)
 }
 
-/** Icon of the project, for chats the logo of the harness. `hideProject`: in lists that only hold chats, "No project" on every row says nothing. */
+/** Icon of the project, for chats the initials of the agent. `hideProject`: in lists that only hold chats, "No project" on every row says nothing. */
 export function ThreadRow({ x, active, showDevice, hideProject, onPress, onLongPress }: { x: ThreadEntry; active?: boolean; showDevice: boolean; hideProject?: boolean; onPress: () => void; onLongPress?: () => void }) {
   const { c } = useTheme()
   return (
