@@ -3,6 +3,7 @@
 # and only what is missing. Run on the server in /opt/alraune-cloud:
 #   ./stripe-setup.sh test    # sandbox, key from .env.cloud (or .env.stripe-test)
 #   ./stripe-setup.sh live    # asks once for the live key (hidden input) and keeps it in .env.stripe-live (mode 600)
+#   ./stripe-setup.sh live --key-only    # only asks for the key and stores it, creates nothing
 # The Stripe account is shared with other products: this script never changes or deletes objects it did not create,
 # never touches the default portal configuration and no account-wide settings. Its objects carry metadata app=alraune.
 # Amounts come from TIERS_JSON in .env.cloud. Nothing is switched over here – that is stripe-mode.sh.
@@ -46,6 +47,13 @@ api() { # api METHOD PATH [curl args…] → body; Stripe's error message on std
   fi
   printf '%s' "$body"
 }
+
+if [ "${2:-}" = --key-only ]; then
+  api GET '/v1/products?limit=1' >/dev/null
+  put STRIPE_SECRET_KEY "$key"
+  echo "Key accepted by Stripe and stored in $out. Nothing has been created."
+  exit 0
+fi
 
 tiers=$(val TIERS_JSON .env.cloud)
 [ -n "$tiers" ] || { echo "TIERS_JSON is missing in .env.cloud" >&2; exit 1; }
