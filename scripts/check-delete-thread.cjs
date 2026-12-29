@@ -6,6 +6,7 @@ const { existsSync, mkdirSync, mkdtempSync, writeFileSync } = require('fs')
 const { execFileSync } = require('child_process')
 const repo = process.env.CHECK_REPO || join(__dirname, '..')
 const { _electron } = require(process.env.PLAYWRIGHT_PATH || 'playwright')
+const { closeTestApp, launchTestApp } = require('./lib/test-app.cjs')
 const out = process.env.CHECK_OUT || mkdtempSync(join(require('os').tmpdir(), 'alraune-delete-'))
 mkdirSync(out, { recursive: true })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -18,7 +19,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
   writeFileSync(join(folder, 'seite.html'), 'alt\n')
   git('add', '-A')
   git('commit', '-q', '-m', 'init')
-  const app = await _electron.launch({
+  const app = await launchTestApp(_electron, {
     executablePath: process.env.ELECTRON_BIN || join(repo, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'),
     args: [repo, ...(process.platform === 'linux' ? ['--no-sandbox', '--password-store=basic'] : [])],
     env: { ...process.env, LEITSTAND_DATA_DIR: data, LEITSTAND_TEST: '1', LEITSTAND_FAKE_HARNESS_DIR: join(repo, 'scripts/fake-harness'), LEITSTAND_PEER_PORT: '55622' }
@@ -120,7 +121,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
     console.error(err)
     await shot('error').catch(() => undefined)
   } finally {
-    await app.close().catch(() => undefined)
+    await closeTestApp(app)
   }
   console.log(failed ? `${failed} failed` : 'all ok', out)
   process.exit(failed ? 1 : 0)

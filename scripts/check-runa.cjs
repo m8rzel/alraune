@@ -6,6 +6,7 @@ const { join } = require('path')
 const { mkdirSync, mkdtempSync } = require('fs')
 const repo = join(__dirname, '..')
 const { _electron } = require(process.env.PLAYWRIGHT_PATH || 'playwright')
+const { closeTestApp, launchTestApp } = require('./lib/test-app.cjs')
 const out = process.env.CHECK_OUT || mkdtempSync(join(require('os').tmpdir(), 'alraune-runa-'))
 mkdirSync(out, { recursive: true })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -13,7 +14,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 ;(async () => {
   const data = mkdtempSync(join(out, 'data-'))
   const folder = mkdtempSync(join(out, 'project-'))
-  const app = await _electron.launch({
+  const app = await launchTestApp(_electron, {
     executablePath: process.env.ELECTRON_BIN || join(repo, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'),
     args: [repo, ...(process.platform === 'linux' ? ['--no-sandbox', '--password-store=basic', '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist'] : [])],
     env: { ...process.env, LEITSTAND_DATA_DIR: data, LEITSTAND_TEST: '1', LEITSTAND_FAKE_HARNESS_DIR: join(repo, 'scripts/fake-harness'), FAKE_HARNESS_SCENARIO: 'runa', LEITSTAND_PEER_PORT: '55619' }
@@ -173,7 +174,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
     console.log('FAIL run', String(err).slice(0, 600))
     await shot('fail').catch(() => {})
   }
-  await app.close().catch(() => {})
+  await closeTestApp(app)
   console.log(failed.length ? `${failed.length} failed` : 'all good', out)
   process.exit(failed.length ? 1 : 0)
 })()

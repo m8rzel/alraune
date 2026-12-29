@@ -19,6 +19,7 @@ const { tmpdir, homedir } = require('node:os')
 const { join, resolve } = require('node:path')
 
 const { _electron } = require(process.env.PLAYWRIGHT_MODULE || 'playwright')
+const { closeTestApp, launchTestApp } = require('./lib/test-app.cjs')
 // LEITSTAND_APP=/path/Alraune.app checks a build in a different dist folder
 const APP = process.env.LEITSTAND_APP ? join(resolve(process.env.LEITSTAND_APP), 'Contents/MacOS/Alraune') : resolve(__dirname, '../dist/mac-arm64/Alraune.app/Contents/MacOS/Alraune')
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -110,7 +111,7 @@ async function uiAudit(app, w, data) {
   // real data folder ("Alraune" since the migration, "leitstand" before): must not be created or changed by the check run
   const real = join(homedir(), 'Library', 'Application Support', existsSync(join(homedir(), 'Library', 'Application Support', 'Alraune')) ? 'Alraune' : 'leitstand')
   const realBefore = existsSync(real)
-  const app = await _electron.launch({
+  const app = await launchTestApp(_electron, {
     executablePath: APP,
     env: { HOME: homedir(), USER: process.env.USER, PATH: '/usr/bin:/bin:/usr/sbin:/sbin', LEITSTAND_TEST: '1', LEITSTAND_FAKE_HARNESS_DIR: join(__dirname, 'fake-harness'), LEITSTAND_DATA_DIR: data, LEITSTAND_PEER_PORT: '47911' }
   })
@@ -172,7 +173,7 @@ async function uiAudit(app, w, data) {
     check(errors.length === 0, `no errors in the UI${errors.length ? ': ' + errors.slice(0, 3).join(' | ') : ''}`)
     check(existsSync(real) === realBefore, 'real data folder untouched')
   } finally {
-    await app.close()
+    await closeTestApp(app)
     rmSync(data, { recursive: true, force: true })
   }
   if (problems.length) {

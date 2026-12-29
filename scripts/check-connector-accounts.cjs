@@ -7,6 +7,7 @@ const { chmodSync, mkdirSync, mkdtempSync, writeFileSync } = require('fs')
 const { spawn } = require('child_process')
 const repo = join(__dirname, '..')
 const { _electron } = require(process.env.PLAYWRIGHT_PATH || 'playwright')
+const { closeTestApp, launchTestApp } = require('./lib/test-app.cjs')
 const out = process.env.CHECK_OUT || mkdtempSync(join(require('os').tmpdir(), 'alraune-connectors-'))
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -18,8 +19,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
   writeFileSync(join(bin, 'xdg-open'), `#!/bin/sh\necho "$1" >> "${data}/opened.txt"\nexec curl -s -L --noproxy '*' -o /dev/null "$1"\n`)
   chmodSync(join(bin, 'xdg-open'), 0o755)
   const srv = spawn(process.execPath, [join(repo, 'tests/fixtures/echo-mcp.mjs'), '--http', '--oauth'], { stdio: ['ignore', 'pipe', 'inherit'] })
+  process.on('exit', () => srv.kill())
   const url = JSON.parse(await new Promise((r) => srv.stdout.once('data', (d) => r(String(d).split('\n')[0])))).url
-  const app = await _electron.launch({
+  const app = await launchTestApp(_electron, {
     executablePath: process.env.ELECTRON_BIN || join(repo, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'),
     args: [repo, ...(process.platform === 'linux' ? ['--no-sandbox', '--password-store=basic'] : [])],
     env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, LEITSTAND_DATA_DIR: data, LEITSTAND_TEST: '1', LEITSTAND_FAKE_HARNESS_DIR: join(repo, 'scripts/fake-harness'), LEITSTAND_PEER_PORT: '55613' }
@@ -82,7 +84,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
   } finally {
     writeFileSync(join(out, 'app.log'), log.join(''))
     srv.kill()
-    await Promise.race([app.close(), sleep(5000)])
+    await closeTestApp(app)
   }
 })().then(() => process.exit(0)).catch((e) => {
   console.error('Check run aborted:', e.message)

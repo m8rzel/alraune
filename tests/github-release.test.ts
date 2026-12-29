@@ -66,7 +66,8 @@ afterEach(() => {
 const release = (releases: unknown[], ...args: string[]) => {
   writeFileSync(list, JSON.stringify({ releases }))
   return run(process.execPath, [script, list, ...args], {
-    env: { PATH: process.env.PATH, GITHUB_TOKEN: 't', GITHUB_REPOSITORY: 'o/r', GITHUB_API_URL: url },
+    // Without ELECTRON_RUN_AS_NODE, npm test (runs in Electron) would open a real Electron app here that never exits
+    env: { PATH: process.env.PATH, ELECTRON_RUN_AS_NODE: '1', GITHUB_TOKEN: 't', GITHUB_REPOSITORY: 'o/r', GITHUB_API_URL: url },
   })
 }
 

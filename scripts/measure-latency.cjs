@@ -9,6 +9,7 @@ const repo = join(__dirname, '..')
 // Playwright: PLAYWRIGHT_PATH (folder of an installed playwright), otherwise from node_modules
 const pw = process.env.PLAYWRIGHT_PATH || 'playwright'
 const { _electron } = require(pw)
+const { closeTestApp, launchTestApp } = require('./lib/test-app.cjs')
 const harness = process.env.MEASURE_HARNESS || 'claude-code'
 const model = process.env.MEASURE_MODEL || (harness === 'claude-code' ? 'haiku' : undefined)
 const runs = Number(process.env.MEASURE_RUNS || 2)
@@ -40,7 +41,7 @@ if (process.env.LEITSTAND_ALLOW_REAL_HARNESS !== '1') {
 
 ;(async () => {
   const data = mkdtempSync(join(tmpdir(), 'leitstand-measure-'))
-  const app = await _electron.launch({
+  const app = await launchTestApp(_electron, {
     executablePath: join(repo, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'),
     args: [repo],
     env: { ...process.env, LEITSTAND_DATA_DIR: data, LEITSTAND_TEST: '1', LEITSTAND_ALLOW_REAL_HARNESS: '1', LEITSTAND_PEER_PORT: '47830' }
@@ -86,7 +87,7 @@ if (process.env.LEITSTAND_ALLOW_REAL_HARNESS !== '1') {
     for (let i = 0; i < runs; i++) rows.push({ run: 'CLI direkt', ...(await cli(scratch)) })
     rmSync(scratch, { recursive: true, force: true })
   } finally {
-    await app.close()
+    await closeTestApp(app)
     rmSync(data, { recursive: true, force: true })
   }
   console.table(rows)

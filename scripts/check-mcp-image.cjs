@@ -6,13 +6,14 @@ const { join } = require('path')
 const { mkdirSync, mkdtempSync, writeFileSync } = require('fs')
 const repo = join(__dirname, '..')
 const { _electron } = require(process.env.PLAYWRIGHT_PATH || 'playwright')
+const { closeTestApp, launchTestApp } = require('./lib/test-app.cjs')
 const out = process.env.CHECK_OUT || mkdtempSync(join(require('os').tmpdir(), 'alraune-mcpimg-'))
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 ;(async () => {
   const data = join(out, 'data')
   mkdirSync(data, { recursive: true })
-  const app = await _electron.launch({
+  const app = await launchTestApp(_electron, {
     executablePath: join(repo, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'),
     args: [repo],
     env: {
@@ -66,7 +67,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
     console.log(JSON.stringify({ status: d.thread.status, kinds: msgs.map((m) => m.kind), out }, null, 1))
   } finally {
     writeFileSync(join(out, 'app.log'), log.join(''))
-    await app.close()
+    await closeTestApp(app)
   }
 })().catch((e) => {
   console.error('Check run aborted:', e.message)

@@ -13,6 +13,7 @@ const { execFileSync } = require('node:child_process')
 const { tmpdir } = require('node:os')
 const repo = join(__dirname, '..')
 const { _electron } = require(process.env.PLAYWRIGHT_PATH || 'playwright')
+const { closeTestApp, launchTestApp } = require('./lib/test-app.cjs')
 const MODE = process.env.BROWSER_MODE || 'builtin'
 const out = process.env.CHECK_OUT || mkdtempSync(join(tmpdir(), 'alraune-tour-'))
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -61,7 +62,7 @@ if let b = best { print(b.0) }`
   })
   await new Promise((r) => server.listen(0, '127.0.0.1', r))
   const url = `http://127.0.0.1:${server.address().port}/`
-  const app = await _electron.launch({
+  const app = await launchTestApp(_electron, {
     executablePath: join(repo, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'),
     args: [repo],
     env: {
@@ -124,7 +125,7 @@ if let b = best { print(b.0) }`
     const last = det.messages.filter((m) => m.role !== 'user').map((m) => String(m.content)).filter(Boolean).pop()
     console.log(JSON.stringify({ mode: MODE, status: det.thread.status, last: (last || '').slice(0, 400), shots, out }, null, 1))
   } finally {
-    await app.close()
+    await closeTestApp(app)
     server.close()
     // Chrome (own profile) quits with the app; wait briefly until it has released its files
     await sleep(2500)

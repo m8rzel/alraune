@@ -6,6 +6,7 @@ const { join } = require('path')
 const { chmodSync, mkdirSync, mkdtempSync, writeFileSync } = require('fs')
 const repo = join(__dirname, '..')
 const { _electron } = require(process.env.PLAYWRIGHT_PATH || 'playwright')
+const { closeTestApp, launchTestApp } = require('./lib/test-app.cjs')
 const out = process.env.CHECK_OUT || mkdtempSync(join(require('os').tmpdir(), 'alraune-pr-'))
 mkdirSync(out, { recursive: true })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -28,7 +29,7 @@ console.log(JSON.stringify({ data }))
 `
   )
   chmodSync(gh, 0o755)
-  const app = await _electron.launch({
+  const app = await launchTestApp(_electron, {
     executablePath: process.env.ELECTRON_BIN || join(repo, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'),
     args: [repo, ...(process.platform === 'linux' ? ['--no-sandbox', '--password-store=basic'] : [])],
     env: { ...process.env, LEITSTAND_DATA_DIR: data, LEITSTAND_TEST: '1', LEITSTAND_FAKE_HARNESS_DIR: join(repo, 'scripts/fake-harness'), FAKE_HARNESS_SCENARIO: 'pr-links', LEITSTAND_GH_BIN: gh, LEITSTAND_PEER_PORT: '55619' }
@@ -85,7 +86,7 @@ console.log(JSON.stringify({ data }))
     await shot('error').catch(() => {})
     throw e
   } finally {
-    await Promise.race([app.close(), sleep(5000)])
+    await closeTestApp(app)
   }
 })().then(() => process.exit(0)).catch((e) => {
   console.error('Check run aborted:', e.message)

@@ -6,6 +6,7 @@ const { join } = require('path')
 const { existsSync, mkdirSync, mkdtempSync, writeFileSync } = require('fs')
 const repo = join(__dirname, '..')
 const { _electron } = require(process.env.PLAYWRIGHT_PATH || 'playwright')
+const { closeTestApp, launchTestApp } = require('./lib/test-app.cjs')
 const out = process.env.CHECK_OUT || mkdtempSync(join(require('os').tmpdir(), 'alraune-icon-'))
 mkdirSync(out, { recursive: true })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -14,7 +15,7 @@ const WIDE = '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"><
 
 ;(async () => {
   const data = mkdtempSync(join(out, 'data-'))
-  const app = await _electron.launch({
+  const app = await launchTestApp(_electron, {
     executablePath: process.env.ELECTRON_BIN || join(repo, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'),
     args: [repo, ...(process.platform === 'linux' ? ['--no-sandbox', '--password-store=basic'] : [])],
     env: { ...process.env, LEITSTAND_DATA_DIR: data, LEITSTAND_TEST: '1', LEITSTAND_FAKE_HARNESS_DIR: join(repo, 'scripts/fake-harness'), LEITSTAND_PEER_PORT: '55617' }
@@ -117,7 +118,7 @@ const WIDE = '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"><
     await shot('error').catch(() => {})
     throw e
   } finally {
-    await Promise.race([app.close(), sleep(5000)])
+    await closeTestApp(app)
   }
 })().then(() => process.exit(0)).catch((e) => {
   console.error('Check run aborted:', e.message)

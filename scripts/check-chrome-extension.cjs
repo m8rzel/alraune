@@ -13,6 +13,7 @@ const { execFileSync } = require('node:child_process')
 const { tmpdir, homedir } = require('node:os')
 const repo = join(__dirname, '..')
 const { _electron } = require(process.env.PLAYWRIGHT_PATH || 'playwright')
+const { closeTestApp, launchTestApp } = require('./lib/test-app.cjs')
 const out = process.env.CHECK_OUT || mkdtempSync(join(tmpdir(), 'alraune-ext-'))
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const EXT_ID = 'nekiokkgegjibofmklchepphlejnljjc'
@@ -113,7 +114,7 @@ for w in list where (w["kCGWindowOwnerPID"] as? Int) == ${Number(pid)} {
   })
   await new Promise((r) => server.listen(0, '127.0.0.1', r))
   const url = `http://127.0.0.1:${server.address().port}/`
-  const app = await _electron.launch({
+  const app = await launchTestApp(_electron, {
     executablePath: join(repo, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'),
     args: [repo],
     env: {
@@ -313,7 +314,7 @@ for w in list where (w["kCGWindowOwnerPID"] as? Int) == ${Number(pid)} {
     result.error = e.message
   } finally {
     c?.close()
-    await app.close()
+    await closeTestApp(app)
     server.close()
     await sleep(2500)
     rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 })

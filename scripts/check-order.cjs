@@ -5,6 +5,7 @@ const { join } = require('path')
 const { mkdirSync, mkdtempSync, readdirSync } = require('fs')
 const repo = process.env.CHECK_REPO || join(__dirname, '..')
 const { _electron } = require(process.env.PLAYWRIGHT_PATH || 'playwright')
+const { closeTestApp, launchTestApp } = require('./lib/test-app.cjs')
 const Database = require(join(__dirname, '..', 'node_modules/better-sqlite3'))
 const out = process.env.CHECK_OUT || mkdtempSync(join(require('os').tmpdir(), 'alraune-order-'))
 mkdirSync(out, { recursive: true })
@@ -13,7 +14,7 @@ const names = ['alpha', 'beta', 'gamma', 'delta', 'epsilon']
 
 ;(async () => {
   const data = mkdtempSync(join(out, 'data-'))
-  const app = await _electron.launch({
+  const app = await launchTestApp(_electron, {
     executablePath: process.env.ELECTRON_BIN || join(repo, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'),
     args: [repo, ...(process.platform === 'linux' ? ['--no-sandbox', '--password-store=basic'] : [])],
     env: { ...process.env, LEITSTAND_DATA_DIR: data, LEITSTAND_TEST: '1', LEITSTAND_FAKE_HARNESS_DIR: join(repo, 'scripts/fake-harness'), LEITSTAND_PEER_PORT: '55621' }
@@ -90,7 +91,7 @@ const names = ['alpha', 'beta', 'gamma', 'delta', 'epsilon']
     const top = await w.evaluate(() => document.querySelector('main [aria-label^="Projekt "]')?.getAttribute('aria-label'))
     check('afterwards the one with the latest message is on top', top === 'Projekt beta', top)
   } finally {
-    await app.close()
+    await closeTestApp(app)
   }
   process.exit(failed ? 1 : 0)
 })().catch((e) => (console.error(e), process.exit(1)))

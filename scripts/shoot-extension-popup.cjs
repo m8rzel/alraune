@@ -10,6 +10,7 @@ const { createServer } = require('node:http')
 const { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } = require('node:fs')
 const { homedir, tmpdir } = require('node:os')
 const { extname, join, normalize } = require('node:path')
+const { release, reportLeftover, track } = require('./lib/test-app.cjs')
 
 const repo = join(__dirname, '..')
 const extDir = join(repo, 'extensions/chrome')
@@ -62,16 +63,17 @@ async function cdp(wsUrl) {
 }
 
 async function launch() {
+  reportLeftover()
   const profile = mkdtempSync(join(tmpdir(), 'alraune-popup-'))
   const proc = spawn(findCft(), ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', 'about:blank'], { stdio: 'ignore' })
+  track(proc)
   const portFile = join(profile, 'DevToolsActivePort')
   for (let i = 0; i < 100 && !existsSync(portFile); i++) await sleep(100)
   const [port, path] = readFileSync(portFile, 'utf8').trim().split('\n')
   const browser = await cdp(`ws://127.0.0.1:${port}${path}`)
   const stop = async () => {
     browser.close()
-    proc.kill('SIGTERM')
-    await new Promise((r) => (proc.exitCode !== null ? r() : proc.once('exit', r)))
+    await release(proc)
     rmSync(profile, { recursive: true, force: true })
   }
   return { browser, stop }

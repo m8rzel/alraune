@@ -6,6 +6,7 @@ const { join } = require('path')
 const { mkdirSync, mkdtempSync, writeFileSync } = require('fs')
 const repo = join(__dirname, '..')
 const { _electron } = require(process.env.PLAYWRIGHT_PATH || 'playwright')
+const { closeTestApp, launchTestApp } = require('./lib/test-app.cjs')
 const out = process.env.CHECK_OUT || mkdtempSync(join(require('os').tmpdir(), 'alraune-accounts-'))
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -15,7 +16,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
   mkdirSync(main, { recursive: true })
   const login = (dir, o) => writeFileSync(join(dir, 'fake-login.json'), JSON.stringify(o))
   login(main, { authMethod: 'claude.ai', subscriptionType: 'max', email: 'privat@example.com', limited: true })
-  const app = await _electron.launch({
+  const app = await launchTestApp(_electron, {
     executablePath: process.env.ELECTRON_BIN || join(repo, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'),
     args: [repo, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])],
     env: { ...process.env, CLAUDE_CONFIG_DIR: main, CODEX_HOME: join(data, 'codex-main'), LEITSTAND_DATA_DIR: data, LEITSTAND_TEST: '1', LEITSTAND_FAKE_HARNESS_DIR: join(repo, 'scripts/fake-harness'), FAKE_HARNESS_ACCOUNTS: '1', LEITSTAND_PEER_PORT: process.env.LEITSTAND_PEER_PORT || '55603' }
@@ -118,7 +119,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
   } finally {
     writeFileSync(join(out, 'app.log'), log.join(''))
     // The terminal opened for the sign-in stays open and would hold the pipes: do not wait for it
-    await Promise.race([app.close(), sleep(5000)])
+    await closeTestApp(app)
   }
 })().then(() => process.exit(0)).catch((e) => {
   console.error('Check run aborted:', e.message)

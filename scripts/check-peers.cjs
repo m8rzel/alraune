@@ -7,6 +7,7 @@ const { mkdirSync, mkdtempSync, writeFileSync } = require('fs')
 const { execFileSync } = require('child_process')
 const repo = join(__dirname, '..')
 const { _electron } = require(process.env.PLAYWRIGHT_PATH || 'playwright')
+const { closeTestApp, launchTestApp } = require('./lib/test-app.cjs')
 const out = process.env.CHECK_OUT || mkdtempSync(join(require('os').tmpdir(), 'alraune-peers-'))
 mkdirSync(out, { recursive: true })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -22,7 +23,7 @@ async function start(self, data) {
   const status = { BackendState: 'Running', Self: self, Peer: Object.fromEntries(NODES.filter((n) => n !== self).map((n) => [n.ID, n])), User: { 1: { LoginName: 'test@example.com' } } }
   const cli = join(data, 'tailscale')
   writeFileSync(cli, `#!/usr/bin/env node\nconst a = process.argv[2]\nconsole.log(a === 'status' ? ${JSON.stringify(JSON.stringify(status))} : JSON.stringify({ UserProfile: { LoginName: 'test@example.com' }, Node: { StableID: '${NODES.find((n) => n !== self).ID}' } }))\n`, { mode: 0o755 })
-  const app = await _electron.launch({
+  const app = await launchTestApp(_electron, {
     executablePath: process.env.ELECTRON_BIN || join(repo, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'),
     args: [repo, ...(process.platform === 'linux' ? ['--no-sandbox', '--password-store=basic'] : [])],
     env: { ...process.env, HOME: home, LEITSTAND_DATA_DIR: join(data, 'data'), LEITSTAND_TEST: '1', LEITSTAND_FAKE_HARNESS_DIR: join(repo, 'scripts/fake-harness'), LEITSTAND_PEER_PORT: PORT, LEITSTAND_DEVICE_NAME: self.HostName, LEITSTAND_TAILSCALE_CLI: cli }
@@ -129,7 +130,7 @@ async function start(self, data) {
     await shot('error').catch(() => {})
     throw e
   } finally {
-    await Promise.race([Promise.all([mini.app.close(), book.app.close()]), sleep(8000)])
+    await Promise.all([closeTestApp(mini.app), closeTestApp(book.app)])
   }
   process.exit(0)
 })().catch((e) => {

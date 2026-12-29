@@ -8,6 +8,7 @@ const { mkdirSync, mkdtempSync, writeFileSync } = require('fs')
 const { createServer } = require('http')
 const repo = join(__dirname, '..')
 const { _electron } = require(process.env.PLAYWRIGHT_PATH || 'playwright')
+const { closeTestApp, launchTestApp } = require('./lib/test-app.cjs')
 const out = process.env.CHECK_OUT || mkdtempSync(join(require('os').tmpdir(), 'alraune-setup-'))
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const KEY = 'acme_live_9fK2mQ7xV4bT1cZ8rW5n'
@@ -40,7 +41,7 @@ const KEY = 'acme_live_9fK2mQ7xV4bT1cZ8rW5n'
   })
   await new Promise((r) => srv.listen(0, '127.0.0.1', r))
   base = `http://127.0.0.1:${srv.address().port}`
-  const app = await _electron.launch({
+  const app = await launchTestApp(_electron, {
     executablePath: process.env.ELECTRON_BIN || join(repo, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'),
     args: [repo, ...(process.platform === 'linux' ? ['--no-sandbox', '--password-store=basic'] : [])],
     env: {
@@ -103,7 +104,7 @@ const KEY = 'acme_live_9fK2mQ7xV4bT1cZ8rW5n'
   } finally {
     writeFileSync(join(out, 'app.log'), log.join(''))
     srv.close()
-    await Promise.race([app.close(), sleep(5000)])
+    await closeTestApp(app)
   }
 })().then(() => process.exit(0)).catch((e) => {
   console.error('Check run aborted:', e.message)

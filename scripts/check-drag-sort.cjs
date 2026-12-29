@@ -5,6 +5,7 @@ const { join } = require('path')
 const { mkdirSync, mkdtempSync, writeFileSync } = require('fs')
 const repo = process.env.CHECK_REPO || join(__dirname, '..')
 const { _electron } = require(process.env.PLAYWRIGHT_PATH || 'playwright')
+const { closeTestApp, launchTestApp } = require('./lib/test-app.cjs')
 const out = process.env.CHECK_OUT || mkdtempSync(join(require('os').tmpdir(), 'alraune-drag-'))
 mkdirSync(out, { recursive: true })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -13,7 +14,7 @@ const ARTS = ['Angebot', 'Broschüre', 'Checkliste']
 
 ;(async () => {
   const data = mkdtempSync(join(out, 'data-'))
-  const app = await _electron.launch({
+  const app = await launchTestApp(_electron, {
     executablePath: process.env.ELECTRON_BIN || join(repo, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'),
     args: [repo, ...(process.platform === 'linux' ? ['--no-sandbox', '--password-store=basic'] : [])],
     env: { ...process.env, LEITSTAND_DATA_DIR: data, LEITSTAND_TEST: '1', LEITSTAND_FAKE_HARNESS_DIR: join(repo, 'scripts/fake-harness'), LEITSTAND_PEER_PORT: '55624' }
@@ -122,7 +123,7 @@ const ARTS = ['Angebot', 'Broschüre', 'Checkliste']
     await side.getByRole('button', { name: 'Projekt bergtour', exact: true }).click({ button: 'right' })
     check('right-click still opens the menu', (await w.getByRole('menuitem', { name: 'Neu anordnen' }).count()) === 1)
   } finally {
-    await app.close()
+    await closeTestApp(app)
   }
   process.exit(failed ? 1 : 0)
 })().catch((e) => (console.error(e), process.exit(1)))
