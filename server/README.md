@@ -565,8 +565,10 @@ without the variable the app uses `CLOUD_URL_DEFAULT`, i.e. https://cloud.alraun
 
 The hosted cloud runs at https://cloud.alraune.work on crew (`deploy/compose.crew.yml`, rolled out via
 `sync-deploy.yml`), with mail sent through the Netcup web hosting and payment through the Stripe sandbox. Still missing for real
-operation: Stripe live keys, S3 with TLS (then without `BLOB_S3_ALLOW_HTTP`), volume backups,
-legal texts (imprint, privacy policy, terms).
+operation (as of 2026-12-29): the switch to Stripe live mode (prepared, see "Going live"), S3 with TLS (then without
+`BLOB_S3_ALLOW_HTTP`), backups of database and files, and for selling to consumers: terms, withdrawal notice and withdrawal
+function (§ 356a BGB), a cancellation button reachable without sign-in (§ 312k BGB), payment and Stripe in the privacy policy,
+an imprint link on the account pages.
 
 ## Account pages on the web (`/konto`)
 
@@ -751,12 +753,14 @@ The current server image must be deployed first and `compose.cloud.yml` on the s
 `./stripe-setup.sh test && ./stripe-mode.sh test`. Then:
 
 1. `./stripe-setup.sh live` asks for a restricted live key (hidden input) and creates only what is missing: products
-   `alraune_pro`/`alraune_team`, four prices (amounts from `TIERS_JSON`, VAT included), two portal configurations and the webhook
+   `alraune_pro`/`alraune_team`, four prices (amounts from `TIERS_JSON`, as final prices), two portal configurations and the webhook
    endpoint, disabled at first. Key, signing secret and IDs go to `.env.stripe-live` (mode 600). `stripe-setup.sh test`
    does the same for the sandbox.
 2. `./stripe-mode.sh live` backs up `.env.cloud`, takes over the live values, restarts the sync service, enables its
    endpoint and disables the one of the other mode. Customers and subscriptions exist only in one mode: if the database has some from the sandbox, the script stops;
    `--forget-subscriptions` dumps the database to `backups/` and removes them.
+
+`STRIPE_AUTOMATIC_TAX` stays off as long as the operator is a small business under § 19 UStG (no VAT may be shown).
 
 **Way back:** `./stripe-mode.sh test` (as long as there are no live subscriptions). With paying customers do not switch back;
 to stop new purchases, set `BILLING_CHECKOUT=off` in `.env.cloud` and run
