@@ -564,10 +564,14 @@ runs with `NODE_ENV=production`). For Stripe test mode, set `BILLING_PROVIDER=st
 without the variable the app uses `CLOUD_URL_DEFAULT`, i.e. https://cloud.alraune.work).
 
 The hosted cloud runs at https://cloud.alraune.work on crew (`deploy/compose.crew.yml`, rolled out via
-`sync-deploy.yml`), with mail sent through the Netcup web hosting and payment through Stripe in live mode since
-2026-12-29 (see "Going live"). Still missing (as of 2026-12-29): S3 with TLS (then without `BLOB_S3_ALLOW_HTTP`), backups of database and files, and for selling to consumers: terms, withdrawal notice and withdrawal
-function (§ 356a BGB), a cancellation button reachable without sign-in (§ 312k BGB), payment and Stripe in the privacy policy,
-an imprint link on the account pages.
+`sync-deploy.yml`), with mail sent through the Netcup web hosting and payment through Stripe in **test mode**: no real
+payments are possible. Live mode is prepared (see "Going live"). Missing before switching (as of 2026-12-29):
+
+- regular backups of database and files
+- terms, withdrawal notice, payment and Stripe in the privacy policy, an imprint link on the account pages
+- a withdrawal function (§ 356a BGB) and a cancellation button reachable without sign-in (§ 312k BGB)
+
+Also open: S3 with TLS (then without `BLOB_S3_ALLOW_HTTP`).
 
 ## Account pages on the web (`/konto`)
 
@@ -745,6 +749,13 @@ not recorded. Never use, change or archive objects of the other products, the de
 settings.
 
 ### Going live
+
+State on 2026-12-29: test mode. The live products, prices, portal configurations and the webhook endpoint (disabled) exist, their
+values are in `.env.stripe-live` on the server. Live mode ran for under half an hour that day, without a purchase. Once the
+missing points above are done, only step 2 is left.
+
+A rollout never changes the mode: `sync-deploy.yml` only passes an image tag to `deploy.sh`, which starts the containers with
+the `.env.cloud` on the server; only `stripe-mode.sh` changes the mode there.
 
 The current server image must be deployed first and `compose.cloud.yml` on the server must pass on the `STRIPE_…` variables
 (until the portal configurations are set, the billing portal answers 503). Then two scripts on the server
