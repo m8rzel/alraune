@@ -1,11 +1,14 @@
 // The Macs' sidebars as one list. Rules for a single Mac: sidebarOrder.ts (shared with the desktop). For several Macs:
-// - Macs count in the order in which they were added to the app; that never changes by itself.
+// - Macs count in the order in which they were added to the app; that never changes by itself. Those that do not tell their
+//   order (older version) come after the others, so they cannot upset the order of a Mac that does.
 // - Pinned: first the pinned projects of the first Mac in its own order, then those of the next one.
+// - Lists of all projects and choosing one (orderedProjects): the pinned ones as above, then the rest Mac by Mac, by name.
+//   Activity never moves anything there.
 // - Recent items and tasks: all Macs together, last activity first.
 // - A project that is on several Macs appears once, from the Mac on which it runs.
 // No app imports, so the tests of the Mac app can load it.
 import { INBOX_PROJECT_ID, type Project, type SidebarArtifact, type SidebarView } from '../api/contract'
-import { mixRecents, newestFirst, RECENT_ROWS, sortPinned, type ProjectSort } from './sidebarOrder'
+import { mixRecents, newestFirst, RECENT_ROWS, sortPinned, sortProjects } from './sidebarOrder'
 
 export interface ProjectRef {
   project: Project
@@ -39,7 +42,36 @@ export function uniqueProjects(macs: Omit<MacProjects, 'view'>[]): ProjectRef[] 
   return [...byId.values()]
 }
 
-const once = <T>(list: T[], keyOf: (x: T) => string): T[] => [...new Map([...list].reverse().map((x) => [keyOf(x), x])).values()].reverse()
+/** Each entry once, at its first place. */
+function once<T>(list: T[], keyOf: (x: T) => string): T[] {
+  const seen = new Set<string>()
+  return list.filter((x) => !seen.has(keyOf(x)) && seen.add(keyOf(x)))
+}
+
+/** Macs that tell their order first; among themselves they stay as added. */
+const tellingFirst = (macs: MacProjects[]): MacProjects[] => [...macs.filter((m) => m.view), ...macs.filter((m) => !m.view)]
+
+function pinnedProjects(macs: MacProjects[], byId: Map<string, ProjectRef>): ProjectRef[] {
+  return once(
+    tellingFirst(macs).flatMap((m) => sortPinned(m.projects, m.view?.order ?? []).flatMap((p) => byId.get(p.id) ?? [])),
+    (r) => r.project.id
+  )
+}
+
+/** All projects in one fixed order: pinned as in the sidebar, then the rest. For every list of projects outside the sidebar. */
+export function orderedProjects(macs: MacProjects[], locale?: string): ProjectRef[] {
+  const byId = new Map(uniqueProjects(macs).map((r) => [r.project.id, r]))
+  const rest = tellingFirst(macs).flatMap((m) => sortProjects(m.projects, 'alpha', locale).flatMap((p) => byId.get(p.id) ?? []))
+  // once() keeps the first place, so a pinned project does not appear again in the rest
+  return once([...pinnedProjects(macs, byId), ...rest], (r) => r.project.id)
+}
+
+/** Entries that belong to projects (for example the ones free on one Mac) in the order of orderedProjects; unknown ones last. */
+export function inProjectOrder<T>(macs: MacProjects[], items: T[], idOf: (x: T) => string, locale?: string): T[] {
+  const rank = new Map(orderedProjects(macs, locale).map((r, i) => [r.project.id, i]))
+  const at = (x: T) => rank.get(idOf(x)) ?? rank.size
+  return [...items].sort((a, b) => at(a) - at(b))
+}
 
 export type RecentItem = { kind: 'project'; item: ProjectRef } | { kind: 'artifact'; item: ArtifactRef }
 
@@ -57,10 +89,7 @@ export interface Sidebar {
 export function buildSidebar(macs: MacProjects[], hasTask: (p: ProjectRef) => boolean): Sidebar {
   const refs = uniqueProjects(macs)
   const byId = new Map(refs.map((r) => [r.project.id, r]))
-  const pinned = once(
-    macs.flatMap((m) => sortPinned(m.projects, m.view?.order ?? []).flatMap((p) => byId.get(p.id) ?? [])),
-    (r) => r.project.id
-  )
+  const pinned = pinnedProjects(macs, byId)
   const pinnedIds = new Set(pinned.map((r) => r.project.id))
   const rest = refs.filter((r) => !pinnedIds.has(r.project.id)).sort((a, b) => newestFirst(a.project, b.project))
   const tasked = rest.filter(hasTask)
@@ -81,9 +110,6 @@ export function buildSidebar(macs: MacProjects[], hasTask: (p: ProjectRef) => bo
   ).map((x): RecentItem => (x.kind === 'project' ? { kind: 'project', item: x.item.ref } : { kind: 'artifact', item: x.item.ref }))
   return { tasked, pinned, pinnedArtifacts, recent: mixed, more: recent.length > RECENT_ROWS }
 }
-
-/** Sorting of the projects page: the one chosen on the first Mac that tells it. */
-export const chosenSort = (macs: MacProjects[]): ProjectSort => macs.find((m) => m.view)?.view?.sort ?? 'updated'
 
 /** Symbol and image come from the same Mac, the first one that has either; a chosen symbol hides the image there. */
 export function firstLook(looks: { symbol?: string; image?: string }[]): { symbol: string | null; image: string | null } {

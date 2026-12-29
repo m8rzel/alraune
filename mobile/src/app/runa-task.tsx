@@ -10,11 +10,13 @@ import { runaError } from '@/components/runa/parts'
 import { ROLE_PICTURE } from '@/components/runa/RunaFigure'
 import { SheetPage } from '@/components/SheetPage'
 import { Button, Chip, IconButton, Loading, Notice, Segmented, Txt } from '@/components/ui'
-import { t } from '@/i18n'
+import { getLocale, t } from '@/i18n'
 import { quickMandate, roleInfo, toneName } from '@/lib/runa'
+import { inProjectOrder } from '@/lib/sidebar'
 import { useAction } from '@/lib/useAction'
 import { useMacData } from '@/state/data'
 import { useRemote } from '@/state/remote'
+import { useSidebar } from '@/state/sidebar'
 import { fonts, useTheme } from '@/theme'
 
 const ROUNDS = ['3', '6', '10', '20']
@@ -24,10 +26,11 @@ export default function RunaTask() {
   const { c } = useTheme()
   const params = useLocalSearchParams<{ mac?: string; project?: string }>()
   const { conns } = useRemote()
+  const { macs } = useSidebar()
   const macId = params.mac || (conns.find((x) => x.state === 'online') ?? conns[0])?.mac.id
   const [projectId, setProjectId] = useState<string | undefined>(params.project)
   const projects = useMacData<Project[]>(macId, 'projects', (tp) => tp.call('projects.list'), (e) => e.type === 'projects.changed')
-  const free = (projects.data ?? []).filter((p) => !p.archived && !p.lockedByDevice && p.id !== INBOX_PROJECT_ID)
+  const free = inProjectOrder(macs, (projects.data ?? []).filter((p) => !p.archived && !p.lockedByDevice && p.id !== INBOX_PROJECT_ID), (p) => p.id, getLocale())
   // Loaded once per project: an event must not overwrite what is being typed
   const brief = useMacData<{ id: string; b: RunaBrief } | null>(
     macId,

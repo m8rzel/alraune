@@ -10,17 +10,20 @@ import { BottomSheet, SheetList } from '@/components/Sheet'
 import { SheetPage } from '@/components/SheetPage'
 import { Button, Chip, HarnessBadge, Label, Notice, OptionCard, Txt } from '@/components/ui'
 import { HARNESS_EFFORTS, HARNESS_ORDER, effortLabel, harnessMeta } from '@/lib/format'
+import { inProjectOrder } from '@/lib/sidebar'
 import { useAction } from '@/lib/useAction'
 import { useMacData, useMacsData } from '@/state/data'
 import { useRemote } from '@/state/remote'
+import { useSidebar } from '@/state/sidebar'
 import { fonts, useTheme } from '@/theme'
-import { t, tn } from '@/i18n'
+import { getLocale, t, tn } from '@/i18n'
 
 export default function NewThread() {
   const { c } = useTheme()
   const insets = useSafeAreaInsets()
   const params = useLocalSearchParams<{ mac?: string; project?: string }>()
   const { conns } = useRemote()
+  const { macs } = useSidebar()
   const act = useAction()
 
   const [macId, setMacId] = useState<string | undefined>(params.mac ?? conns.find((x) => x.state === 'online')?.mac.id ?? conns[0]?.mac.id)
@@ -36,7 +39,7 @@ export default function NewThread() {
   const projects = useMacData<Project[]>(macId, 'projects', (tp) => tp.call('projects.list'), (e) => e.type === 'projects.changed' || e.type === 'project.updated')
   const harnesses = useMacData<HarnessInfo[]>(macId, 'harness', (tp) => tp.call('harness.list'), (e) => e.type === 'harness.updated')
 
-  const freeProjects = (projects.data ?? []).filter((p) => !p.archived && !p.lockedByDevice && p.id !== INBOX_PROJECT_ID)
+  const freeProjects = inProjectOrder(macs, (projects.data ?? []).filter((p) => !p.archived && !p.lockedByDevice && p.id !== INBOX_PROJECT_ID), (p) => p.id, getLocale())
   // Without a chosen project it becomes a chat without a project, as on the desktop
   const project = projectId ? freeProjects.find((p) => p.id === projectId) : undefined
   const usable = (harnesses.data ?? []).filter((h) => h.installed && h.status === 'connected')

@@ -3,7 +3,8 @@
 import { Alert } from 'react-native'
 import type { HarnessId, HarnessInfo, Thread, ThreadAccount, ThreadMoveResult, ThreadMoveTarget } from '@/api/contract'
 import type { Transport } from '@/api/transport'
-import { t } from '@/i18n'
+import { getLocale, t } from '@/i18n'
+import { inProjectOrder } from '@/lib/sidebar'
 import { useAction } from '@/lib/useAction'
 import { useMacData } from '@/state/data'
 import { useSidebar } from '@/state/sidebar'
@@ -136,7 +137,7 @@ export function MoveSheet({ visible, onClose, macId, threadId, transport, onMove
     if (result.r.notes.length) Alert.alert(t('Moved to “{name}”', { name }), result.r.notes.join('\n'))
   }
 
-  const list = targets.data ?? []
+  const list = inProjectOrder(macs, targets.data ?? [], (x) => x.projectId, getLocale())
   const own = macs.find((m) => m.macId === macId)?.projects
   const colorOf = (id: string) => own?.find((p) => p.id === id)?.color
   return (

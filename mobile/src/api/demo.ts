@@ -34,6 +34,7 @@ import type {
 } from './contract'
 import { INBOX_LABEL, INBOX_PROJECT_ID } from './contract'
 import { DEMO_LOGO } from './demoLogo'
+import { demoArtifactPage } from './demoPages'
 import { t } from '@/i18n'
 import { RemoteCallError, type Args, type PollOptions, type Result, type Transport } from './transport'
 
@@ -98,7 +99,7 @@ function macMiniWorld(): World {
     ],
     threads: [
       thread({ id: 't-mobile', projectId: P, title: t('Design mobile version'), status: 'running', harness: 'claude-code', model: 'opus', effort: 'high', branch: 'claude/mobile', stepText: t('reading DevicesSettings.tsx'), createdAt: ago(12), updatedAt: ago(1) }),
-      thread({ id: 't-share', projectId: P, title: t('Reworked share dialog'), status: 'review', harness: 'claude-code', model: 'sonnet', effort: 'medium', branch: 'claude/teilen', stepText: t('+184 −62 · 7 files'), unread: true, createdAt: ago(80), updatedAt: ago(20) }),
+      thread({ id: 't-share', projectId: P, title: t('Reworked share dialog'), status: 'review', harness: 'claude-code', model: 'sonnet', effort: 'medium', branch: 'claude/share-dialog', stepText: t('+184 −62 · 7 files'), unread: true, createdAt: ago(80), updatedAt: ago(20) }),
       thread({ id: 't-onboard', projectId: P, title: t('First-launch check tests harnesses'), status: 'done', harness: 'codex', model: 'gpt-5.5', effort: 'medium', createdAt: ago(60 * 5), updatedAt: ago(60 * 4) }),
       thread({ id: 't-art', projectId: P, title: t('Artifacts per document type'), status: 'done', harness: 'claude-code', model: 'opus', createdAt: ago(60 * 30), updatedAt: ago(60 * 28) }),
       thread({ id: 't-coord', projectId: P, title: t('Coordinator without thread IDs'), status: 'done', harness: 'gemini', createdAt: ago(60 * 50), updatedAt: ago(60 * 49) }),
@@ -171,7 +172,7 @@ function macMiniWorld(): World {
       unread: [],
       seen: {},
       opened: [
-        { key: 'a-quota', title: 'Kontingent-Dashboard', projectId: P, type: 'design', at: ago(60 * 3) },
+        { key: 'a-quota', title: t('Weekly dashboard'), projectId: P, type: 'design', at: ago(60 * 3) },
         { key: 'a-press', title: t('Press release 2027'), projectId: S, type: 'document', at: ago(60 * 27) },
       ],
       pins: [{ key: 'a-sync', title: t('Sync architecture'), projectId: P, type: 'document', at: ago(60 * 48) }],
@@ -179,7 +180,7 @@ function macMiniWorld(): World {
     images: { [P]: DEMO_LOGO },
     interrupted: ['t-blog'],
     artifacts: [
-      { id: 'a-quota', projectId: P, threadId: null, title: 'Kontingent-Dashboard', kind: 'html', version: 4, createdAt: ago(60 * 3) },
+      { id: 'a-quota', projectId: P, threadId: null, title: t('Weekly dashboard'), kind: 'html', version: 4, createdAt: ago(60 * 3) },
       { id: 'a-screens', projectId: P, threadId: 't-mobile', title: t('Alraune Mobile – screens'), kind: 'html', version: 3, createdAt: ago(6) },
       { id: 'a-sync', projectId: P, threadId: null, title: t('Sync architecture'), kind: 'markdown', version: 2, createdAt: ago(60 * 48) },
       { id: 'a-press', projectId: S, threadId: null, title: t('Press release 2027'), kind: 'markdown', version: 1, createdAt: ago(60 * 27) },
@@ -191,7 +192,7 @@ function macMiniWorld(): World {
         t('\n\nReading src/main/handoff/devices.ts'),
         t(' and looking for the peer server …'),
         t('\n3 matches in src/main.'),
-        t('\n\nWriting docs/mobile/anbindung.md'),
+        t('\n\nWriting docs/mobile/connection.md'),
         t(' – 212 lines.'),
         t('\n\nNext: “Mac asleep” state in the device list.'),
       ],
@@ -206,12 +207,12 @@ function macBookWorld(): World {
     status: { deviceName: 'MacBook Pro', appVersion: '0.9.2', platform: 'macOS 27', cpuPercent: 71, memUsedGb: 11, memTotalGb: 24 },
     projects: [
       { id: D, name: 'shop-backend', color: '#bf2b28', pinned: true, archived: false, lockedByDevice: null, updatedAt: ago(3) },
-      { id: N, name: 'fotostudio', color: '#8a5cf6', pinned: false, archived: false, lockedByDevice: null, updatedAt: ago(41) },
+      { id: N, name: t('photo-studio'), color: '#8a5cf6', pinned: false, archived: false, lockedByDevice: null, updatedAt: ago(41) },
       // Currently running on the Mac mini: read-only here, the app offers to switch
       { id: 'p-alraune', name: 'alraune', color: '#3e63ff', pinned: true, archived: false, lockedByDevice: 'Mac mini', updatedAt: ago(60 * 6) },
     ],
     threads: [
-      thread({ id: 't-cart', projectId: D, title: t('Cart: fix tests'), status: 'running', harness: 'codex', model: 'gpt-5.5', effort: 'high', branch: 'codex/warenkorb', stepText: t('npm test – 3 of 41 red'), createdAt: ago(3), updatedAt: ago(1) }),
+      thread({ id: 't-cart', projectId: D, title: t('Cart: fix tests'), status: 'running', harness: 'codex', model: 'gpt-5.5', effort: 'high', branch: 'codex/cart-tests', stepText: t('npm test – 3 of 41 red'), createdAt: ago(3), updatedAt: ago(1) }),
       thread({ id: 't-migr', projectId: D, title: t('Customer fields migration'), status: 'needs_you', harness: 'claude-code', model: 'opus', effort: 'high', stepText: t('Question about the prod database'), unread: true, createdAt: ago(50), updatedAt: ago(9) }),
       thread({ id: 't-expose', projectId: N, title: t('Photo series for the exposé'), status: 'done', harness: 'gemini', createdAt: ago(41 + 60), updatedAt: ago(41) }),
     ],
@@ -248,11 +249,11 @@ function macBookWorld(): World {
     sidebar: { order: ['p-shop', 'p-alraune'], symbols: { 'p-foto': 'sparkles' }, sort: 'updated', unread: [], seen: {}, opened: [], pins: [] },
     images: {},
     interrupted: [],
-    artifacts: [{ id: 'a-expose', projectId: N, threadId: 't-expose', title: 'Exposé Musterhaus', kind: 'file', version: 1, createdAt: ago(60 * 24 * 7) }],
+    artifacts: [{ id: 'a-expose', projectId: N, threadId: 't-expose', title: t('House exposé'), kind: 'file', version: 1, createdAt: ago(60 * 24 * 7) }],
     live: {
       threadId: 't-cart',
       messageId: 'rm1',
-      chunks: ['\n\n› npm test', t('\n  38 passed, 3 red'), '\n› Edit src/cart/rundung.ts', '\n› npm test', t('\n  40 passed, 1 red')],
+      chunks: ['\n\n› npm test', t('\n  38 passed, 3 red'), '\n› Edit src/cart/rounding.ts', '\n› npm test', t('\n  40 passed, 1 red')],
     },
   }
 }
@@ -295,16 +296,6 @@ const demoQuota = (): HarnessQuota[] => [
   { harness: 'codex', status: 'limited', limitedUntil: new Date(Date.now() + 40 * 60_000).toISOString(), plan: 'Pro', windows: [{ label: t('5 hours'), usedPercent: 100, resetsAt: new Date(Date.now() + 40 * 60_000).toISOString() }], week: { runs: 63, costUsd: null, inputTokens: null, outputTokens: null } },
   { harness: 'gemini', status: 'unknown', limitedUntil: null, plan: null, windows: [], week: { runs: 9, costUsd: null, inputTokens: null, outputTokens: null } },
 ]
-
-function demoArtifactHtml(title: string): string {
-  const esc = title.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch] ?? ch)
-  return `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>
-body{font-family:-apple-system,system-ui;margin:0;padding:24px;background:#f6f7f9;color:#111}
-h1{font-size:22px;margin:0 0 6px}p{color:#5b5f6a;margin:0 0 20px}
-.bars{display:flex;gap:10px;align-items:flex-end;height:160px}.bars div{flex:1;background:#3e63ff;border-radius:6px}
-</style></head><body><h1>${esc}</h1><p>${t('Sample preview in demo mode')}</p>
-<div class="bars"><div style="height:40%"></div><div style="height:72%"></div><div style="height:58%"></div><div style="height:95%"></div></div></body></html>`
-}
 
 /** Document as the Mac delivers it: plain rendered Markdown, the app adds the reading layout (artifactPage.ts). */
 function demoDocumentHtml(): string {
@@ -398,7 +389,7 @@ export class DemoTransport implements Transport {
   async artifactPreview(artifactId: string): Promise<{ html: string } | null> {
     const art = this.world.artifacts.find((x) => x.id === artifactId)
     if (!art) return null
-    return { html: art.kind === 'markdown' ? demoDocumentHtml() : demoArtifactHtml(art.title) }
+    return { html: art.kind === 'markdown' ? demoDocumentHtml() : demoArtifactPage(art.id, art.title) }
   }
 
   /** Invented folders for "New project"; the Mac's own projects lie in Projects. */
@@ -433,7 +424,7 @@ export class DemoTransport implements Transport {
     for (const w of [...this.waiters]) w()
   }
 
-  /** Keep writing the running thread live as long as someone is listening. */
+  /** Keep writing the running thread live, from the moment somebody opens it. */
   private ensureLive() {
     if (this.liveTimer) return
     this.liveTimer = setInterval(() => {
@@ -494,7 +485,7 @@ export class DemoTransport implements Transport {
 
   private addMessage(m: Message) {
     this.world.messages.push(m)
-    this.emit({ type: 'message.created', projectId: m.projectId, threadId: m.threadId, message: m })
+    this.emit({ type: 'message.created', projectId: m.projectId, threadId: m.threadId, message: { ...m } }) // a copy: stream() keeps writing into m
   }
 
   /** Stream the answer word by word as message.delta. */
@@ -581,7 +572,7 @@ export class DemoTransport implements Transport {
         return inbox
       }
       case 'chat.list':
-        return w.messages.filter((m) => m.projectId === s(0) && m.threadId === null)
+        return w.messages.filter((m) => m.projectId === s(0) && m.threadId === null).map((m) => ({ ...m }))
       case 'chat.send': {
         this.assertUnlocked(s(0))
         const projectId = s(0)
@@ -620,10 +611,11 @@ export class DemoTransport implements Transport {
         return w.threads.filter((th) => th.projectId === s(0))
       case 'threads.get': {
         const th = this.thread(s(0))
+        if (th.id === w.live?.threadId) this.ensureLive()
         return {
           // A new object like from a Mac, otherwise the views do not notice the change
           thread: { ...th },
-          messages: w.messages.filter((m) => m.threadId === th.id),
+          messages: w.messages.filter((m) => m.threadId === th.id).map((m) => ({ ...m })),
           checklist: w.checklist.filter((c) => c.threadId === th.id).sort((x, y) => x.position - y.position),
           decisions: w.decisions.filter((d) => d.threadId === th.id),
         }
@@ -663,6 +655,14 @@ export class DemoTransport implements Transport {
         const to = (a[2] as { harness?: HarnessId } | undefined)?.harness
         const model = to ? this.noted.get(th.id) : undefined
         this.touchThread(th, { status: 'running', stepText: t('reading your message'), ...(to ? { harness: to, model: model?.model ?? null, effort: model?.effort ?? null } : {}) })
+        setTimeout(() => {
+          if (th.status !== 'running') return
+          const reply = msg({ id: newId('m'), projectId: th.projectId, threadId: th.id, role: 'thread', content: '', createdAt: new Date().toISOString() })
+          this.addMessage(reply)
+          this.stream(reply, t('This is a sample reply in demo mode. With your Mac connected, the agent would carry on with your message now.'), () => {
+            if (th.status === 'running') this.touchThread(th, { status: 'done', stepText: null })
+          })
+        }, 1200)
         return null
       }
       case 'threads.stop': {
@@ -895,12 +895,8 @@ export class DemoTransport implements Transport {
       }
       case 'remote.artifact.options':
         return {
-          formats: [
-            { format: 'html', label: t('HTML file'), description: t('One file, own images and styles embedded') },
-            { format: 'pdf', label: 'PDF', description: t('The page for printing') },
-            { format: 'png', label: 'PNG', description: t('The whole page as an image') },
-          ],
-          link: { blocked: null, external: false, days: 7, live: false },
+          formats: [],
+          link: { blocked: t('Not available in demo mode.'), external: false, days: 7, live: false },
         }
       case 'remote.artifact.link':
         throw new RemoteCallError(t('Not available in demo mode.'), 400)
@@ -952,7 +948,6 @@ export class DemoTransport implements Transport {
   }
 
   async poll(after: number, wait: number, opts?: PollOptions): Promise<EventsResponse> {
-    this.ensureLive()
     const collect = (): EventsResponse => ({
       bootId: this.bootId,
       seq: this.seq,

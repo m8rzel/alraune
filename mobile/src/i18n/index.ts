@@ -32,6 +32,16 @@ export function isLocale(x: unknown): x is Locale {
   return typeof x === 'string' && LOCALES.some((l) => l.id === x)
 }
 
+/** Language for the first start: German on a German phone, otherwise English. */
+export function deviceLocale(): Locale {
+  try {
+    const id = Intl.DateTimeFormat().resolvedOptions().locale.slice(0, 2).toLowerCase()
+    return isLocale(id) ? id : DEFAULT_LOCALE
+  } catch {
+    return DEFAULT_LOCALE
+  }
+}
+
 export function getLocale(): Locale {
   return current
 }

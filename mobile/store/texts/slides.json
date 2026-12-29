@@ -1,0 +1,23 @@
+[
+  { "id": "home", "shot": "home-light", "look": "light",
+    "de-DE": {"title": "Deine Agenten<br>in der Tasche", "sub": "Alraune läuft auf deinem Mac. Du steuerst vom iPhone."},
+    "en-US": {"title": "Your agents<br>in your pocket", "sub": "Alraune runs on your Mac. You steer from your iPhone."} },
+  { "id": "decide", "shot": "decision-dark", "look": "blue",
+    "de-DE": {"title": "Sie fragen.<br>Du entscheidest.", "sub": "Antwort antippen, und die Arbeit geht weiter."},
+    "en-US": {"title": "They ask.<br>You decide.", "sub": "Tap an answer and the work goes on."} },
+  { "id": "results", "shot": "result-light", "look": "dark",
+    "de-DE": {"title": "Ergebnisse sehen, nicht nur Text", "sub": "Seiten, Entwürfe und Dokumente direkt auf dem iPhone."},
+    "en-US": {"title": "See results,<br>not just text", "sub": "Pages, drafts and documents right on your iPhone."} },
+  { "id": "projects", "shot": "drawer-light", "look": "light",
+    "de-DE": {"title": "Alles da, wo du es kennst", "sub": "Deine Projekte mit Logos und Reihenfolge wie am Mac."},
+    "en-US": {"title": "Everything where you left it", "sub": "Your projects with the same logos and order as on your Mac."} },
+  { "id": "runa", "shot": "runa-light", "look": "lavender",
+    "de-DE": {"title": "Runa behält dein<br>Ziel im Blick", "sub": "Sie schaut nach und fragt dich, wenn sie dich braucht."},
+    "en-US": {"title": "Runa keeps an eye on your goal", "sub": "She checks in and asks you when she needs you."} },
+  { "id": "live", "shot": "thread-dark", "look": "light",
+    "de-DE": {"title": "Live dabei,<br>auch unterwegs", "sub": "Mitlesen, nachhaken, stoppen oder weitermachen lassen."},
+    "en-US": {"title": "Follow along,<br>wherever you are", "sub": "Read, reply, stop or let it carry on."} },
+  { "id": "devices", "shot": "mac-dark", "look": "blue",
+    "de-DE": {"title": "Direkt verbunden mit deinen Macs", "sub": "Über dein eigenes Tailscale‑Netz. Ohne Konto in der App."},
+    "en-US": {"title": "A direct line<br>to your Macs", "sub": "Over your own Tailscale network. No account in the app."} }
+]

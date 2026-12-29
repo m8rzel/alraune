@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { INBOX_PROJECT_ID, type Project, type SidebarView } from '../mobile/src/api/contract'
 import { projectTint } from '../mobile/src/lib/projectTint'
-import { buildSidebar, chosenSort, firstLook, uniqueProjects, type MacProjects } from '../mobile/src/lib/sidebar'
+import { buildSidebar, firstLook, inProjectOrder, orderedProjects, uniqueProjects, type MacProjects } from '../mobile/src/lib/sidebar'
 import { GROUP_ORDER, projectDot, sortProjects, STATUS_GROUP, summarizeThreads } from '../src/shared/sidebar-order'
 
 const read = (path: string) => readFileSync(join(__dirname, '..', path), 'utf8')
@@ -68,8 +68,6 @@ describe('one Mac', () => {
   it('works with an older Mac that does not tell its order', () => {
     const s = buildSidebar([mac('m', [project('b', { pinned: true }), project('a', { pinned: true })], null)], none)
     expect(ids(s.pinned)).toEqual(['a', 'b'])
-    expect(chosenSort([mac('m', [], null)])).toBe('updated')
-    expect(chosenSort([mac('m', [], null), mac('n', [], view({ sort: 'alpha' }))])).toBe('alpha')
   })
 })
 
@@ -97,6 +95,49 @@ describe('several Macs', () => {
 
   it('shows a project once that is locked on the only Mac that answers', () => {
     expect(ids(uniqueProjects([mac('one', [project('a', { lockedByDevice: 'two' })])]))).toEqual(['a'])
+  })
+})
+
+describe('lists of all projects and choosing one', () => {
+  const at = (day: number) => ({ updatedAt: `2026-12-${String(day).padStart(2, '0')}T00:00:00Z` })
+  const book = (days: number[]) =>
+    mac(
+      'book',
+      [project('alraune', { pinned: true, ...at(days[0]) }), project('zwumi', { pinned: true, ...at(days[1]) }), project('spacelane', { pinned: true, ...at(days[2]) }), project('robot', at(days[3])), project('carcutter', at(days[4]))],
+      view({ order: ['spacelane', 'alraune', 'zwumi'] })
+    )
+  const wanted = ['spacelane', 'alraune', 'zwumi', 'carcutter', 'robot']
+
+  it('shows pinned projects in the own order like the sidebar, then the rest, whatever is active', () => {
+    expect(ids(orderedProjects([book([9, 8, 1, 7, 2])]))).toEqual(wanted)
+    expect(ids(orderedProjects([book([1, 2, 9, 3, 8])]))).toEqual(wanted)
+  })
+
+  it('starts with the same projects as the sidebar', () => {
+    const macs = [mac('mini', [project('m', { pinned: true })], null), book([9, 8, 1, 7, 2])]
+    const pinned = ids(buildSidebar(macs, none).pinned)
+    expect(ids(orderedProjects(macs)).slice(0, pinned.length)).toEqual(pinned)
+  })
+
+  it('keeps the order of one Mac when an older one does not tell its own, also if that one was added first', () => {
+    // zwumi and robot are on both Macs: they appear once, at the place the telling Mac gives them
+    const mini = (day: number) => mac('mini', [project('zwumi', { pinned: true, ...at(day) }), project('robot', at(day)), project('beta', { pinned: true, ...at(day) }), project('attic', at(day))], null)
+    const expected = ['spacelane', 'alraune', 'zwumi', 'beta', 'carcutter', 'robot', 'attic']
+    for (const day of [1, 28]) {
+      expect(ids(orderedProjects([mini(day), book([9, 8, 1, 7, 2])]))).toEqual(expected)
+      expect(ids(orderedProjects([book([9, 8, 1, 7, 2]), mini(day)]))).toEqual(expected)
+    }
+    expect(ids(buildSidebar([mini(1), book([9, 8, 1, 7, 2])], none).pinned)).toEqual(['spacelane', 'alraune', 'zwumi', 'beta'])
+  })
+
+  it('brings the projects one Mac offers into the same order, unknown ones last', () => {
+    const offered = ['new', 'robot', 'zwumi', 'spacelane']
+    expect(inProjectOrder([book([9, 8, 1, 7, 2])], offered, (x) => x)).toEqual(['spacelane', 'zwumi', 'robot', 'new'])
+  })
+
+  it('is the only rule the screens use', () => {
+    for (const path of ['app/(tabs)/projects.tsx', 'app/(tabs)/index.tsx']) expect(read(`mobile/src/${path}`), path).toContain('orderedProjects(macs')
+    for (const path of ['app/new-thread.tsx', 'app/runa-task.tsx', 'components/ThreadSheets.tsx']) expect(read(`mobile/src/${path}`), path).toContain('inProjectOrder(macs')
   })
 })
 

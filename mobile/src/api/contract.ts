@@ -70,7 +70,7 @@ export interface SidebarView {
   order: string[]
   /** Project id → chosen symbol (lib/projectSymbols.ts), or 'initials'. */
   symbols: Record<string, string>
-  /** Sorting of the projects page. */
+  /** Sorting of the projects page on the desktop; only versions of the app up to December 2026 use it. */
   sort: 'updated' | 'created' | 'alpha'
   /** Marked as unread by hand. */
   unread: string[]

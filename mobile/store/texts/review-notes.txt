@@ -1,0 +1,22 @@
+Alraune for iPhone is the remote control for Alraune, a free desktop app (https://alraune.work) that runs coding agents on the user's own Mac. No agents run on the iPhone and no code is executed there.
+
+HOW TO TEST WITHOUT A MAC
+No account, sign-in or hardware is needed. On first launch the app starts in demo mode with sample data, and every main screen works:
+1. Home: open "Run the migration on the dev database?" under NEEDS YOU, choose an answer and tap Submit.
+2. Home: open "Cart: fix tests" under RUNNING NOW to watch a thread update live. Write a reply or stop it.
+3. Home: type a task into the field at the top and send it. A sample reply appears.
+4. Folder tab: open a project and chat with its coordinator.
+5. Library (last tab): open "Weekly dashboard" to see a result.
+6. Menu (top left) > Runa: the assistant that watches over a project's goal.
+Demo mode never contacts any computer. Sharing a result and the live simulator need a real Mac. Face ID, if set up on the device, is asked before decisions and before starting or stopping threads; it can be turned off in Settings.
+
+WITH A REAL MAC
+The user installs Alraune on the Mac and Tailscale (a free third-party VPN app) on both devices with the same account, then enters the Mac's Tailscale address under Settings. The iPhone talks directly to that Mac.
+
+GOOD TO KNOW
+- Network: the app allows HTTP because it connects to addresses the user enters on their own private Tailscale network (100.64.0.0/10). That traffic is encrypted by the WireGuard tunnel. There is no server of ours in between.
+- Accounts: the app has no accounts, so there is no account deletion.
+- Purchases: the app sells nothing and does not link to purchases.
+- AI: the user sets up the AI tools (such as Claude Code or Codex) on their Mac with their own accounts. The iPhone app sends messages only to the user's Mac, never to an AI provider.
+- Permissions: microphone and speech recognition only for dictation; camera and photos only for attachments and saving images; local network to reach the user's Mac; notifications are local, no push.
+- Language: English, or German on a German iPhone; can be changed under Settings > Language.

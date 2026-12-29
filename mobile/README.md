@@ -29,6 +29,23 @@ npm run start        # = expo start
 
 Checks: `npx tsc --noEmit`, `npm run lint`, `npx expo-doctor`.
 
+## App Store entry
+
+Texts, pictures and scripts of the store entry are in `store/`. For an update:
+
+1. `node store/backup.mjs` saves the current entry to `dist/store-backup/`.
+2. Edit `store/texts/de-DE.json` and `en-US.json`, above all `whatsNew` (Apple's limits: name and subtitle 30 characters, promotional text 170,
+   keywords 100), `slides.json` (words on the pictures) and `review-notes.txt` (how Apple tests without a Mac).
+3. If screens changed: take new pictures of the demo mode at 1206 × 2622 (iPhone 18 Pro) into `store/shots/<language>/`,
+   sample data only, then `node store/render.mjs` (needs Playwright, see its head).
+4. Create the new version in App Store Connect, upload a build with `scripts/testflight.sh`, then
+   `node store/upload.mjs all <build number>`.
+5. Submit in App Store Connect. The scripts never submit, and they leave price, countries, review contact, app privacy and
+   content rights alone.
+
+`backup.mjs` and `upload.mjs` need `ASC_KEY_PATH`, `ASC_KEY_ID` and `ASC_ISSUER_ID`. If the app starts to store or send other
+data, the privacy page of the website and the app privacy answers in App Store Connect have to change with it.
+
 ## Android
 
 The same app runs on Android (package `io.spacelane.alraune.android`). What differs:
@@ -51,7 +68,7 @@ The same app runs on Android (package `io.spacelane.alraune.android`). What diff
 
 ## Languages
 
-The app is in English by default and also available in German (Settings → **Language**; stored with the other
+The app starts in the language of the phone, German or otherwise English; another one can be chosen (Settings → **Language**; stored with the other
 settings in SecureStore). Changing the language rebuilds the screen tree and returns to Settings.
 
 - `src/i18n/index.ts`: `t()`, `tn()`, `setLocale()`, `getLocale()`, `localeTag()` – a copy of
@@ -211,9 +228,11 @@ Styling inline from the theme tokens (no NativeWind, no `StyleSheet.create`). Ad
 - `state/sidebar.tsx` loads the projects of all Macs and per Mac `sidebar.view` (order, symbols, sorting, pinned and opened artifacts, image
   versions) once for the whole app; own images only when their version changed (`sidebar.images`), kept in `sidebar.json`.
 - `lib/sidebarOrder.ts` is an exact copy of the desktop's `src/shared/sidebar-order.ts`: `cp src/shared/sidebar-order.ts mobile/src/lib/sidebarOrder.ts`.
-- Several Macs (`lib/sidebar.ts`): Macs count in the order in which they were added. Pinned: first those of the first Mac in its own order, then the
-  next Mac's. Recent items and tasks: all Macs together, last activity first. A project on several Macs appears once and opens on the Mac
-  where it runs. The projects page uses the sorting of the first Mac that tells one.
+- Several Macs (`lib/sidebar.ts`): Macs count in the order in which they were added; those that do not tell their order come after the others.
+  Pinned: first those of the first Mac in its own order, then the next Mac's. Recent items and tasks: all Macs together, last activity first.
+  A project on several Macs appears once, at the place its first Mac gives it, and opens on the Mac where it runs.
+- Every other list of projects (projects page, targets on the home page, new thread, new task for Runa, moving a thread) uses `orderedProjects` or
+  `inProjectOrder`: pinned as above, then the rest Mac by Mac, by name. Activity never moves anything there.
 - Macs without `sidebar.view` (403): own images via `projects.icons`, otherwise initials; pinned projects by name.
 
 ## Runa

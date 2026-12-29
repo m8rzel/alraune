@@ -1,6 +1,6 @@
 // App settings (language, appearance, Face ID, demo mode, name, notifications), stored in SecureStore.
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { DEFAULT_LOCALE, setLocale, type Locale } from '@/i18n'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { deviceLocale, setLocale, type Locale } from '@/i18n'
 import { readJson, writeJson } from '@/lib/storage'
 
 export type Appearance = 'system' | 'light' | 'dark'
@@ -17,12 +17,13 @@ export interface Settings {
   notifyDecisions: boolean
   /** Local notification when a thread is done, fails or needs you. */
   notifyThreads: boolean
-  /** UI language; English by default. */
+  /** UI language; that of the phone until another one is chosen. */
   language: Locale
 }
 
 const KEY = 'alraune.settings'
-const DEFAULTS: Settings = { appearance: 'system', faceId: true, demoMode: true, userName: '', notifyDecisions: true, notifyThreads: true, language: DEFAULT_LOCALE }
+// setLocale right here: the first texts (sample data too) are made before the stored settings are read
+const DEFAULTS: Settings = { appearance: 'system', faceId: true, demoMode: true, userName: '', notifyDecisions: true, notifyThreads: true, language: setLocale(deviceLocale()) }
 
 interface SettingsCtx {
   settings: Settings
@@ -35,10 +36,13 @@ const Ctx = createContext<SettingsCtx>({ settings: DEFAULTS, loaded: false, upda
 export function SettingsProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<Settings>(DEFAULTS)
   const [loaded, setLoaded] = useState(false)
+  /** Stored only once chosen; until then the app follows the phone. */
+  const language = useRef<Locale | undefined>(undefined)
 
   useEffect(() => {
-    void readJson<Settings>(KEY, DEFAULTS).then((s) => {
-      setSettings({ ...s, language: setLocale(s.language) })
+    void readJson<Partial<Settings>>(KEY, {}).then((s) => {
+      language.current = s.language
+      setSettings({ ...DEFAULTS, ...s, language: setLocale(s.language ?? DEFAULTS.language) })
       setLoaded(true)
     })
   }, [])
@@ -46,8 +50,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const update = useCallback((patch: Partial<Settings>) => {
     setSettings((prev) => {
       const next = { ...prev, ...patch }
-      if (patch.language !== undefined) next.language = setLocale(patch.language)
-      void writeJson(KEY, next)
+      if (patch.language !== undefined) next.language = language.current = setLocale(patch.language)
+      void writeJson(KEY, { ...next, language: language.current })
       return next
     })
   }, [])

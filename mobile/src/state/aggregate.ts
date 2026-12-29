@@ -1,16 +1,5 @@
-// Merge data across all connected Macs.
-import type { Device, Project } from '@/api/contract'
-import { uniqueProjects, type ProjectRef } from '@/lib/sidebar'
-import type { MacResult } from './data'
-
-export type { ProjectRef }
-
-/** Projects of all Macs, once per project (lib/sidebar.ts), for choosing one: pinned first, then by last activity. */
-export function mergeProjects(results: MacResult<Project[]>[]): ProjectRef[] {
-  return uniqueProjects(results.map((r) => ({ macId: r.conn.mac.id, deviceName: r.conn.mac.name, projects: r.data ?? [] }))).sort(
-    (a, b) => Number(b.project.pinned) - Number(a.project.pinned) || b.project.updatedAt.localeCompare(a.project.updatedAt)
-  )
-}
+// Find the registered Mac for a device or a device name.
+import type { Device } from '@/api/contract'
 
 /**
  * Compare device names tolerantly: older Macs report the computer name to the app ("MacBook-Pro-von-Marcel.fritz.box"),

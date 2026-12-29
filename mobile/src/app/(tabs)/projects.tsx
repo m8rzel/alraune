@@ -1,18 +1,14 @@
-// Projects of all Macs in the sorting chosen on the desktop (projects page): icon, name, below it Mac and status; locked
+// Projects of all Macs in the order of the desktop's sidebar (lib/sidebar.ts): icon, name, below it Mac and status; locked
 // ones show where they run.
 import { Pressable, View } from 'react-native'
 import { router } from 'expo-router'
 import { FolderPlus } from 'lucide-react-native'
-import type { RemoteStatus } from '@/api/contract'
 import { ProjectIcon } from '@/components/ProjectIcon'
 import { Header, Screen } from '@/components/Screen'
 import { Display, Empty, Loading, Txt } from '@/components/ui'
 import { getLocale, t, tn } from '@/i18n'
 import { relTime } from '@/lib/format'
-import { chosenSort, uniqueProjects } from '@/lib/sidebar'
-import { sortProjects } from '@/lib/sidebarOrder'
-import { useStableOrder } from '@/lib/stableOrder'
-import { useMacsData } from '@/state/data'
+import { orderedProjects } from '@/lib/sidebar'
 import { useRemote } from '@/state/remote'
 import { useSidebar } from '@/state/sidebar'
 import { useTheme } from '@/theme'
@@ -21,13 +17,7 @@ export default function Projects() {
   const { c } = useTheme()
   const { conns } = useRemote()
   const { macs, loading, error } = useSidebar()
-  const status = useMacsData<RemoteStatus>('projects-status', (tp) => tp.call('remote.status'), (e) => e.type === 'thread.updated' || e.type === 'projects.changed')
-  const working = new Set(status.results.flatMap((r) => (r.data?.activeThreads ?? []).filter((th) => th.status === 'running' || th.status === 'queued').map((th) => th.projectId)))
-  const sort = chosenSort(macs)
-  const byId = new Map(uniqueProjects(macs).map((p) => [p.project.id, p]))
-  const sorted = sortProjects([...byId.values()].map((p) => p.project), sort, getLocale()).flatMap((p) => byId.get(p.id) ?? [])
-  // Only by last activity can working projects swap places with every message
-  const refs = useStableOrder(sorted, (p) => p.project.id, (p) => sort === 'updated' && working.has(p.project.id))
+  const refs = orderedProjects(macs, getLocale())
   return (
     <Screen gap={4} header={<Header nav="menu" />}>
       <View style={{ paddingTop: 4, paddingBottom: 10, gap: 2 }}>

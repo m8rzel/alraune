@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react'
 import { Pressable, View } from 'react-native'
 import { router } from 'expo-router'
 import { MessageCircle } from 'lucide-react-native'
-import { INBOX_LABEL, INBOX_PROJECT_ID, THREAD_STATUS_LABELS, type Decision, type HarnessInfo, type Project, type RemoteStatus, type Thread } from '@/api/contract'
+import { INBOX_LABEL, INBOX_PROJECT_ID, THREAD_STATUS_LABELS, type Decision, type HarnessInfo, type RemoteStatus, type Thread } from '@/api/contract'
 import { Composer } from '@/components/Composer'
 import { ConnectGuide } from '@/components/ConnectGuide'
 import { AUTO_ENGINE, engineLong, engineShort, EngineSheet, type Engine } from '@/components/EngineSheet'
@@ -13,14 +13,15 @@ import { Header, Screen } from '@/components/Screen'
 import { SheetList } from '@/components/Sheet'
 import { Display, Dot, HarnessBadge, Label, Txt } from '@/components/ui'
 import { greeting, needsYou, relTime, threadDot, type DotKind } from '@/lib/format'
+import { orderedProjects, type ProjectRef } from '@/lib/sidebar'
 import { useStableOrder } from '@/lib/stableOrder'
 import { useAction } from '@/lib/useAction'
-import { mergeProjects, type ProjectRef } from '@/state/aggregate'
 import { useMacData, useMacsData } from '@/state/data'
 import { useRemote } from '@/state/remote'
 import { useSettings } from '@/state/settings'
+import { useSidebar } from '@/state/sidebar'
 import { useTheme } from '@/theme'
-import { t } from '@/i18n'
+import { getLocale, t } from '@/i18n'
 
 interface Item {
   key: string
@@ -40,7 +41,7 @@ export default function Home() {
   const [picked, setPicked] = useState<{ target: string; engine: Engine } | null>(null)
   const [engineSheet, setEngineSheet] = useState(false)
 
-  const projects = useMacsData<Project[]>('home-projects', (tp) => tp.call('projects.list'), (e) => e.type === 'projects.changed' || e.type === 'project.updated')
+  const { macs, loading } = useSidebar()
   const status = useMacsData<RemoteStatus>('home-status', (tp) => tp.call('remote.status'), (e) => e.type === 'thread.updated' || e.type === 'projects.changed')
   const decisions = useMacsData<{ decision: Decision; project: string }[]>(
     'home-decisions',
@@ -52,12 +53,13 @@ export default function Home() {
     (e) => e.type === 'decision.updated' || e.type === 'projects.changed'
   )
 
-  const refs = mergeProjects(projects.results)
+  const refs = orderedProjects(macs, getLocale())
+  const projectOf = (macId: string, id: string) => macs.find((m) => m.macId === macId)?.projects.find((p) => p.id === id)
   const projectName = (macId: string, id: string) =>
-    id === INBOX_PROJECT_ID ? t(INBOX_LABEL) : (projects.results.find((r) => r.conn.mac.id === macId)?.data?.find((p) => p.id === id)?.name ?? '')
+    id === INBOX_PROJECT_ID ? t(INBOX_LABEL) : (projectOf(macId, id)?.name ?? '')
   const iconOf = (macId: string, id: string, th?: Thread) => {
     if (id === INBOX_PROJECT_ID && th) return <HarnessBadge harness={th.harness} size={28} />
-    const p = projects.results.find((r) => r.conn.mac.id === macId)?.data?.find((x) => x.id === id)
+    const p = projectOf(macId, id)
     return p ? <ProjectIcon macId={macId} id={id} name={p.name} color={p.color} size={28} /> : <View style={{ width: 28 }} />
   }
   const openThread = (th: Thread, macId: string) => router.push({ pathname: '/thread/[id]', params: { id: th.id, mac: macId } })
@@ -151,7 +153,7 @@ export default function Home() {
     ? [project.project.name, project.deviceName].join(' · ')
     : inboxMac
       ? [t(INBOX_LABEL), inboxMac.mac.name].join(' · ')
-      : projects.loading
+      : loading
         ? null
         : t('No Mac reachable')
 
