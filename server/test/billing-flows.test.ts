@@ -396,6 +396,14 @@ function stripeSuite(kind: 'sqlite' | 'postgres'): void {
     fake.endPeriod(old)
     await deliver()
     expect((await req(s, 'GET', '/v1/billing')).json()).toMatchObject({ tier: 'pro', status: 'active' })
+    // nor does an open payment of the old one
+    h!.clock.t += 60_000
+    const late = structuredClone(fake.subscriptions.get(old)!)
+    late.status = 'past_due'
+    late.cancel_at_period_end = false
+    fake.events.push({ id: 'evt_late', type: 'customer.subscription.updated', created: fake.clock(), data: { object: late } })
+    await deliver()
+    expect((await req(s, 'GET', '/v1/billing')).json()).toMatchObject({ tier: 'pro', status: 'active' })
     // also when the new one is canceled at period end as well
     const again = await login(h!, 'stripe-switch@example.org')
     await req(again, 'POST', '/v1/billing/cancel')

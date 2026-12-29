@@ -114,8 +114,9 @@ export class BillingStore {
         // payment for a different (old, superseded) subscription does not change the state
         const otherSub = e.providerRef !== null && cur.provider_ref !== null && e.providerRef !== cur.provider_ref
         if (payment && otherSub) return { result: 'applied', accountId }
-        // canceled at period end and already bought anew: the end (or a late change) of the old subscription must not take the new one away
-        if (otherSub && cur.status !== 'canceled' && (e.status === 'canceled' || (e.cancelAtPeriodEnd === true && cur.cancel_at_period_end === 0)))
+        // already bought anew (after a cancellation or an unpaid old subscription): the end, a late change or an open payment of
+        // the old subscription must not take the new one away
+        if (otherSub && cur.status !== 'canceled' && (e.status === 'canceled' || (e.status === 'past_due' && cur.status !== 'past_due') || (e.cancelAtPeriodEnd === true && cur.cancel_at_period_end === 0)))
           return { result: 'applied', accountId }
       }
 

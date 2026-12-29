@@ -23,9 +23,8 @@ dc() { SYNC_TAG="$(cat .deployed)" docker compose -f compose.cloud.yml -f compos
 # an older image would use the default portal of the shared account and take over foreign events
 dc run --rm --no-deps -T --entrypoint grep sync -q STRIPE_PORTAL_CONFIGURATION_SEATS dist/server.js || { echo "The deployed image is too old – deploy the current server first" >&2; exit 1; }
 # open removal: target mode and time of the switch (ms); survives an interruption, only older rows are removed.
-# A note for the other mode comes from a switch that never happened and does not count.
+# A note for the other mode comes from a switch that never happened and does not count now.
 pending=.stripe-forget-pending
-if [ -s "$pending" ] && [ "$(cut -d' ' -f1 "$pending")" != "$mode" ]; then rm "$pending"; fi
 current=$(grep -q '^STRIPE_LIVE=true' .env.cloud && echo live || echo test)
 if [ "$current" != "$mode" ]; then
   count=$(dc exec -T postgres psql -U alraune -d alraune -Atc "SELECT count(*) FROM subscriptions WHERE provider = 'stripe'")
@@ -50,12 +49,12 @@ up() { dc up -d --wait --pull never sync; }
 if ! up; then
   echo "Start failed – going back to $backup" >&2
   cp -p "$backup" .env.cloud
-  rm -f "$pending"
+  [ "$current" = "$mode" ] || rm -f "$pending"
   up
   exit 1
 fi
 
-if [ -s "$pending" ]; then
+if [ -s "$pending" ] && [ "$(cut -d' ' -f1 "$pending")" = "$mode" ]; then
   before=$(cut -d' ' -f2 "$pending" | tr -cd 0-9)
   dc exec -T postgres psql -U alraune -d alraune -v ON_ERROR_STOP=1 -q --single-transaction \
     -c "DELETE FROM invoices WHERE provider = 'stripe' AND created_at <= $before" \

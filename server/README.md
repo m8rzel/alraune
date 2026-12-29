@@ -668,7 +668,7 @@ the app frees up space). `GET /v1/billing` reports the state in `readOnly` and t
 | `BILLING_CHECKOUT` | on | `off`: no new subscriptions, existing ones keep running |
 | `BILLING_MOCK_SECRET` | random per start | the mock's HMAC key for its webhooks |
 | `BILLING_MOCK_UNSAFE` | – | allows the mock despite `NODE_ENV=production` (staging only – it unlocks plans without payment) |
-| `STRIPE_SECRET_KEY` | – | secret key; only `sk_test_…`/`rk_test_…` are accepted, anything else aborts the startup unless `STRIPE_LIVE=true`; live preferably a restricted key (`rk_live_…`) |
+| `STRIPE_SECRET_KEY` | – | secret key; only `sk_test_…`/`rk_test_…` are accepted, anything else aborts the startup unless `STRIPE_LIVE=true`; live only a restricted key |
 | `STRIPE_LIVE` | – | `true` allows a key that is not a test key |
 | `STRIPE_WEBHOOK_SECRET` | – | signing secret of the webhook endpoint (`whsec_…`) |
 | `STRIPE_PORTAL_CONFIGURATION` | – | customer portal configuration (`bpc_…`) of Alraune; without it the portal answers 503 – the account's default configuration is never used, it may belong to another product |
@@ -752,7 +752,8 @@ The current server image must be deployed first and `compose.cloud.yml` on the s
 (`/opt/alraune-cloud`, copied by hand from `deploy/`). Once for the sandbox, so that there is a way back:
 `./stripe-setup.sh test && ./stripe-mode.sh test`. Then:
 
-1. `./stripe-setup.sh live` asks for a restricted live key (hidden input) and creates only what is missing: products
+1. `./stripe-setup.sh live --key-only` asks for a restricted live key (hidden input; a key with full access is rejected) and
+   stores it, also to replace it later (then run `./stripe-mode.sh live`, and only after that revoke the old key). `./stripe-setup.sh live` creates only what is missing: products
    `alraune_pro`/`alraune_team`, four prices (amounts from `TIERS_JSON`, as final prices), two portal configurations and the webhook
    endpoint, disabled at first. Key, signing secret and IDs go to `.env.stripe-live` (mode 600). `stripe-setup.sh test`
    does the same for the sandbox.

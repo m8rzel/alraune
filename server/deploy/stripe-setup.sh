@@ -7,13 +7,15 @@
 # The Stripe account is shared with other products: this script never changes or deletes objects it did not create,
 # never touches the default portal configuration and no account-wide settings. Its objects carry metadata app=alraune.
 # Amounts come from TIERS_JSON in .env.cloud. Nothing is switched over here – that is stripe-mode.sh.
-# Restricted key (rk_live_…), permissions "write": Checkout Sessions, Customer portal, Subscriptions, Products, Prices,
+# Restricted key, permissions "write": Checkout Sessions, Customer portal, Subscriptions, Products, Prices,
 # Webhook Endpoints. Products and Prices can be taken away again after this script; stripe-mode.sh still needs Webhook Endpoints.
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")"
 mode="${1:-}"
-case "$mode" in test | live) ;; *) echo "usage: $0 test|live" >&2; exit 1 ;; esac
+case "$mode" in test | live) ;; *) echo "usage: $0 test|live [--key-only]" >&2; exit 1 ;; esac
+option="${2:-}"
+case "$option" in '' | --key-only) ;; *) echo "unknown option $option" >&2; exit 1 ;; esac
 out=".env.stripe-$mode"
 val() { [ -f "$2" ] && sed -n "s/^$1=//p" "$2" | tail -1 | sed -E "s/^'(.*)'\$/\1/; s/^\"(.*)\"\$/\1/" || true; }
 put() { # put KEY VALUE: replace a line in $out
@@ -22,14 +24,15 @@ put() { # put KEY VALUE: replace a line in $out
   mv "$tmp" "$out"
 }
 
-key=$(val STRIPE_SECRET_KEY "$out")
+key=
+# --key-only live always asks, so that the key can be replaced
+[ "$mode$option" = live--key-only ] || key=$(val STRIPE_SECRET_KEY "$out")
 [ -n "$key" ] || [ "$mode" = live ] || key=$(val STRIPE_SECRET_KEY .env.cloud)
 if [ -z "$key" ]; then
-  read -rsp "Stripe live key for Alraune (rk_live_…, input stays hidden): " key; echo
+  read -rsp "Stripe live key for Alraune (restricted key, input stays hidden): " key; echo
 fi
 case "$mode:$key" in
-  test:sk_test_* | test:rk_test_* | live:rk_live_*) ;;
-  live:sk_live_*) echo "Please use a restricted key (rk_live_…) instead of the full secret key." >&2; exit 1 ;;
+  test:sk_test_* | test:rk_test_* | live:rk_live_* | live:sk_live_*) ;;
   *) echo "This is not a $mode key." >&2; exit 1 ;;
 esac
 
@@ -48,7 +51,17 @@ api() { # api METHOD PATH [curl args…] → body; Stripe's error message on std
   printf '%s' "$body"
 }
 
-if [ "${2:-}" = --key-only ]; then
+# restricted keys may start with sk_live_, too: a key that can read the account balance has more rights than Alraune needs
+# (403 = no permission for that; anything else, also an error, does not count as restricted)
+if [ "$mode" = live ]; then
+  code=$(printf 'header = "Authorization: Bearer %s"\n' "$key" | curl -sS --max-time 30 -o /dev/null -w '%{http_code}' -K - https://api.stripe.com/v1/balance) || code=000
+  [ "$code" = 403 ] || {
+    echo "Not accepted (balance answers $code, expected 403): please use a restricted key with only the rights named in this script." >&2
+    exit 1
+  }
+fi
+
+if [ "$option" = --key-only ]; then
   api GET '/v1/products?limit=1' >/dev/null
   put STRIPE_SECRET_KEY "$key"
   echo "Key accepted by Stripe and stored in $out. Nothing has been created."
