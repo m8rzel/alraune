@@ -88,9 +88,11 @@ LEITSTAND_DATA_DIR=/tmp/leitstand-b LEITSTAND_DEVICE_NAME=TestDevice npm run dev
   "Alraune" group without stealing focus; "Separate window per thread" can be enabled.
   Tabs a thread no longer needs are closed automatically.
 - **Simulator for iPhone (Mac only) and Android:** the "Simulator" tab next to the chat shows an iPhone or an Android phone live and takes clicks, typing, gestures,
-  the device buttons, pictures and videos. Threads can build an app, start it there, look at it, tap and type. A card asks first,
-  per project and device. Alraune only shuts down devices it has started itself; for a device started elsewhere, for example in
-  Xcode or Android Studio, it asks again each time a thread opens it and offers no permanent permission. Pictures and texts from the screen go to the provider of the chosen model.
+  the device buttons, pictures and videos. Threads can build an app, start it there, look at it, tap and type. By default a card asks first,
+  per project and device. To stop being asked, pick "Always allow" once for all projects under Settings → Permissions → Simulators (or
+  "Always allow for all projects" on the card); a project can choose differently in its own permissions, and "Unrestricted" does not ask
+  either. Alraune never types into password fields and only shuts down devices it has started itself; for a device started elsewhere, for example in
+  Xcode or Android Studio, it asks again each time a thread opens it, whatever you chose, and offers no permanent permission. Pictures and texts from the screen go to the provider of the chosen model.
   In the iPhone app the same device can be watched and operated from the thread (phone button at the top).
 - **Chrome extension:** Settings → Browser for testing → Chrome extension → "Set up connection", then load the
   folder shown as an unpacked extension in `chrome://extensions`. The popup shows which agent is currently working in the

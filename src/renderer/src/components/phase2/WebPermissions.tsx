@@ -3,8 +3,7 @@
 import { PRODUCT_NAME } from '@shared/brand'
 import type { PermissionLevel, WebPolicy } from '@shared/api/phase2'
 import { t } from '@shared/i18n'
-import { cx } from '../../lib/format'
-import { Radio, RadioGroup } from '../controls'
+import { PolicyChoice } from './PolicyChoice'
 
 type Key = 'websites' | 'webForms'
 type Values = { [K in Key]?: WebPolicy | null }
@@ -29,29 +28,9 @@ export function WebPermissions({ value, inherit, level, onSave }: { value: Value
   return (
     <div className="flex flex-col gap-3" data-testid="web-permissions">
       {free && <span className="text-[12px] text-muted">{t('In “Unrestricted” websites open and forms are submitted without asking – this choice only applies again in the other levels.')}</span>}
-      {groups.map((g) => {
-        const current = value[g.key] ?? null
-        const global = inherit?.[g.key]
-        const items: { id: WebPolicy | null; label: string }[] = [
-          ...(global ? [{ id: null, label: t('Like global ({value})', { value: g.labels[global] }) }] : []),
-          { id: 'ask', label: g.labels.ask },
-          { id: 'allow', label: g.labels.allow }
-        ]
-        return (
-          <div key={g.key} className={cx('flex flex-col gap-1', free && 'opacity-55')}>
-            <span className="text-[13.5px] font-medium">{g.title}</span>
-            <RadioGroup label={g.title} className="flex flex-wrap gap-x-5 gap-y-1.5">
-              {items.map((o) => (
-                <label key={o.id ?? 'inherit'} className="flex cursor-pointer items-center gap-2 text-[13.5px]">
-                  <Radio checked={current === o.id} onSelect={() => current !== o.id && onSave({ [g.key]: o.id })} label={o.label} />
-                  {o.label}
-                </label>
-              ))}
-            </RadioGroup>
-            <span className="text-[12px] text-muted">{g.hint}</span>
-          </div>
-        )
-      })}
+      {groups.map((g) => (
+        <PolicyChoice key={g.key} title={g.title} hint={g.hint} labels={g.labels} value={value[g.key] ?? null} inherit={inherit?.[g.key]} dimmed={free} onPick={(v) => onSave({ [g.key]: v })} />
+      ))}
       <span className="text-[12px] text-muted">{t('A website you deny only opens in that thread once you allow it yourself. Network “Deny” always takes precedence.')}</span>
     </div>
   )

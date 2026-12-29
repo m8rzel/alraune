@@ -36,6 +36,7 @@ function clean(projectId: string, raw: Partial<ProjectPermissions>, updatedAt: s
     network: raw.network === 'allow' || raw.network === 'deny' || raw.network === 'ask' ? raw.network : base.network,
     websites: webPolicy(raw.websites),
     webForms: webPolicy(raw.webForms),
+    simulators: webPolicy(raw.simulators),
     updatedAt
   }
 }
@@ -72,6 +73,7 @@ export function defaultGlobalPermissions(): GlobalPermissions {
     allowTools: [],
     websites: 'ask',
     webForms: 'ask',
+    simulators: 'ask',
     updatedAt: null
   }
 }
@@ -89,6 +91,7 @@ function cleanGlobal(raw: Partial<GlobalPermissions> | null | undefined): Global
     allowTools: raw.allowTools !== undefined ? normalizePatterns(raw.allowTools) : [],
     websites: webPolicy(raw.websites) ?? base.websites,
     webForms: webPolicy(raw.webForms) ?? base.webForms,
+    simulators: webPolicy(raw.simulators) ?? base.simulators,
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : null
   }
 }
@@ -142,6 +145,7 @@ export function effectivePermissions(projectId: string): ProjectPermissions {
     // "Unrestricted" promises everything without asking, including forms
     websites: level === 'free' ? 'allow' : (p.websites ?? g.websites),
     webForms: level === 'free' ? 'allow' : (p.webForms ?? g.webForms),
+    simulators: level === 'free' ? 'allow' : (p.simulators ?? g.simulators),
     level,
     sensitive: g.sensitive
   }
@@ -181,6 +185,12 @@ export function rememberAllWebsites(projectId: string): void {
   saveGlobalPermissions({ websites: 'allow' }, 'permission_card')
   // The project of the card may differ from the global choice: the answer applies there too
   if (storedPermissions(projectId).websites === 'ask') savePermissions(projectId, { websites: null }, 'permission_card')
+}
+
+/** "Always allow for all projects" from a simulator card; devices started outside the app keep asking. */
+export function rememberAllSimulators(projectId: string): void {
+  saveGlobalPermissions({ simulators: 'allow' }, 'permission_card')
+  if (storedPermissions(projectId).simulators === 'ask') savePermissions(projectId, { simulators: null }, 'permission_card')
 }
 
 /** Folders that are always allowed for a thread (project and thread work folders). */

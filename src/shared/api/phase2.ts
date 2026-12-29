@@ -8,7 +8,7 @@ import type { HarnessId, Thread } from '../types'
 /** What happens with network access (curl, git push, WebFetch …). */
 export type NetworkPolicy = 'ask' | 'allow' | 'deny'
 
-/** Browser tools of the agents: ask with a card or go ahead. */
+/** Browser and simulator tools of the agents: ask with a card or go ahead. */
 export type WebPolicy = 'ask' | 'allow'
 
 export interface ProjectPermissions {
@@ -33,6 +33,11 @@ export interface ProjectPermissions {
   websites?: WebPolicy | null
   /** Submitting forms and filling in sign-in forms with the browser tools; otherwise like websites. */
   webForms?: WebPolicy | null
+  /**
+   * Operating iPhone simulators and Android emulators; otherwise like websites. Never covers a device the user started
+   * outside the app: that one is asked about every time.
+   */
+  simulators?: WebPolicy | null
   updatedAt: string | null
   /**
    * Permission level of this project if it differs from the global one (null = global level). Read-only: it is set
@@ -92,6 +97,8 @@ export interface GlobalPermissions {
   websites: WebPolicy
   /** Submitting forms and filling in sign-in forms (default: ask); separate from websites. */
   webForms: WebPolicy
+  /** Operating iPhone simulators and Android emulators (default: ask), except devices started outside the app. */
+  simulators: WebPolicy
   updatedAt: string | null
 }
 

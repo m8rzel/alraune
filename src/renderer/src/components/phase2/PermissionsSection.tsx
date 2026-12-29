@@ -9,6 +9,7 @@ import { cx } from '../../lib/format'
 import { toast } from '../../lib/toast'
 import { ConnectorPermissions } from './ConnectorPermissions'
 import { LevelPicker } from './GlobalPermissions'
+import { SimulatorPermissions } from './SimulatorPermissions'
 import { WebPermissions } from './WebPermissions'
 import { AppGrants } from '../browser/AppGrants'
 import { SimulatorGrants } from '../simulator/SimulatorGrants'
@@ -238,7 +239,9 @@ export function PermissionsSection({ projectId }: { projectId: string }) {
             ))}
           </div>
           <AppGrants projectId={projectId} />
-          <SimulatorGrants projectId={projectId} />
+          <SimulatorGrants projectId={projectId}>
+            <SimulatorPermissions value={p} inherit={global.data ?? undefined} level={level} onSave={(patch) => void save(patch)} />
+          </SimulatorGrants>
           <div className="flex flex-col gap-1.5 border-t border-[#F0EEEA] pt-2.5">
             <button className="flex items-center gap-1.5 self-start text-[13px] font-medium" onClick={() => setShowHarness((v) => !v)}>
               {t('What each harness enforces of this')}

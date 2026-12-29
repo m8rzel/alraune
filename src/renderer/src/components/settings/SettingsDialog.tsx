@@ -8,7 +8,7 @@ import { ArchiveRestore, BookOpen, Building2, CreditCard, FolderOpen, Gauge, Key
 import type { ThemeSource } from '@shared/api/ui'
 import { ShortcutList } from '../ShortcutList'
 import { HarnessModelEffortFields, type HarnessModelEffortValue } from '../HarnessModelEffortFields'
-import { GlobalPermissionsPanel, GlobalWebPermissions } from '../phase2/GlobalPermissions'
+import { GlobalPermissionsPanel, GlobalSimulatorPermissions, GlobalWebPermissions } from '../phase2/GlobalPermissions'
 import { QuotaPanel } from '../phase2/QuotaPanel'
 import { SyncSettings } from '../sync/SyncSettings'
 import { BillingSettings } from '../share/BillingSettings'
@@ -297,6 +297,9 @@ export function SettingsDialog() {
                 </Row>
                 <Row label={t('Websites in the browser')} hint={t('What agents may do in the “Browser for tests” below. Projects can choose differently.')}>
                   <GlobalWebPermissions />
+                </Row>
+                <Row label={t('Simulators')} hint={t('What agents may do with the simulators on this computer. Projects can choose differently.')}>
+                  <GlobalSimulatorPermissions />
                 </Row>
                 <BrowserEngineSetting />
               </>

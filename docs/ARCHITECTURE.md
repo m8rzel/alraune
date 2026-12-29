@@ -73,6 +73,9 @@ Denying is always the last option.
 "deny" and websites the user denied in the thread take precedence. "Always allow all websites" on a card sets `websites`
 globally; open cards that would no longer be asked are then answered (`recheckOpenPermissionCards`).
 
+**Simulators** (`simulators`) work the same way, "Always allow for all projects" on a card sets the global value. A device started
+outside the app is asked about every time regardless: its card has `meta.simulatorForeign` and is never answered by a change.
+
 ## Lock against mass killing (`src/main/permissions/mass-kill.ts`, `kill-guard.ts`)
 
 On 2026-12-29 two threads ran `pkill` with options after the pattern. macOS reads those as further patterns, "0" and the user
@@ -1276,8 +1279,8 @@ steps per platform. The app installs nothing itself. On Windows and Linux thread
   right before every shutdown, also at quit; if it is unknown, nothing is shut down. After 30 minutes without use a device is
   released, about 5 minutes after its release it is shut down (also after a crash, the runs are kept in the settings). Devices started
   elsewhere are never picked by themselves and only released. At most one running device per 8 GB of memory.
-- **Permission**: a card per project and device (`simulator_device_grants`, revocable in the project settings), checked again on
-  every call. For a run started elsewhere the card always comes and offers only "once", also when the user has opened the device in
+- **Permission**: a card per project and device (`simulator_device_grants`, revocable in the project settings), none if `simulators`
+  is `allow` (`simAllowed`), checked again on every call. For a run started elsewhere the card always comes and offers only "once", also when the user has opened the device in
   the tab. `sim_run` and `sim_open_url` also go through `requestPermission`; after every card the step checks that session and run
   are still the same. If the network is denied, the tools are off. The agent never types into password fields and never reads them
   out; while the cursor is in one, it can only tap described

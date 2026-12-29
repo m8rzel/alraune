@@ -287,6 +287,10 @@ export function recheckOpenPermissionCards(projectId?: string): number {
       if (recheckBrowserCard(d)) n++
       continue
     }
+    if (d && typeof d.meta?.simulator === 'string') {
+      if (recheckSimulatorCard(d)) n++
+      continue
+    }
     const toolName = typeof d?.meta?.toolName === 'string' ? d.meta.toolName : null
     const input = d?.meta?.input && typeof d.meta.input === 'object' ? (d.meta.input as Record<string, unknown>) : null
     if (!d || !toolName || !input) continue
@@ -314,6 +318,21 @@ function recheckBrowserCard(d: Decision): boolean {
     // The first option is always the one-time permission (o1), see siteOptions and confirmExtra
     answerDecision(d.id, d.options[0]?.id ?? 'o1')
     getRepo().addEvent('permission.auto', { toolName: form ? 'browser form' : 'browser_open', verdict: 'allow', reason: t('After a permissions change: {reason}', { reason: form ? t('Allow without asking') : t('Allow all websites') }), what: String(d.meta?.url ?? '').slice(0, 300) }, d.projectId, d.threadId)
+    return true
+  } catch (err) {
+    console.error('[rechte] Could not recheck open card:', (err as Error).message)
+    return false
+  }
+}
+
+/** Card of the simulator tools: answer with "Allow" if it would no longer be asked. Never for a device started outside the app. */
+function recheckSimulatorCard(d: Decision): boolean {
+  try {
+    const p = effectivePermissions(d.projectId)
+    if (d.meta?.simulatorForeign !== false || p.network === 'deny' || p.simulators !== 'allow') return false
+    // The first option is always the one-time permission (o1), see ensureDevice
+    answerDecision(d.id, d.options[0]?.id ?? 'o1')
+    getRepo().addEvent('permission.auto', { toolName: 'sim_open', verdict: 'allow', reason: t('After a permissions change: {reason}', { reason: t('Always allow') }), what: String((d.meta?.card as { title?: string } | undefined)?.title ?? '').slice(0, 300) }, d.projectId, d.threadId)
     return true
   } catch (err) {
     console.error('[rechte] Could not recheck open card:', (err as Error).message)

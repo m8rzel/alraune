@@ -31,7 +31,7 @@ export function registerSimulatorMcpTools(server: McpServer, scope: { projectId:
   server.registerTool(
     T.simOpen,
     {
-      description: 'Opens an iPhone simulator or Android emulator for this thread (one per thread) and shows it to the user next to the chat; starts it if necessary. Before a device is used for the first time, the user is asked and the call waits for the answer.',
+      description: 'Opens an iPhone simulator or Android emulator for this thread (one per thread) and shows it to the user next to the chat; starts it if necessary. Before a device is used for the first time, the user may be asked (depending on their settings; always for a device started outside the app); the call then waits for the answer.',
       inputSchema: {
         device: z.string().optional().describe('Name or id from sim_devices; without it, a free phone is chosen'),
         platform: z.enum(['ios', 'android']).optional().describe('For which system a device is needed. Without device and platform: an iPhone if there is one, otherwise Android')

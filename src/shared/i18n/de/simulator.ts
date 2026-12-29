@@ -11,6 +11,9 @@ const simulator: Record<string, string> = {
   'Thread “{title}” wants to operate the simulator {device}. It was started outside {product} and may show something you are working on.':
     'Thread „{title}“ möchte den Simulator {device} bedienen. Er wurde außerhalb von {product} gestartet und zeigt vielleicht etwas, woran du gerade arbeitest.',
   'Screenshots and texts from the screen go to the provider of the model you chose and stay in the history of the thread.': 'Bilder und Texte vom Bildschirm gehen an den Anbieter des gewählten Modells und bleiben im Verlauf des Threads.',
+  'Always allow for all projects': 'Immer für alle Projekte erlauben',
+  'All simulators and emulators, except those started outside {product}. For all projects without their own choice, can be changed under Settings → Permissions.':
+    'Alle Simulatoren und Emulatoren, außer außerhalb von {product} gestartete. Für alle Projekte ohne eigene Wahl, änderbar unter Einstellungen → Rechte.',
   'Opens the simulator': 'öffnet den Simulator',
   'Starts the app': 'startet die App',
   'Opens an address': 'öffnet eine Adresse',
@@ -42,7 +45,12 @@ const simulator: Record<string, string> = {
   'Closed simulator': 'Simulator geschlossen',
   // Settings
   Simulators: 'Simulatoren',
-  'Always allowed for this project. Revoking applies from the next step of the agent.': 'Für dieses Projekt immer erlaubt. Ein Widerruf gilt ab dem nächsten Schritt des Agenten.',
+  'What agents may do with the simulators on this computer. Projects can choose differently.': 'Was Agenten mit den Simulatoren auf diesem Computer dürfen. Projekte können davon abweichen.',
+  'iPhone simulator and Android emulator': 'iPhone-Simulator und Android-Emulator',
+  'In “Unrestricted” simulators are operated without asking – this choice only applies again in the other levels.': 'In „Frei“ werden Simulatoren ohne Nachfrage bedient – diese Wahl greift erst wieder in den anderen Stufen.',
+  'Devices you started outside {product} always ask and are never shut down. Agents never type into password fields. Real devices are not affected.':
+    'Geräte, die du außerhalb von {product} gestartet hast, fragen immer und werden nie beendet. In Passwortfelder tippen Agenten nie. Echte Geräte sind nicht betroffen.',
+  'Individual simulators always allowed for this project. Revoking applies from the next step of the agent.': 'Einzelne Simulatoren, für dieses Projekt immer erlaubt. Ein Widerruf gilt ab dem nächsten Schritt des Agenten.',
   'No simulator always allowed yet.': 'Noch kein Simulator dauerhaft erlaubt.',
   // Tab
   Simulator: 'Simulator',

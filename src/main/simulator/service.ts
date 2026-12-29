@@ -11,13 +11,13 @@ import { emitUi } from '../bus'
 import { getRepo } from '../context'
 import { workLocationFor } from '../harness/types'
 import { shq } from '../locations/remote'
-import { requestDecisionAndWait, requestPermission } from '../mcp/tools'
-import { getPermissions } from '../permissions/store'
+import { recheckOpenPermissionCards, requestDecisionAndWait, requestPermission } from '../mcp/tools'
+import { getPermissions, rememberAllSimulators } from '../permissions/store'
 import { recordSimActivity, type SimStep } from './activity'
 import { androidInstalled } from './android-sdk'
 import { MovingScreenError, SimError, type DriverDevice, type SimulatorDriver, type StreamHandle, type UiTree } from './driver'
 import { elementAtPoint, formatElements, isSecure, listElements, tapPoint, type UiElement } from './elements'
-import { addSimGrant, deleteSimGrant, hasSimGrant } from './grants-repo'
+import { addSimGrant, deleteSimGrant, simAllowed } from './grants-repo'
 
 export interface SimScope {
   projectId: string
@@ -598,13 +598,13 @@ export function revoke(projectId: string, udid: string): void {
 
 // ── Tools of the agent ───────────────────────────────────────────────────────────────────────────────────────
 
-/** Decision card: once per device and project. Devices started outside this app are asked for every time. */
+/** Decision card: once per device and project, none if simulators are allowed. Devices started outside this app are asked for every time. */
 async function ensureDevice(scope: SimScope, d: DriverDevice, signal?: AbortSignal): Promise<boolean> {
   const own = sessions.get(scope.threadId)
   if (own?.udid === d.udid && own.allowedOnce && own.boot === d.boot) return false
   // Also when the user has opened it in the tab: looking at it is not a permission for the agent
   const foreign = d.state !== 'shutdown' && !isOwn(d)
-  if (!foreign && hasSimGrant(scope.projectId, d.udid)) return false
+  if (!foreign && simAllowed(scope.projectId, d.udid)) return false
   const key = `${scope.threadId}|${d.udid}|${d.boot}`
   let once = false
   let p = pendingAsks.get(key)
@@ -618,25 +618,33 @@ async function ensureDevice(scope: SimScope, d: DriverDevice, signal?: AbortSign
       title: t('Operate simulator {device}', vars),
       note: foreign ? `${t('It was started outside {product} and may show something you are working on.', vars)}\n\n${note}` : note
     }
-    const [allowOnce, always, deny] = [t('Allow once'), t('Always allow for this project'), t('Deny')]
+    const [allowOnce, always, everywhere, deny] = [t('Allow once'), t('Always allow for this project'), t('Always allow for all projects'), t('Deny')]
+    const everywhereHint = t('All simulators and emulators, except those started outside {product}. For all projects without their own choice, can be changed under Settings → Permissions.', vars)
     p = (async () => {
       const r = await requestDecisionAndWait(
-        // Deliberately without meta.toolName: a later change of the permission level must not answer this card
-        { projectId: scope.projectId, threadId: scope.threadId, kind: 'permission', question: `${question}\n\n${note}`, options: foreign ? [allowOnce, deny] : [allowOnce, always, deny], meta: { simulator: d.udid, card } },
+        // simulatorForeign: a later change of the permissions never answers the card of a device started outside the app
+        { projectId: scope.projectId, threadId: scope.threadId, kind: 'permission', question: `${question}\n\n${note}`, options: foreign ? [allowOnce, deny] : [allowOnce, always, { label: everywhere, description: everywhereHint }, deny], meta: { simulator: d.udid, simulatorForeign: foreign, card } },
         signal
       )
       // r.label: label of the chosen option or the free text; anything else counts as a denial
-      const choice = r.label === allowOnce ? 'once' : !foreign && r.label === always ? 'always' : 'deny'
+      const choice = r.label === allowOnce ? 'once' : !foreign && r.label === always ? 'always' : !foreign && r.label === everywhere ? 'everywhere' : 'deny'
       if (choice === 'deny') throw new SimError(`The user denied the simulator ${d.name}. Do not retry unless they ask for it.`)
       if (choice === 'always') addSimGrant(scope.projectId, d.udid, `${d.name} · ${d.runtime}`, `thread:${scope.threadId}`)
-      else once = true
+      else if (choice === 'everywhere') {
+        rememberAllSimulators(scope.projectId)
+        // Other threads may be waiting for the same kind of answer
+        recheckOpenPermissionCards()
+      } else once = foreign || !simAllowed(scope.projectId, d.udid)
     })().finally(() => pendingAsks.delete(key))
     pendingAsks.set(key, p)
     await p
+    // The network may have been denied while the card was open
+    assertAllowedHere(scope)
     return once
   }
   await p
-  return foreign || !hasSimGrant(scope.projectId, d.udid)
+  assertAllowedHere(scope)
+  return foreign || !simAllowed(scope.projectId, d.udid)
 }
 
 /** Is the cursor in a password field? */
@@ -709,7 +717,7 @@ async function agentStep<T>(scope: SimScope, step: string, signal: AbortSignal |
   if (!boot) throw new SimError('The simulator is no longer running. Call sim_open to start it again.')
   // Restarted elsewhere: what was allowed for the previous run does not count for this one
   const allowed = boot === s.boot && s.allowedOnce
-  if (!allowed && !(isOwn({ udid: s.udid, boot }) && hasSimGrant(scope.projectId, s.udid))) {
+  if (!allowed && !(isOwn({ udid: s.udid, boot }) && simAllowed(scope.projectId, s.udid))) {
     // Opened by the user in the tab, started elsewhere, or the permission was revoked: ask
     const d = (await listDevices()).find((x) => x.udid === s.udid)
     if (!d) throw new SimError('The simulator no longer exists.')

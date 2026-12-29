@@ -5,6 +5,7 @@ import { PERMISSION_LEVELS, SENSITIVE_ITEMS, type GlobalPermissions, type Permis
 import { act, useApi } from '../../lib/api'
 import { cx } from '../../lib/format'
 import { Checkbox } from '../controls'
+import { SimulatorPermissions } from './SimulatorPermissions'
 import { WebPermissions } from './WebPermissions'
 import { t } from '@shared/i18n'
 
@@ -76,6 +77,21 @@ export function GlobalWebPermissions() {
   if (!g.data) return null
   return (
     <WebPermissions
+      value={g.data}
+      level={g.data.level}
+      onSave={async (patch) => {
+        if (await act('permissions.global.save', patch as Partial<GlobalPermissions>)) g.reload()
+      }}
+    />
+  )
+}
+
+/** Settings → Permissions: iPhone simulators and Android emulators, for all projects. */
+export function GlobalSimulatorPermissions() {
+  const g = useApi('permissions.global.get', [], (e) => e.type === 'projects.changed')
+  if (!g.data) return null
+  return (
+    <SimulatorPermissions
       value={g.data}
       level={g.data.level}
       onSave={async (patch) => {

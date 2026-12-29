@@ -6,7 +6,9 @@ import { simPlatform, type SimPlatform } from '@shared/api/simulator'
 import type { UiEvent } from '@shared/types'
 import { internal } from '../src/main/bus'
 import { getRepo, initContext } from '../src/main/context'
-import { savePermissions } from '../src/main/permissions/store'
+import { recheckOpenPermissionCards } from '../src/main/mcp/tools'
+import { getGlobalPermissions, getPermissions, saveGlobalPermissions, savePermissions, setProjectLevel } from '../src/main/permissions/store'
+import { permissionOutcome } from '@shared/permission-card'
 import { answerDecision } from '../src/main/services/decisions'
 import { MovingScreenError, type DriverDevice, type SimulatorDriver, type UiTree } from '../src/main/simulator/driver'
 import { deleteSimGrant, listSimGrants } from '../src/main/simulator/grants-repo'
@@ -98,7 +100,9 @@ beforeAll(() => {
 afterAll(() => sim.setSimulatorDriver(null))
 beforeEach(() => {
   sim.resetForTest()
-  savePermissions(projectId, { network: 'ask', alwaysAsk: [] })
+  savePermissions(projectId, { network: 'ask', alwaysAsk: [], simulators: null })
+  setProjectLevel(projectId, null)
+  saveGlobalPermissions({ level: 'workspace', simulators: 'ask' })
   for (const g of listSimGrants(projectId)) deleteSimGrant(projectId, g.udid)
   calls.length = 0
   questions.length = 0
@@ -253,17 +257,17 @@ describe('permission per device', () => {
     answers = ['o2']
     expect(await sim.agentOpen(a, 'iPhone 18')).toContain('402×874')
     expect(questions[0].text).toContain('Thread „Bauen“ möchte den Simulator iPhone 18 (iOS 27.2) bedienen.')
-    expect(questions[0].options).toHaveLength(3)
+    expect(questions[0].options).toEqual(['Einmal erlauben', 'Immer für dieses Projekt erlauben', 'Immer für alle Projekte erlauben', 'Ablehnen'])
     expect(listSimGrants(projectId).map((g) => g.udid)).toEqual(['AAA'])
     await sim.agentTap(a, { label: 'Weiter' })
     expect(questions).toHaveLength(1)
     sim.revoke(projectId, 'AAA')
-    answers = ['o3']
+    answers = ['o4']
     await expect(sim.agentTap(a, { label: 'Weiter' })).rejects.toThrow(/denied/)
     expect(questions).toHaveLength(2)
   })
   it('"deny" starts nothing', async () => {
-    answers = ['o3']
+    answers = ['o4']
     await expect(sim.agentOpen(a, 'iPhone 18')).rejects.toThrow(/denied/)
     expect(calls).toEqual([])
   })
@@ -284,14 +288,155 @@ describe('permission per device', () => {
     await sim.agentTap(a, { label: 'Weiter' })
     expect(questions).toHaveLength(1)
     await sim.agentClose(a)
-    answers = ['o3']
+    answers = ['o4']
     await expect(sim.agentOpen(a, 'iPhone 18')).rejects.toThrow(/denied/)
   })
   it('a device opened by the user is not free for the agent', async () => {
     await sim.attach(a, 'AAA')
-    answers = ['o3']
+    answers = ['o4']
     await expect(sim.agentTap(a, { label: 'Weiter' })).rejects.toThrow(/denied/)
     expect(calls.filter((c) => c.startsWith('input'))).toEqual([])
+  })
+})
+
+describe('simulators: ask or allow', () => {
+  const openCards = () => getRepo().db.prepare("SELECT id FROM decisions WHERE status = 'open' AND project_id = ?").all(projectId) as { id: string }[]
+  const waitCards = async (n: number) => {
+    for (let i = 0; i < 100 && openCards().length < n; i++) await new Promise((r) => setTimeout(r, 5))
+    expect(openCards()).toHaveLength(n)
+    return openCards().map((x) => getRepo().getDecision(x.id)!)
+  }
+
+  it('asks by default, also without or with unreadable stored values', () => {
+    getRepo().setSetting('permissions.global', { level: 'workspace' })
+    expect(getGlobalPermissions().simulators).toBe('ask')
+    getRepo().setSetting('permissions.global', { level: 'workspace', simulators: 'yes' })
+    expect(getGlobalPermissions().simulators).toBe('ask')
+  })
+  it('allowed globally: no card, and switching back applies from the next step', async () => {
+    saveGlobalPermissions({ simulators: 'allow' })
+    await sim.agentOpen(a, 'iPhone 18')
+    await sim.agentTap(a, { label: 'Weiter' })
+    expect(questions).toHaveLength(0)
+    expect(listSimGrants(projectId)).toEqual([])
+    saveGlobalPermissions({ simulators: 'ask' })
+    answers = ['o4']
+    await expect(sim.agentTap(a, { label: 'Weiter' })).rejects.toThrow(/denied/)
+    expect(questions).toHaveLength(1)
+  })
+  it('covers the Android emulator too', async () => {
+    list = [...list, { ...dev('avd:Pixel_9:1a2b3c4d', 'Pixel 9'), runtime: 'Android 17', family: 'android' }]
+    saveGlobalPermissions({ simulators: 'allow' })
+    expect(await sim.agentOpen(a, undefined, undefined, 'android')).toContain('Opened: Pixel 9')
+    expect(questions).toHaveLength(0)
+  })
+  it('a project can differ in both directions', async () => {
+    saveGlobalPermissions({ simulators: 'allow' })
+    savePermissions(projectId, { simulators: 'ask' })
+    answers = ['o4']
+    await expect(sim.agentOpen(a, 'iPhone 18')).rejects.toThrow(/denied/)
+    saveGlobalPermissions({ simulators: 'ask' })
+    savePermissions(projectId, { simulators: 'allow' })
+    await sim.agentOpen(a, 'iPhone 18')
+    expect(questions).toHaveLength(1)
+  })
+  it.each(['global', 'project'])('"Unrestricted" (%s) does not ask, even if set to ask', async (where) => {
+    if (where === 'global') saveGlobalPermissions({ level: 'free' })
+    else setProjectLevel(projectId, 'free')
+    savePermissions(projectId, { simulators: 'ask' })
+    await sim.agentOpen(a, 'iPhone 18')
+    await sim.agentTap(a, { label: 'Weiter' })
+    expect(questions).toHaveLength(0)
+  })
+  it('a device started elsewhere asks every time in spite of everything, no change answers its card, and it is never shut down', async () => {
+    saveGlobalPermissions({ level: 'free', simulators: 'allow' })
+    savePermissions(projectId, { simulators: 'allow' })
+    for (let i = 1; i <= 2; i++) {
+      const p = sim.agentOpen(a, 'My iPhone')
+      const [card] = await waitCards(1)
+      expect(card.options.map((o) => o.label)).toEqual(['Einmal erlauben', 'Ablehnen'])
+      expect(recheckOpenPermissionCards()).toBe(0)
+      answerDecision(card.id, 'o1')
+      await p
+      expect(questions).toHaveLength(i)
+      await sim.agentClose(a)
+    }
+    await sim.reapIdle(Date.now() + 10 * sim.IDLE_MS)
+    sim.quit()
+    expect(calls.filter((c) => /shutdown|quit \w/.test(c))).toEqual([])
+  })
+  it('an own device restarted elsewhere asks again although simulators are allowed', async () => {
+    saveGlobalPermissions({ simulators: 'allow' })
+    await sim.agentOpen(a, 'iPhone 18')
+    restartElsewhere('AAA')
+    answers = ['o2']
+    await expect(sim.agentTap(a, { label: 'Weiter' })).rejects.toThrow(/denied/)
+    expect(questions[0].text).toContain('außerhalb von')
+  })
+  it('a device started elsewhere while its card is open is not opened when a change answers the card', async () => {
+    const p = sim.agentOpen(a, 'iPhone 18').catch((e: Error) => e)
+    await waitCards(1)
+    set('AAA', 'booted')
+    saveGlobalPermissions({ simulators: 'allow' })
+    expect(recheckOpenPermissionCards()).toBe(1)
+    expect(String(await p)).toMatch(/woanders|anderswo|außerhalb|elsewhere/)
+    expect(sim.session(a.threadId)).toBeNull()
+    expect(calls).toEqual([])
+  })
+  it('network denied while the card is open: "allow" starts nothing', async () => {
+    const p = sim.agentOpen(a, 'iPhone 18').catch((e: Error) => e)
+    const [card] = await waitCards(1)
+    savePermissions(projectId, { network: 'deny' })
+    answerDecision(card.id, 'o1')
+    expect(String(await p)).toMatch(/Network access is denied/)
+    expect(calls).toEqual([])
+  })
+  it('password fields and a denied network stay blocked', async () => {
+    saveGlobalPermissions({ level: 'free', simulators: 'allow' })
+    await sim.agentOpen(a, 'iPhone 18')
+    tree.root.children = [{ role: 'AXSecureTextField', label: 'Passwort', frame: { x: 20, y: 200, width: 100, height: 40 }, children: [] }]
+    await sim.agentSnapshot(a)
+    await expect(sim.agentType(a, { text: 'geheim', ref: 'e1' })).rejects.toThrow(/password field/)
+    expect(calls.some((c) => c.startsWith('paste'))).toBe(false)
+    savePermissions(projectId, { network: 'deny' })
+    await expect(sim.agentTap(a, { x: 60, y: 120 })).rejects.toThrow(/Network access is denied/)
+  })
+  it('"for all projects" on the card is stored globally and answers other open cards, but not the one of a device started elsewhere', async () => {
+    savePermissions(projectId, { simulators: 'ask' })
+    const other = getRepo().createProject({ name: 'Andere', path: root }).id
+    const c = { projectId: other, threadId: getRepo().createThread({ projectId: other, title: 'Drüben', harness: 'claude-code', status: 'running' }).id }
+    const first = sim.agentOpen(a, 'iPhone 18')
+    const foreign = sim.agentOpen(b, 'My iPhone').catch((e: Error) => e)
+    // A thread of another project waits as well
+    const second = sim.agentOpen(c, 'iPhone 17').catch((e: Error) => e)
+    const cards = await waitCards(2)
+    for (let i = 0; i < 100 && questions.length < 3; i++) await new Promise((r) => setTimeout(r, 5))
+    const card = cards.find((d) => d.meta?.simulator === 'AAA')!
+    expect(['o1', 'o2', 'o3', 'o4'].map((answer) => permissionOutcome({ options: card.options, status: 'answered', answer }))).toEqual(['allowed', 'allowed', 'allowed', 'denied'])
+    answerDecision(card.id, 'o3')
+    expect(await first).toContain('Opened: iPhone 18')
+    // Its own card is gone too: it opens, or the computer has no room for another device
+    expect(String(await second)).toMatch(/Opened: iPhone 17|Simulatoren/)
+    expect(getGlobalPermissions().simulators).toBe('allow')
+    expect(getPermissions(projectId).simulators).toBeNull()
+    expect(listSimGrants(projectId)).toEqual([])
+    const [left] = await waitCards(1)
+    expect(left.meta).toMatchObject({ simulator: 'FFF', simulatorForeign: true })
+    answerDecision(left.id, 'o2')
+    expect(String(await foreign)).toMatch(/denied/)
+  })
+  it('a card answered by a change is no "once": switching back asks again', async () => {
+    const p = sim.agentOpen(a, 'iPhone 18')
+    await waitCards(1)
+    savePermissions(projectId, { network: 'deny' })
+    saveGlobalPermissions({ simulators: 'allow' })
+    expect(recheckOpenPermissionCards()).toBe(0)
+    savePermissions(projectId, { network: 'ask' })
+    expect(recheckOpenPermissionCards()).toBe(1)
+    await p
+    saveGlobalPermissions({ simulators: 'ask' })
+    answers = ['o4']
+    await expect(sim.agentTap(a, { label: 'Weiter' })).rejects.toThrow(/denied/)
   })
 })
 

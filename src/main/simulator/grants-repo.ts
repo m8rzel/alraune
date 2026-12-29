@@ -2,6 +2,7 @@
 import type { SimGrant } from '@shared/api/simulator'
 import { getRepo } from '../context'
 import { nowIso } from '../db/db'
+import { effectivePermissions } from '../permissions/store'
 
 interface GrantRow {
   project_id: string
@@ -13,6 +14,17 @@ interface GrantRow {
 
 export function hasSimGrant(projectId: string, udid: string): boolean {
   return !!getRepo().db.prepare('SELECT 1 FROM simulator_device_grants WHERE project_id = ? AND udid = ?').get(projectId, udid)
+}
+
+/** Lasting permission for a device: stored for this one, or simulators allowed by setting or level. Never enough for a run started outside the app. */
+export function simAllowed(projectId: string, udid: string): boolean {
+  if (hasSimGrant(projectId, udid)) return true
+  // Without readable permissions, ask as a precaution
+  try {
+    return effectivePermissions(projectId).simulators === 'allow'
+  } catch {
+    return false
+  }
 }
 
 export function addSimGrant(projectId: string, udid: string, label: string, createdBy: string | null): void {
