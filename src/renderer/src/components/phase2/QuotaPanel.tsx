@@ -9,6 +9,7 @@ import { HarnessTile } from '../ui'
 import { localeTag, t, tn } from '@shared/i18n'
 
 const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleString(localeTag(), { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '–')
+const resetNote = (iso: string) => (Date.parse(iso) <= Date.now() ? t('reset ({at})', { at: fmtDate(iso) }) : t('back {date}', { date: fmtDate(iso) }))
 const fmtTokens = (n: number | null) =>
   n === null ? null : n >= 1_000_000 ? t('{n}M', { n: (n / 1_000_000).toLocaleString(localeTag(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) }) : n >= 1000 ? t('{n}K', { n: Math.round(n / 1000) }) : String(n)
 
@@ -42,7 +43,7 @@ function QuotaRow({ q, first, account }: { q: HarnessQuota; first: boolean; acco
       <HarnessTile harness={q.harness} size={28} />
       <div className="flex w-[150px] flex-none flex-col gap-[3px]">
         <span className="text-[14px] font-medium">{HARNESS_LABELS[q.harness]}</span>
-        {account && <span className="truncate text-[13px]">{account}</span>}
+        {account && <span className="truncate text-[13px]" title={account}>{account}</span>}
         <span className="truncate text-xs text-muted">{q.plan ?? t('Plan unknown')}</span>
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-1 text-xs">
@@ -54,8 +55,8 @@ function QuotaRow({ q, first, account }: { q: HarnessQuota; first: boolean; acco
               </span>
               {w.usedPercent !== null ? <Bar pct={w.usedPercent} /> : null}
               <span className="flex-none whitespace-nowrap text-ink2">{w.usedPercent !== null ? t('{pct} % used', { pct: w.usedPercent }) : t('Usage level unknown')}</span>
-              {w.resetsAt && <span className="min-w-0 truncate text-faint" title={t('back {date}', { date: fmtDate(w.resetsAt) })}>
-                  · {t('back {date}', { date: fmtDate(w.resetsAt) })}
+              {w.resetsAt && <span className="min-w-0 truncate text-faint" title={resetNote(w.resetsAt)}>
+                  · {resetNote(w.resetsAt)}
                 </span>}
             </span>
           ))

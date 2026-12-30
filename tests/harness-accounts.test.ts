@@ -3,9 +3,10 @@
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HarnessId, HarnessInfo } from '@shared/types'
 import { harnessPickability } from '@shared/harness-pick'
+import { addUiSink } from '../src/main/bus'
 import { migrate } from '../src/main/db/db'
 import { getRepo, initContext } from '../src/main/context'
 import {
@@ -33,7 +34,7 @@ import { listHarnesses, recheckHarnesses, setAdapterForTests } from '../src/main
 import type { HarnessAdapter, HarnessEvent, HarnessRunInput } from '../src/main/harness/types'
 import { AsyncQueue } from '../src/main/harness/util'
 import { setMcpEndpointResolver } from '../src/main/mcp/endpoint'
-import { listQuotas, restoreLimits } from '../src/main/quota/service'
+import { listQuotas, restoreLimits, storeSnapshot } from '../src/main/quota/service'
 import { clearHarnessLimit, getHarnessAvailability, harnessLimitedUntil, markHarnessLimited } from '../src/main/routing/availability'
 import { recordRoutingFeedback } from '../src/main/routing/service'
 import { chooseThreadAccount, currentThreadAccount, sendToThread, startThread, waitForThreadIdle } from '../src/main/threads/manager'
@@ -279,6 +280,52 @@ describe('limits per account', () => {
     const q = listQuotas().find((x) => x.harness === 'codex')!
     expect(q.status).not.toBe('limited')
     expect(q.accounts?.map((x) => [x.accountId, x.status === 'limited'])).toEqual([['main', false], [a.id, true]])
+  })
+
+  it('an account that is signed out does not count as available because of an old level', async () => {
+    const a = addAccount('codex', 'Work')
+    const snap = { status: 'allowed', windows: [], plan: null, limitedUntil: null, source: 'x', observedAt: new Date().toISOString() }
+    storeSnapshot('codex', snap)
+    storeSnapshot('codex', snap, a.id)
+    codex.loggedIn.set(a.id, false)
+    await recheckHarnesses(['codex'])
+    expect(listQuotas().find((x) => x.harness === 'codex')!.accounts!.map((x) => x.status)).toEqual(['ok', 'unknown'])
+  })
+
+  it('a level from before the reset is unknown afterwards, for that account only', () => {
+    const a = addAccount('claude-code', 'Work')
+    const at = (h: number) => new Date(Date.now() + h * 3600_000).toISOString()
+    const level = (usedPercent: number, resetsAt: string) => ({ status: 'allowed', windows: [{ label: '7 Tage', usedPercent, resetsAt }], plan: null, limitedUntil: null, source: 'x', observedAt: at(-30) })
+    const [over, ahead] = [at(-1), at(5)]
+    storeSnapshot('claude-code', level(100, over))
+    storeSnapshot('claude-code', level(56, ahead), a.id)
+    const q = listQuotas().find((x) => x.harness === 'claude-code')!
+    expect(q.accounts!.map((x) => x.windows)).toEqual([[{ label: '7 Tage', usedPercent: null, resetsAt: over }], [{ label: '7 Tage', usedPercent: 56, resetsAt: ahead }]])
+  })
+
+  it('an open view is told when a level resets, without any run', () => {
+    vi.useFakeTimers()
+    try {
+      storeSnapshot('claude-code', { status: 'allowed', windows: [{ label: '7 Tage', usedPercent: 100, resetsAt: new Date(Date.now() + 3600_000).toISOString() }], plan: null, limitedUntil: null, source: 'x', observedAt: new Date().toISOString() })
+      const seen: (number | null | undefined)[] = []
+      const level = () => listQuotas().find((x) => x.harness === 'claude-code')!.windows[0]?.usedPercent
+      expect(level()).toBe(100)
+      const off = addUiSink((e) => void (e.type === 'harness.updated' && seen.push(level())))
+      vi.advanceTimersByTime(3500_000)
+      expect(seen).toEqual([])
+      vi.advanceTimersByTime(200_000)
+      off()
+      expect(seen).toEqual([null])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('an older reading never replaces a newer one', () => {
+    const snap = (usedPercent: number, observedAt: string) => ({ status: 'allowed', windows: [{ label: '7 Tage', usedPercent, resetsAt: null }], plan: null, limitedUntil: null, source: 'x', observedAt })
+    storeSnapshot('claude-code', snap(40, '2026-12-22T12:00:00.000Z'))
+    storeSnapshot('claude-code', snap(3, '2026-12-22T10:00:00.000Z'))
+    expect(listQuotas().find((x) => x.harness === 'claude-code')!.windows[0].usedPercent).toBe(40)
   })
 
   it('assigns Codex levels from the shared logs to the account that ran the session', () => {

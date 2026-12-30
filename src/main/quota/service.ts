@@ -2,7 +2,7 @@
 // Codex token_count in ~/.codex/sessions). Limits from the runs (harness.limit events). Usage from own data.
 // Where nothing reliable can be read: status 'unknown', no estimate.
 import { accountKey, MAIN_ACCOUNT, supportsAccounts } from '@shared/api/harness-accounts'
-import type { HarnessQuota } from '@shared/api/phase2'
+import type { HarnessQuota, QuotaWindow } from '@shared/api/phase2'
 import type { HarnessId } from '@shared/types'
 import { HARNESS_IDS } from '@shared/types'
 import { emitUi } from '../bus'
@@ -29,6 +29,9 @@ function loadSnapshot(h: HarnessId, accountId?: string): QuotaSnapshot | null {
 }
 
 export function storeSnapshot(h: HarnessId, snap: QuotaSnapshot, accountId?: string): void {
+  // The newest Codex log may be gone or belong to another account by now; an older one must not win over what is known
+  const known = loadSnapshot(h, accountId)
+  if (known && Date.parse(known.observedAt) > Date.parse(snap.observedAt)) return
   getRepo()
     .db.prepare('INSERT INTO harness_quota (harness, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(harness) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at')
     .run(accountKey(h, accountId), JSON.stringify(snap), nowIso())
@@ -106,6 +109,25 @@ function readCodexLevels(): void {
   }
 }
 
+/** After the reset the old fill level no longer counts; the new one is unknown until the CLI reports it. */
+const currentWindows = (windows: QuotaWindow[], now = Date.now()): QuotaWindow[] =>
+  windows.map((w) => (w.resetsAt && Date.parse(w.resetsAt) <= now ? { ...w, usedPercent: null } : w))
+
+let resetTimer: NodeJS.Timeout | null = null
+/** Without a run nothing would reload an open view at the reset: it would go on showing the old level. */
+function announceReset(quotas: HarnessQuota[]): void {
+  const now = Date.now()
+  const ahead = quotas
+    .flatMap((q) => q.accounts ?? [q])
+    .flatMap((q) => [q.limitedUntil, ...q.windows.map((w) => w.resetsAt)])
+    .map((at) => (at ? Date.parse(at) : NaN))
+    .filter((at) => at > now)
+  if (resetTimer) clearTimeout(resetTimer)
+  // Longer waits do not fit into a timer; by then the list has long been read again
+  resetTimer = ahead.length ? setTimeout(() => emitUi({ type: 'harness.updated' }), Math.min(Math.min(...ahead) - now + 500, 2 ** 31 - 1)) : null
+  resetTimer?.unref()
+}
+
 /** Quotas of all harnesses. Codex is read fresh from the logs on every call. */
 export function listQuotas(): HarnessQuota[] {
   const repo = getRepo()
@@ -119,24 +141,27 @@ export function listQuotas(): HarnessQuota[] {
     const snap = loadSnapshot(h, accountId)
     const until = harnessLimitedUntil(h, accountId)
     const lastLimit = lastLimitOf(h, accountId)
-    const status: HarnessQuota['status'] = until ? 'limited' : snap ? 'ok' : 'unknown'
+    const info = cachedHarnessFor(h, accountId)
+    const status: HarnessQuota['status'] = until ? 'limited' : snap && info?.loggedIn !== false ? 'ok' : 'unknown'
     return {
       harness: h,
       status,
       limitedUntil: until ? new Date(until).toISOString() : null,
       lastLimit,
-      windows: snap?.windows ?? [],
+      windows: currentWindows(snap?.windows ?? []),
       source: snap?.source ?? null,
       observedAt: snap?.observedAt ?? null,
-      plan: snap?.plan ?? cachedHarnessFor(h, accountId)?.plan ?? null,
+      plan: snap?.plan ?? info?.plan ?? null,
       week: weekUsage(events, h, undefined, several ? accountId : undefined)
     }
   }
-  return HARNESS_IDS.map((h) => {
+  const quotas = HARNESS_IDS.map((h) => {
     const list = supportsAccounts(h) ? listAccounts(h) : []
     if (list.length < 2) return quotaOf(h, MAIN_ACCOUNT, false)
     const accounts = list.map((a) => ({ ...quotaOf(h, a.id, true), accountId: a.id }))
     const { accountId: _id, ...shown } = accounts.find((a) => a.accountId === defaultAccount(h))!
     return { ...shown, accounts }
   })
+  announceReset(quotas)
+  return quotas
 }

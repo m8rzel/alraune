@@ -18,6 +18,13 @@ function untilText(iso: string | null): string | null {
   return t('resets in {n} days ({at})', { n: Math.round(m / 1440), at })
 }
 
+/** Time of the reading, with the day if it is not from today. */
+function readAt(iso: string): string {
+  const at = new Date(iso)
+  const today = at.toDateString() === new Date().toDateString()
+  return at.toLocaleString(localeTag(), { ...(today ? {} : { weekday: 'short', day: '2-digit', month: '2-digit' }), hour: '2-digit', minute: '2-digit' })
+}
+
 /** Highest reported fill level in percent; null = unknown (nothing estimated). */
 export function quotaPercent(quota: HarnessQuota | undefined): number | null {
   const known = (quota?.windows ?? []).filter((w) => typeof w.usedPercent === 'number')
@@ -63,7 +70,7 @@ export function UsageRing({ harness, quota, plan, account }: { harness: HarnessI
               <span className="text-xs text-muted">{[account, plan ?? quota?.plan].filter(Boolean).join(' · ')}</span>
             </div>
             {quota?.status === 'limited' && <div className="text-xs text-danger">{quota.limitedUntil ? t('At the limit – {until}', { until: untilText(quota.limitedUntil) }) : t('At the limit')}</div>}
-            {pct === null && <div className="text-xs text-muted">{t('The CLI reports no usage levels. Runs this week: {runs}.', { runs: quota?.week.runs ?? 0 })}</div>}
+            {pct === null && !quota?.windows.length && <div className="text-xs text-muted">{t('The CLI reports no usage levels. Runs this week: {runs}.', { runs: quota?.week.runs ?? 0 })}</div>}
             {(quota?.windows ?? []).map((w) => (
               <div key={w.label} className="flex flex-col gap-1">
                 <div className="flex text-xs">
@@ -78,7 +85,7 @@ export function UsageRing({ harness, quota, plan, account }: { harness: HarnessI
                 {untilText(w.resetsAt) && <span className="text-[11.5px] text-muted">{untilText(w.resetsAt)}</span>}
               </div>
             ))}
-            {quota?.observedAt && <div className="text-[11px] text-faint">{t('As of {time}', { time: new Date(quota.observedAt).toLocaleTimeString(localeTag(), { hour: '2-digit', minute: '2-digit' }) })}</div>}
+            {quota?.observedAt && <div className="text-[11px] text-faint">{t('As of {time}', { time: readAt(quota.observedAt) })}</div>}
           </div>
         </Popover>
       )}

@@ -1,5 +1,5 @@
 // Quota parsers (real output forms of Claude Code 2.1.348 and Codex 0.178.0), usage, Ollama split.
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -76,6 +76,24 @@ describe('quota parsers', () => {
     writeFileSync(join(dir, 'rollout-2026-12-16T18-00-00-b.jsonl'), CODEX_LINE + '\n')
     expect(readCodexQuota(home)?.windows[0].usedPercent).toBe(12.5)
     expect(readCodexQuota(join(home, 'gibtsnicht'))).toBeNull()
+  })
+
+  it('takes the newest reading, not the session that was started last', () => {
+    const home = mkdtempSync(join(tmpdir(), 'codex-home-'))
+    const dir = join(home, 'sessions', '2026', '12', '16')
+    mkdirSync(dir, { recursive: true })
+    const log = (name: string, used: string, at: string, written = at) => {
+      const file = join(dir, `rollout-2026-12-16T${name}.jsonl`)
+      writeFileSync(file, CODEX_LINE.replace('12.5', used).replace('2026-12-16T17:49:10.000Z', at) + '\n')
+      utimesSync(file, new Date(written), new Date(written))
+    }
+    // Started first, but still running; the short one in between ended long ago
+    log('09-00-00-long', '40', '2026-12-16T15:00:00.000Z')
+    for (let i = 10; i < 55; i++) log(`10-${i}-00-short`, '3', `2026-12-16T10:${i}:30.000Z`)
+    expect(readCodexQuota(home)?.windows[0].usedPercent).toBe(40)
+    // Written to last, but without a new reading
+    log('11-00-00-idle', '5', '2026-12-16T11:00:00.000Z', '2026-12-16T16:00:00.000Z')
+    expect(readCodexQuota(home)?.windows[0].usedPercent).toBe(40)
   })
 
   it('usage of the week from own events, null instead of 0 without data', () => {
