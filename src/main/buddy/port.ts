@@ -1,6 +1,6 @@
 // Finds the desk buddy on USB (macOS, read-only via ioreg) and opens its serial port without a native module.
 import { execFile } from 'node:child_process'
-import { close, constants, openSync, write } from 'node:fs'
+import { close, closeSync, constants, openSync, write } from 'node:fs'
 import { connect } from 'node:net'
 import { ReadStream } from 'node:tty'
 
@@ -95,7 +95,17 @@ export function openPort(path: string, on: { data: (chunk: string) => void; clos
   if (path.startsWith('unix:')) return openSocket(path.slice(5), on)
   // Two descriptors: libuv reads the terminal, writing goes past it so that a stuck device never blocks the app
   const flags = constants.O_RDWR | constants.O_NOCTTY | constants.O_NONBLOCK
-  const input = new ReadStream(openSync(path, flags))
+  const fd = openSync(path, flags)
+  let input: ReadStream
+  try {
+    input = new ReadStream(fd)
+  } catch (err) {
+    closeSync(fd)
+    throw err
+  }
+  // libuv opens a terminal once more for itself and leaves the descriptor it was given open: the port would stay taken after close()
+  const own = (input as unknown as { _handle?: { fd?: number } })._handle?.fd
+  if (own !== undefined && own >= 0 && own !== fd) closeSync(fd)
   let out: number
   try {
     input.setRawMode(true)

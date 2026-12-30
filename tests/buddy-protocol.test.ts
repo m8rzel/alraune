@@ -1,9 +1,11 @@
+import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { spawn } from 'node-pty'
+import { describe, expect, it, vi } from 'vitest'
 import { hmac, LineReader, MAX_LINE, newHandle, parseBody, parseLine, proofs, Signer, type FromDevice } from '../src/main/buddy/protocol'
 import { BuddySession, SILENCE_MS, type LinkState, type PairedBuddy } from '../src/main/buddy/session'
-import { parseIoreg, startWriter } from '../src/main/buddy/port'
+import { openPort, parseIoreg, startWriter } from '../src/main/buddy/port'
 import { deviceText } from '../src/main/buddy/text'
 import { FakeBuddy } from './buddy-device'
 
@@ -276,4 +278,24 @@ describe('Writing to the port', () => {
     s.calls[2].done(null, 1)
     expect(s.count()).toEqual({ closed: 1, failed: 0 })
   })
+})
+
+it.skipIf(process.platform !== 'darwin')('a closed port is free again: no descriptor stays open', async () => {
+  // A terminal stands in for the serial port
+  const term = spawn('/bin/sh', ['-c', 'tty; read x; sleep 20'], {})
+  let path = ''
+  term.onData((d) => (path ||= /\/dev\/ttys\d+/.exec(d)?.[0] ?? ''))
+  await vi.waitFor(() => expect(path).not.toBe(''), { timeout: 5000 })
+  try {
+    const open = () => execFileSync('/usr/sbin/lsof', ['-a', '-p', String(process.pid), '-d', '0-9999']).toString().split('\n').filter((l) => l.trimEnd().endsWith(path)).length
+    const before = open()
+    let closed = 0
+    const port = openPort(path, { data: () => {}, close: () => closed++ })
+    expect(open()).toBeGreaterThan(before)
+    port.close()
+    await vi.waitFor(() => expect(open()).toBe(before), { timeout: 3000 })
+    expect(closed).toBe(1)
+  } finally {
+    term.kill()
+  }
 })
