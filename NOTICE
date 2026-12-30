@@ -15,7 +15,8 @@ Open CASCADE exception 1.0. It is a separate, replaceable file (out/cad/occt-was
 https://github.com/andymai/occt-wasm (tag v5.28.0) and https://github.com/andymai/OCCT
 
 License notices for bundled third-party software: build/licenses/THIRD_PARTY_NOTICES.md
-(app), server/THIRD_PARTY_NOTICES.md (server), mobile/THIRD_PARTY_NOTICES.md (mobile app).
+(app), server/THIRD_PARTY_NOTICES.md (server), mobile/THIRD_PARTY_NOTICES.md (mobile app),
+buddy/THIRD_PARTY_NOTICES.md (firmware of the desk buddy).
 
 "Alraune", "Alraune Cloud" and the K1 mark are not licensed under these licenses;
 see TRADEMARKS.md.

@@ -120,6 +120,12 @@ export class DictationController {
     return id
   }
 
+  /** Audio from another source (command with --stdin-audio): 16 kHz mono, 16 bit little-endian. */
+  feed(sessionId: string, pcm: Buffer): void {
+    const s = this.current
+    if (s?.id === sessionId && !s.stopping) s.child.stdin?.write(pcm)
+  }
+
   /** Ends the recording gently (close stdin, then SIGTERM, finally SIGKILL) and waits for the end. */
   async stop(sessionId?: string): Promise<void> {
     const s = this.current

@@ -32,7 +32,7 @@ import { harnessPolicyBlock } from '../sync/harness-policy'
 import { postMessage, pushCoordinatorNote, takeCoordinatorNotes } from './chat'
 import { clearThreadWorking, settleRoutedReactions, takeReactionHints } from '../messages/reactions'
 import { buildCoordinatorSystemContext } from './prompt'
-import { beginTurnOrigin, clearQueuedOrigins, endTurnOrigin, queueTurnOrigin, turnOriginIds } from './turn-origin'
+import { beginTurnOrigin, clearQueuedOrigins, endTurnOrigin, queueTurnOrigin, turnOriginIds, type VIA_BUDDY } from './turn-origin'
 import { coordinatorToolsSignature } from './tools'
 import { PRODUCT_NAME } from '@shared/brand'
 import { t } from '@shared/i18n'
@@ -291,14 +291,14 @@ const INTERRUPTED_NOTE =
   'Your previous turn on the following message was cut off from outside. Part of it may already be done: check with thread_list before you start or message a thread, and do not do anything twice.'
 
 /** User message in the project chat. Starts the coordinator (or queues if it is currently working). */
-export function sendChat(projectId: string, text: string): void {
+export function sendChat(projectId: string, text: string, via?: typeof VIA_BUDDY): void {
   const repo = getRepo()
   const project = repo.getProject(projectId)
   if (!project) throw new Error(t('Project not found'))
   assertProjectUnlocked(projectId)
   const body = text.trim()
   if (!body) return
-  const m = postMessage({ projectId, role: 'user', content: body })
+  const m = postMessage({ projectId, role: 'user', content: body, ...(via ? { meta: { via } } : {}) })
   queueTurnOrigin(projectId, m.id)
   const run = getRun(projectId)
   run.queue.push(body)

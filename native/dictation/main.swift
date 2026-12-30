@@ -19,6 +19,8 @@
 // `--capture` only records and does not recognize (needs only the microphone permission): instead of partial/segment/final
 //   {"type":"audio","pcm":"…"}               16 kHz mono, 16-bit little-endian, base64
 // come out until it is stopped; the recognition is then done by Alraune's local model (src/main/dictation/worker.ts).
+// `--stdin-audio` recognizes audio from stdin instead of the microphone (16 kHz mono, 16-bit little-endian, as raw bytes; EOF ends
+//   it). For the desk buddy, which has its own microphone; needs only the permission for speech recognition.
 import AVFoundation
 import Foundation
 import Speech
@@ -73,6 +75,7 @@ func requestedTerms() -> [String] {
 }
 let terms = requestedTerms()
 let captureOnly = CommandLine.arguments.contains("--capture")
+let stdinAudio = CommandLine.arguments.contains("--stdin-audio")
 
 func makeRecognizer() -> SFSpeechRecognizer? {
   if let tag = requestedLocale(), let r = SFSpeechRecognizer(locale: Locale(identifier: tag)) { return r }
@@ -190,7 +193,7 @@ func runCapture() -> Never {
   exit(0)
 }
 
-ensureMicrophone()
+if !stdinAudio { ensureMicrophone() }
 if captureOnly { runCapture() }
 ensureSpeech()
 
@@ -220,24 +223,45 @@ func currentRequest() -> SFSpeechAudioBufferRecognitionRequest {
   return request
 }
 
-let engine = AVAudioEngine()
-let input = engine.inputNode
-let format = input.outputFormat(forBus: 0)
-if format.channelCount == 0 || format.sampleRate == 0 { fail("no_input", "No microphone found.") }
+let engine: AVAudioEngine? = stdinAudio ? nil : AVAudioEngine()
 var lastLevelAt = DispatchTime.now().uptimeNanoseconds
-input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
-  currentRequest().append(buffer)
-  let now = DispatchTime.now().uptimeNanoseconds
-  if now - lastLevelAt >= 40_000_000, let v = level(of: buffer) {
-    lastLevelAt = now
-    emit(["type": "level", "value": (v * 100).rounded() / 100])
+if let engine = engine {
+  let input = engine.inputNode
+  let format = input.outputFormat(forBus: 0)
+  if format.channelCount == 0 || format.sampleRate == 0 { fail("no_input", "No microphone found.") }
+  input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+    currentRequest().append(buffer)
+    let now = DispatchTime.now().uptimeNanoseconds
+    if now - lastLevelAt >= 40_000_000, let v = level(of: buffer) {
+      lastLevelAt = now
+      emit(["type": "level", "value": (v * 100).rounded() / 100])
+    }
+  }
+  engine.prepare()
+  do {
+    try engine.start()
+  } catch {
+    fail("audio_failed", "Recording could not be started: \(error.localizedDescription)")
   }
 }
-engine.prepare()
-do {
-  try engine.start()
-} catch {
-  fail("audio_failed", "Recording could not be started: \(error.localizedDescription)")
+
+/** `--stdin-audio`: raw samples until EOF. */
+func readStdinAudio() {
+  guard let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false) else { return }
+  var rest = Data()
+  while true {
+    let chunk = FileHandle.standardInput.availableData
+    if chunk.isEmpty { return }
+    rest.append(chunk)
+    let frames = rest.count / 2
+    if frames == 0 { continue }
+    guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)), let out = buffer.floatChannelData?[0] else { return }
+    buffer.frameLength = AVAudioFrameCount(frames)
+    let bytes = [UInt8](rest.prefix(frames * 2))
+    for i in 0..<frames { out[i] = Float(Int16(bitPattern: UInt16(bytes[2 * i]) | UInt16(bytes[2 * i + 1]) << 8)) / 32768 }
+    rest = Data(rest.dropFirst(frames * 2))
+    currentRequest().append(buffer)
+  }
 }
 
 // ---- State: everything on the main queue ----
@@ -259,8 +283,9 @@ func finish(_ text: String) {
 }
 
 func stopAudio() {
+  guard let engine = engine else { return }
   if engine.isRunning { engine.stop() }
-  input.removeTap(onBus: 0)
+  engine.inputNode.removeTap(onBus: 0)
 }
 
 func requestStop() {
@@ -340,8 +365,12 @@ sigInt.resume()
 
 // stdin: line "stop" or EOF ends the recording
 Thread.detachNewThread {
-  while let line = readLine(strippingNewline: true) {
-    if line.trimmingCharacters(in: .whitespaces) == "stop" { break }
+  if stdinAudio {
+    readStdinAudio()
+  } else {
+    while let line = readLine(strippingNewline: true) {
+      if line.trimmingCharacters(in: .whitespaces) == "stop" { break }
+    }
   }
   DispatchQueue.main.async { requestStop() }
 }

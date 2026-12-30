@@ -38,6 +38,14 @@ export function hasTurnOrigin(projectId: string): boolean {
   return !!current.get(projectId)?.length
 }
 
+/** messages.meta.via of a message spoken into the desk buddy (src/main/buddy). */
+export const VIA_BUDDY = 'buddy'
+
+/** Did (also) the desk buddy trigger the running turn? Then nothing is applied or discarded in it. */
+export function isBuddyTurn(projectId: string): boolean {
+  return (current.get(projectId) ?? []).some((id) => getRepo().getMessage(id)?.meta.via === VIA_BUDDY)
+}
+
 export function endTurnOrigin(projectId: string): void {
   current.delete(projectId)
 }

@@ -1,0 +1,13 @@
+{
+  "key": "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+  "nh": "0123456789abcdef0123456789abcdef",
+  "nd": "fedcba9876543210fedcba9876543210",
+  "code": "042719",
+  "device": "3e44d9f7c2d378f9dc4b4a41969a263510ae3a4ae65166558ca6e18a0824edea",
+  "host": "6a729a3c7aca90e58fc696727819224cdde065156dc791fcf0495f6c595f2516",
+  "session": "cd155e8194bbab5f07b33e6ff0ce48e3f07a04e3878ecb49e146470e3066ed96",
+  "commit": "8bb7fdb4c301aa81d19951635773e57a8326ebe54ac594a7c579e85981937cca",
+  "pairKey": "b4c4e9120546f013545cbeaa7fc527049cb36a7f57a2368981a866a05287279e",
+  "paired": "a01b5c300db665a57f2c1216040018cb46a287571d9b7a1f40b1aa4f0e325404",
+  "sealed": "{\"s\":1,\"b\":\"{\\\"t\\\":\\\"ping\\\",\\\"x\\\":\\\"ä„“€\\\"}\",\"m\":\"f22c816e27670ae6eabb01cf9f99f9ec\"}"
+}

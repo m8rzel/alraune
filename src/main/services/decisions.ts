@@ -54,15 +54,28 @@ export function onDecisionAnswered(h: (d: Decision) => void): void {
   answerHooks.push(h)
 }
 
+/** Does a run still wait for this answer? Cards left open by an earlier start or an aborted turn have nobody waiting. */
+export const isWaitedFor = (decisionId: string): boolean => waiters.has(decisionId)
+
 /** Waits for the answer (resolves immediately if already answered). */
 export function waitForDecision(decisionId: string, signal?: AbortSignal): Promise<string> {
   const d = getRepo().getDecision(decisionId)
   if (d && d.status !== 'open') return Promise.resolve(d.answer ?? '')
+  if (signal?.aborted) return Promise.reject(new Error('abgebrochen'))
   return new Promise((resolve, reject) => {
     const list = waiters.get(decisionId) ?? []
     list.push(resolve)
     waiters.set(decisionId, list)
-    signal?.addEventListener('abort', () => reject(new Error('abgebrochen')), { once: true })
+    signal?.addEventListener(
+      'abort',
+      () => {
+        const left = waiters.get(decisionId)?.filter((w) => w !== resolve) ?? []
+        if (left.length) waiters.set(decisionId, left)
+        else waiters.delete(decisionId)
+        reject(new Error('abgebrochen'))
+      },
+      { once: true }
+    )
   })
 }
 

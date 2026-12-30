@@ -2,10 +2,11 @@
 // and with the same protocol: NDJSON on stdout, stop via EOF on stdin or SIGTERM). It starts the Swift helper only for
 // recording (--capture) and recognizes speech with sherpa-onnx. An own process because the model needs about 1.4 GB
 // of memory (free again after the recording) and an error in the native module must not take the app down.
-import { spawn } from 'node:child_process'
+import { spawn, type ChildProcessByStdio } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { availableParallelism } from 'node:os'
 import { join } from 'node:path'
+import type { Readable, Writable } from 'node:stream'
 import { LocalSession } from './local-session'
 import { LineSplitter } from './protocol'
 import type { WorkerConfig } from './worker-config'
@@ -63,11 +64,51 @@ function main(): void {
     if (failed) return
     failed = true
     emit({ type: 'error', code, message })
-    mic.kill('SIGKILL')
+    mic?.kill('SIGKILL')
     leave(2)
   }
 
-  const mic = spawn(cfg.helper, [...(cfg.helperArgs ?? []), '--capture'], { stdio: ['pipe', 'pipe', 'inherit'] })
+  // Blocks for a moment while the native module loads: only call it once the recording runs
+  const loadModel = (): ReturnType<typeof loadRecognizer> => {
+    const loading = loadRecognizer(cfg)
+    loading.then((r) => session.ready(r)).catch((err) => fail('recognition_failed', messageOf(err)))
+    return loading
+  }
+  let finishing = false
+  const finish = (loading: ReturnType<typeof loadRecognizer>): void => {
+    if (finishing) return
+    finishing = true
+    loading
+      .then(() => session.finish())
+      .then((text) => {
+        emit({ type: 'final', text, whole: true })
+        leave(0)
+      })
+      .catch((err) => fail('recognition_failed', messageOf(err)))
+  }
+
+  let mic: ChildProcessByStdio<Writable, Readable, null> | null = null
+  if (cfg.stdinAudio) {
+    // Samples can be cut in half between two chunks
+    let rest = Buffer.alloc(0)
+    process.stdin.on('data', (d: Buffer) => {
+      const all = Buffer.concat([rest, d])
+      const even = all.length - (all.length % 2)
+      rest = all.subarray(even)
+      session.push(all.subarray(0, even))
+      if (session.error) fail('recognition_failed', messageOf(session.error))
+    })
+    emit({ type: 'ready' })
+    const loading = loadModel()
+    const end = (): void => finish(loading)
+    process.stdin.on('end', end)
+    process.stdin.on('error', end)
+    process.on('SIGTERM', end)
+    process.on('SIGINT', end)
+    return
+  }
+
+  mic = spawn(cfg.helper, [...(cfg.helperArgs ?? []), '--capture'], { stdio: ['pipe', 'pipe', 'inherit'] })
   mic.on('error', (err) => fail('crashed', messageOf(err)))
   mic.stdin.on('error', () => {
     /* recording already over */
@@ -75,9 +116,7 @@ function main(): void {
   const lines = new LineSplitter()
   mic.stdout.setEncoding('utf8')
   mic.stdout.on('data', (d: string) => lines.push(d).forEach(onLine))
-
-  const model = loadRecognizer(cfg)
-  model.then((r) => session.ready(r)).catch((err) => fail('recognition_failed', messageOf(err)))
+  const model = loadModel()
 
   function onLine(line: string): void {
     let o: Record<string, unknown>
@@ -102,16 +141,10 @@ function main(): void {
     lines.flush().forEach(onLine)
     if (failed) return
     if (code !== 0) return fail('crashed', `capture exit ${code}`)
-    model
-      .then(() => session.finish())
-      .then((text) => {
-        emit({ type: 'final', text, whole: true })
-        leave(0)
-      })
-      .catch((err) => fail('recognition_failed', messageOf(err)))
+    finish(model)
   })
 
-  const stop = (): void => void mic.stdin.end()
+  const stop = (): void => void mic?.stdin.end()
   process.stdin.on('end', stop)
   process.stdin.on('error', stop)
   process.stdin.resume()

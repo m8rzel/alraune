@@ -16,8 +16,9 @@ import server from './server'
 import simulator from './simulator'
 import accounts from './accounts'
 import runa from './runa'
+import buddy from './buddy'
 
-const parts: Record<string, string>[] = [runa, simulator, accounts, common, appMenu, rendererViews, rendererHub, rendererComponents, rendererPanels, mainAgents, mainHub, mainSync, mainRuntime, mainMisc, shared, server]
+const parts: Record<string, string>[] = [buddy, runa, simulator, accounts, common, appMenu, rendererViews, rendererHub, rendererComponents, rendererPanels, mainAgents, mainHub, mainSync, mainRuntime, mainMisc, shared, server]
 
 const de: Record<string, string> = Object.assign({}, ...parts)
 export default de

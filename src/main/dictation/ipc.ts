@@ -2,7 +2,7 @@
 import { app, ipcMain } from 'electron'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import type { DictationAvailability, DictationEngine } from '@shared/api/dictation'
+import type { DictationAvailability, DictationEngine, DictationEvent } from '@shared/api/dictation'
 import { dictationTerms, parseOwnTerms } from '@shared/dictation-terms'
 import { emitUi } from '../bus'
 import { getCtx, getRepo } from '../context'
@@ -44,26 +44,35 @@ const ownTerms = (): string => {
 const install = (): void => void getModel().install().catch((err) => console.error('[dictation] model:', err))
 
 /** The local model if chosen and downloaded, otherwise the macOS recognition; both speak the same protocol. */
-function command(): HelperCommand | null {
+function command(stdinAudio = false): HelperCommand | null {
   if (!availability().available) return null
   const helper = dictationHelperPath()
   const terms = dictationTerms(parseOwnTerms(ownTerms()), getRepo().listProjects().map((p) => p.name))
   const modelDir = engine() === 'local' ? getModel().dir() : null
   if (modelDir) {
-    const config: WorkerConfig = { helper, modelDir, terms }
+    const config: WorkerConfig = { helper, modelDir, terms, ...(stdinAudio ? { stdinAudio } : {}) }
     return { cmd: process.execPath, args: [join(import.meta.dirname, 'dictation-worker.js')], env: { ELECTRON_RUN_AS_NODE: '1', ALRAUNE_DICTATION: JSON.stringify(config) } }
   }
   // The recognition language follows the app language. Apple recommends at most 100 terms.
-  return { cmd: helper, args: ['--locale', localeTag(), '--terms', terms.slice(0, 100).join('\n')] }
+  return { cmd: helper, args: ['--locale', localeTag(), '--terms', terms.slice(0, 100).join('\n'), ...(stdinAudio ? ['--stdin-audio'] : [])] }
 }
 
 let controller: DictationController | null = null
+
+/** One recording for the desk buddy, apart from the one in the window: with its microphone or, if it has none, the Mac's. */
+export function startVoiceInput(source: 'device' | 'mac', onEvent: (e: DictationEvent) => void): { push: (pcm: Buffer) => void; stop: () => void; kill: () => void } {
+  const a = availability()
+  if (!a.available) throw new Error(a.reason)
+  const own = new DictationController({ command: () => command(source === 'device'), onEvent: (_id, e) => onEvent(e), maxDurationMs: 60_000 })
+  const id = own.start()
+  return { push: (pcm) => own.feed(id, pcm), stop: () => void own.stop(id), kill: () => own.kill() }
+}
 /** Window listeners per session; the late 'end' of a superseded session only detaches its own. */
 const detachers = new Map<string, () => void>()
 
 export function registerDictationIpc(): void {
   controller = new DictationController({
-    command,
+    command: () => command(),
     onEvent: (sessionId, event) => {
       if (event.kind === 'end') {
         detachers.get(sessionId)?.()

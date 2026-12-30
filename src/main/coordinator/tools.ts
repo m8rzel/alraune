@@ -18,7 +18,7 @@ import { assertProjectUnlocked, assertThreadUnlocked } from '../services/locks'
 import { emitUi } from '../bus'
 import { plainInline, plainTitle } from '@shared/notice-text'
 import { noteThreadsSeen, postMessage } from './chat'
-import { hasTurnOrigin, noteRoutedThread } from './turn-origin'
+import { hasTurnOrigin, isBuddyTurn, noteRoutedThread } from './turn-origin'
 import { attachedText, attachToProjectChat } from '../threads/result-files'
 import { discardThread, mergeThread } from '../review/merge'
 import { addAgentReaction, COORDINATOR_REACTOR, removeAgentReaction } from '../messages/reactions'
@@ -90,6 +90,8 @@ function settleableThread(projectId: string, threadId: string): Thread {
   assertProjectUnlocked(projectId)
   assertThreadUnlocked(th.id)
   if (!hasTurnOrigin(projectId)) throw new ToolError('Only possible in reply to a message from the user.')
+  // Spoken into the desk buddy: anyone at the desk could have done that
+  if (isBuddyTurn(projectId)) throw new ToolError('This message came from the desk buddy. Applying and discarding has to be asked for in the app; tell the user.')
   if (isThreadActive(th.id) || th.status !== 'review') throw new ToolError(`Thread "${plainTitle(th.title)}" has no changes waiting for review (status ${th.status}).`)
   return th
 }

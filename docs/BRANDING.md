@@ -145,6 +145,7 @@ notifications, OAuth sign-in and all body text in the app (including the text se
 For another rename, besides `PRODUCT_NAME` update these by hand:
 - `electron-builder.yml`: `productName` and the three `NS*UsageDescription`
 - `native/dictation/Info.plist`: `CFBundleName` and the two permission texts
+- `buddy/firmware/lib/buddy/app.cpp`: `kProduct` (name on the display of the desk buddy)
 - `src/renderer/index.html`: `<title>` (only visible until startup; afterwards `main.tsx` sets it from `PRODUCT_NAME`)
 - `scripts/check-first-start.cjs`: path to the app
 - `BLOCKED_APP_NAMES` in `src/main/accessibility/app-control.ts`: add the new name, keep the old ones

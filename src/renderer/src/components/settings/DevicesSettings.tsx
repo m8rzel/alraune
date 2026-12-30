@@ -6,6 +6,7 @@ import { act, useApi } from '../../lib/api'
 import { cx, relTime } from '../../lib/format'
 import { Spinner, Switch } from '../ui'
 import { t } from '@shared/i18n'
+import { BuddySetting } from './BuddySetting'
 
 export function DevicesSettings() {
   const devices = useApi('devices.list', [], (e) => e.type === 'devices.updated')
@@ -75,6 +76,7 @@ export function DevicesSettings() {
           }}
         />
       </div>
+      <BuddySetting />
     </div>
   )
 }

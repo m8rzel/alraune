@@ -32,6 +32,7 @@ import { registerHarnessAccountsIpc } from './harness/accounts-ipc'
 import { registerHarnessLoginIpc } from './harness/login-ipc'
 import { stopScheduler } from './hub/scheduler'
 import { registerDictationIpc } from './dictation/ipc'
+import { registerBuddyIpc } from './buddy/ipc'
 import { registerCoreIpc } from './ipc/core'
 import { registerUiIpc } from './ipc/ui'
 import { handleAttachmentProtocol, registerAttachmentsIpc } from './ipc/attachments'
@@ -267,6 +268,7 @@ app.whenReady().then(async () => {
   registerReviewIpc()
   registerProjectToolsIpc()
   registerDictationIpc()
+  registerBuddyIpc()
   registerSyncIpc()
   // Linux: only the AppImage installs updates itself; the .deb (without APPIMAGE) is updated with the new .deb
   const selfUpdating = process.platform !== 'linux' || !!process.env.APPIMAGE

@@ -44,7 +44,7 @@ src/main/locations/        Docker and SSH locations (detection, folders, contain
 src/main/net/online.ts     Network status only from the operating system (net.isOnline) for messages; never blocks anything
 src/main/dictation/        Dictation via the native Swift helper (native/dictation, on-device speech recognition only),
                            or its recording plus a downloaded local model in an own process (worker.ts, model.ts),
-                           one process at a time, ends on stop, window close/reload, app quit or after 10 min
+                           one process per source (Mac, desk buddy), ends on stop, window close/reload, app quit or after 10 min
 src/main/github/           GitHub via the user's gh CLI: status, repos (read-only), clone as project, add repo as remote
                            (origin, or "github" next to a foreign origin, with a check for shared history); never signs in, never pushes; pull-requests.ts: state of the
                            pull requests linked in the chat, one GraphQL request for all shown ones (every 15 s while open,
@@ -1257,6 +1257,20 @@ the extension is loaded, so Chrome does not ask on every connection; while a tab
 - Only Google Chrome is controlled, no other browser with the extension and not the test Chrome. With
   several Chrome profiles the one that connected last is used.
 - If the extension is missing or older than protocol 3, the driver uses remote debugging as before (after waiting up to 4 s).
+
+## Desk buddy (`src/main/buddy/`, `buddy/`)
+
+A small ESP32-S3 display on the USB cable. `buddy/README.md` (build, flash, limits) and `buddy/PROTOCOL.md` describe the device side.
+
+- `port.ts` finds the device (ioreg, read-only) and opens its port without a native module; `protocol.ts` and `session.ts` do handshake,
+  pairing and signed messages; `service.ts` keeps the display up to date and carries out input; `ipc.ts` passes in what needs Electron.
+- Off by default (`buddy.enabled`). Unpaired, a port is only opened after the click on "Pair"; paired, only that serial number.
+- `cards.ts` decides what may be answered. It only restricts: plain commands from a fixed list (once or deny) and choice cards that are
+  shown unchanged and mention nothing sensitive. New kinds of cards are "confirm on the Mac" without further work.
+- Answers go through `answerDecision`, but only while a run waits (`isWaitedFor`) and the card is still the one shown (fingerprint).
+- Spoken tasks go through `sendChat(…, VIA_BUDDY)`; in such a turn the coordinator can neither apply nor discard (`isBuddyTurn`).
+- The dictation helper and the local model take audio from stdin for this (`--stdin-audio`, `WorkerConfig.stdinAudio`).
+- Not in `REMOTE_CHANNELS`: phone and other computers cannot pair or switch it on.
 
 ## Simulator: iPhone and Android (`src/main/simulator/`)
 

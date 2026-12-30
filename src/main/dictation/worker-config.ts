@@ -6,4 +6,6 @@ export interface WorkerConfig {
   /** Folder with encoder, decoder, joiner, tokens and vocabulary */
   modelDir: string
   terms: string[]
+  /** Audio comes on stdin (desk buddy) instead of from the Mac's microphone; no helper is started. */
+  stdinAudio?: boolean
 }

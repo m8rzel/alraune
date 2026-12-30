@@ -21,6 +21,7 @@ import type {
   UiEvent
 } from './types'
 import type { BrowserApi } from './api/browser'
+import type { BuddyApi } from './api/buddy'
 import type { SimFrameEvent, SimulatorApi } from './api/simulator'
 import type { CoordinatorChoice } from './api/coordinator'
 import type { DictationApi } from './api/dictation'
@@ -116,7 +117,7 @@ export interface AppInfo {
   platform: string
 }
 
-export interface LeitstandApi extends Phase2Api, BrowserApi, SimulatorApi, LocationsApi, HubApi, HarnessLoginApi, HarnessAccountsApi, HarnessMcpApi, UiApi, SearchApi, ReviewApi, ProjectToolsApi, InterruptedApi, DictationApi, GithubApi, FilesApi, SyncApi, ShareApi, RuntimeApi, IncognitoApi, PeersApi, RunaApi, SidebarApi {
+export interface LeitstandApi extends Phase2Api, BrowserApi, SimulatorApi, LocationsApi, HubApi, HarnessLoginApi, HarnessAccountsApi, HarnessMcpApi, UiApi, SearchApi, ReviewApi, ProjectToolsApi, InterruptedApi, DictationApi, GithubApi, FilesApi, SyncApi, ShareApi, RuntimeApi, IncognitoApi, PeersApi, RunaApi, SidebarApi, BuddyApi {
   'app.info': () => AppInfo
   'update.state': () => UpdateState
   'update.check': () => UpdateState

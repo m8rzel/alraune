@@ -392,6 +392,8 @@ export type UiEvent =
   /** Swipe gesture or mouse buttons back/forward – only to the affected window */
   | { type: 'nav.step'; dir: -1 | 1 }
   | { type: 'devices.updated' }
+  /** Desk buddy connected, gone, paired or switched on or off (src/main/buddy/) */
+  | { type: 'buddy.updated' }
   /** Projects or chats of another computer appeared, changed or are gone (src/main/handoff/peers.ts), only to the windows */
   | { type: 'peers.updated' }
   /** Simulator of a thread opened, closed or changed (src/main/simulator) */
