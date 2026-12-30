@@ -1,6 +1,7 @@
 // Line protocol between Alraune and the desk buddy (buddy/PROTOCOL.md). One JSON object per line over USB serial.
 // Without Electron and database, so that it can be tested; the device side is buddy/firmware/lib/buddy/session.cpp;
 // tests/buddy-firmware.test.ts runs both against each other, tests/buddy-vectors.json pins the calculations.
+import { ICON_MAX, ICON_MIN } from './look'
 import { createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 
 export const BUDDY_PROTOCOL = 1
@@ -13,8 +14,12 @@ export type ThreadMark = 'wait' | 'run' | 'done' | 'fail'
 /** Messages to the device after the handshake. Only short texts for the display. */
 export type ToDevice =
   | { t: 'state'; lang: 'de' | 'en'; now: string; mood: Mood; run: number; wait: number; done: number; threads: { m: ThreadMark; t: string }[] }
-  | { t: 'limits'; rows: { a: string; n: string; w: { l: string; left: number | null; at: string }[] }[] }
-  | { t: 'projects'; list: { k: string; n: string }[] }
+  /** left = percent still free (not used up); o = time of the reading, only if it is older. */
+  | { t: 'limits'; rows: { a: string; n: string; o?: string; w: { l: string; left: number | null; at: string }[] }[] }
+  /** Only for devices that ask for icons (hello.icons): c/f = colours of the initials, i = name of the icon. */
+  | { t: 'projects'; list: { k: string; n: string; c?: string; f?: string; i?: string }[] }
+  /** Finished icon, RGB565 as base64; without d there is none. Only ever sent on request. */
+  | { t: 'icon'; i: string; d?: string }
   /** ro = only shown, "confirm on the Mac". more = further open cards behind this one. */
   | { t: 'card'; k: string; perm: boolean; title: string; text: string; ro: boolean; opts: { k: string; l: string }[]; more: number }
   | { t: 'nocard' }
@@ -29,6 +34,8 @@ export type FromDevice =
   | { t: 'later'; k: string }
   /** Show the cards put off with "later" again. */
   | { t: 'cards' }
+  /** The device does not have this icon yet. It asks for one at a time, when it has nothing better to do. */
+  | { t: 'icon'; i: string }
   | { t: 'talk'; p: string }
   | { t: 'audio'; d: Buffer }
   | { t: 'talk_end' }
@@ -39,7 +46,7 @@ export type FromDevice =
 /** Messages before and during the handshake; they carry no content and are not trusted. */
 export type Handshake =
   | { t: 'boot' }
-  | { t: 'hello'; v: number; id: string; fw: string; board: string; paired: boolean; nh: string; nd: string; p: string; mic: boolean }
+  | { t: 'hello'; v: number; id: string; fw: string; board: string; paired: boolean; nh: string; nd: string; p: string; mic: boolean; /** Edge length in pixels; missing = this device shows no icons (firmware before 1.1). */ icons?: number }
   | { t: 'pair_code'; c: string }
   | { t: 'paired'; p: string }
 
@@ -127,7 +134,7 @@ export function parseLine(line: string): Envelope | Handshake | null {
       return { t: 'boot' }
     case 'hello':
       if (typeof o.v !== 'number' || !isStr(o.id, /^[0-9a-f]{12}$/) || !isStr(o.nh, HEX(32)) || !isStr(o.nd, HEX(32)) || !isStr(o.fw, /^[0-9A-Za-z.-]{1,20}$/) || !isStr(o.board, /^[0-9a-z_-]{1,20}$/)) return null
-      return { t: 'hello', v: o.v, id: o.id, fw: o.fw, board: o.board, paired: o.paired === true, nh: o.nh, nd: o.nd, p: isStr(o.p, HEX(64)) ? o.p : '', mic: o.mic === true }
+      return { t: 'hello', v: o.v, id: o.id, fw: o.fw, board: o.board, paired: o.paired === true, nh: o.nh, nd: o.nd, p: isStr(o.p, HEX(64)) ? o.p : '', mic: o.mic === true, ...(Number.isInteger(o.icons) && Number(o.icons) >= ICON_MIN && Number(o.icons) <= ICON_MAX ? { icons: Number(o.icons) } : {}) }
     case 'pair_code':
       return isStr(o.c, HEX(64)) ? { t: 'pair_code', c: o.c } : null
     case 'paired':
@@ -146,6 +153,8 @@ export function parseBody(v: unknown): FromDevice | null {
       return isStr(o.k, KEY) && isStr(o.o, KEY) ? { t: 'answer', k: o.k, o: o.o } : null
     case 'later':
       return isStr(o.k, KEY) ? { t: 'later', k: o.k } : null
+    case 'icon':
+      return isStr(o.i, HEX(16)) ? { t: 'icon', i: o.i } : null
     case 'talk':
       return isStr(o.p, KEY) ? { t: 'talk', p: o.p } : null
     case 'audio': {

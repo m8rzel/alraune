@@ -124,6 +124,21 @@ process.stdin.on('data', (d) => (n += d.length)).on('end', () => {
     await frame('home')
 
     await device.tap(210, 295 + more)
+    // An own logo goes through the real image code of Electron; the project is the first tile, 104 … 136 of 240 units
+    await inv('projects.setIcon', p.id, await w.evaluate(() => {
+      const c = Object.assign(document.createElement('canvas'), { width: 64, height: 64 })
+      const g = c.getContext('2d')
+      g.fillStyle = '#ff0000'
+      g.fillRect(0, 0, 64, 64)
+      return c.toDataURL('image/png')
+    }))
+    const red = async () => {
+      const f = await device.frame()
+      const v = f.readUInt16LE((Math.round((58 * device.size.width) / 240) * device.size.width + device.size.width / 2) * 2)
+      return v >> 11 > 28 && (v & 0x7ff) === 0
+    }
+    check('the logo of the project is on the display', !!(await until(red)), toDevice.join('').length)
+    await frame('logo')
     await device.tap(120, 158 + more / 2)
     await sleep(900)
     await frame('listen')

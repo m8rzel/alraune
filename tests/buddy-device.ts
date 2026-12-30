@@ -14,7 +14,7 @@ export class FakeBuddy {
   private nd = ''
   private signer: Signer | null = null
 
-  constructor(private readonly o: { id?: string; key?: string; version?: number; mic?: boolean } = {}) {
+  constructor(private readonly o: { id?: string; key?: string; version?: number; mic?: boolean; /** Edge of its icons; missing = firmware before 1.1 */ icons?: number } = {}) {
     this.id = o.id ?? 'a0b1c2d3e4f5'
     this.key = o.key ?? null
   }
@@ -43,7 +43,7 @@ export class FakeBuddy {
       this.nh = m.nh
       this.nd = newNonce()
       this.signer = null
-      this.send({ t: 'hello', v: this.o.version ?? 1, id: this.id, fw: '1.0.0', board: 'test', paired: !!this.key, nh: this.nh, nd: this.nd, p: this.key ? proofs.device(this.key, this.nh, this.nd) : '', mic: this.o.mic ?? true })
+      this.send({ t: 'hello', v: this.o.version ?? 1, id: this.id, fw: '1.0.0', board: 'test', paired: !!this.key, nh: this.nh, nd: this.nd, p: this.key ? proofs.device(this.key, this.nh, this.nd) : '', mic: this.o.mic ?? true, icons: this.o.icons })
     } else if (m.t === 'auth' && this.key && m.p === proofs.host(this.key, this.nh, this.nd)) {
       this.signer = new Signer(proofs.session(this.key, this.nh, this.nd), 'd')
     } else if (m.t === 'pair') {

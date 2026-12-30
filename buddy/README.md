@@ -1,7 +1,7 @@
 # Desk buddy
 
 A small display on the USB cable: shows which threads run, wait or are done, lights up when a question is open, answers ordinary
-cards by touch, shows the limits of Claude Code and Codex and takes spoken tasks. No Wi-Fi, no Bluetooth.
+cards by touch, shows how much of the limits of Claude Code and Codex is left and takes spoken tasks for the project you pick by its icon. No Wi-Fi, no Bluetooth.
 
 | Board | Build target | State |
 |---|---|---|
@@ -51,6 +51,7 @@ Settings → Devices → Desk buddy: switch on, "Pair", type in the six digits f
 
     cd buddy/firmware && pio run -e sim && cd ../..
     node buddy/sim/viewer.mjs --demo                 # http://127.0.0.1:4790, made-up content (--small: the 2.8" display)
+    node buddy/sim/pictures.mjs /tmp/buddy.png limits,talk,chosen   # pictures without a window (--small as well)
     node buddy/sim/viewer.mjs --socket /tmp/buddy    # for a test instance of the app:
     LEITSTAND_TEST=1 LEITSTAND_DATA_DIR=/tmp/x LEITSTAND_BUDDY_SOCKET=/tmp/buddy npx electron .
 

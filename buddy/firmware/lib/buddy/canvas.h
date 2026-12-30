@@ -40,6 +40,8 @@ class Canvas {
   void ring(float x, float y, float r, float line, Color c, float alpha = 1);
   /** Line with round ends, r0 thick at the start and r1 at the end. */
   void taper(float x0, float y0, float r0, float x1, float y1, float r1, Color c);
+  /** Finished pixels, w x h of them (not units), top left corner at pixel x, y. alpha < 1 lets the background through. */
+  void image(int x, int y, int w, int h, const uint16_t* data, float alpha = 1);
   /** Arc (degrees, clockwise from the right) with round ends. */
   void arc(float x, float y, float r, float line, float from, float to, Color c);
   /** Pointed leaf from its base in a direction (degrees, 0 = up, clockwise). */

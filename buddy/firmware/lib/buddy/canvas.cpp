@@ -54,6 +54,19 @@ void Canvas::blend(int x, int y, Color c, float a) {
   p = pack(Color(nr) << 16 | Color(ng) << 8 | Color(nb));
 }
 
+void Canvas::image(int x, int y, int w, int h, const uint16_t* data, float alpha) {
+  const int l = std::max(0, -x), r = std::min(w, PW - x);
+  if (l >= r) return;
+  for (int j = std::max(0, top_ - y); j < std::min(h, bottom_ - y); j++) {
+    const uint16_t* from = data + j * w;
+    if (alpha >= 1) {
+      std::copy(from + l, from + r, px_ + (y + j) * PW + x + l);
+      continue;
+    }
+    for (int i = l; i < r; i++) blend(x + i, y + j, Color(from[i] >> 11) << 19 | Color(from[i] >> 5 & 63) << 10 | Color(from[i] & 31) << 3, alpha);
+  }
+}
+
 void Canvas::rect(int x, int y, int w, int h, Color c) {
   const uint16_t v = pack(c);
   const auto edge = [](int u) { return int(std::lround(u * kScale)); };

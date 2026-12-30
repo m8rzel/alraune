@@ -2,6 +2,7 @@
 import type { HarnessQuota } from '@shared/api/phase2'
 import { localeTag, t } from '@shared/i18n'
 import { HARNESS_INITIALS, HARNESS_LABELS, INBOX_PROJECT_ID, type HarnessId, type Thread } from '@shared/types'
+import { newestFirst, sortPinned } from '@shared/sidebar-order'
 import { getRepo } from '../context'
 import { accountLabel } from '../harness/accounts'
 import { MAIN_ACCOUNT } from '@shared/api/harness-accounts'
@@ -48,15 +49,20 @@ export function threadOverview(now = Date.now(), asking: string[] = []): ThreadO
   }
 }
 
-/** Reset time as short as possible: "14:30" today, otherwise "Fr 14:30". */
-export function resetText(iso: string | null, now = Date.now()): string {
-  const at = iso ? Date.parse(iso) : NaN
-  if (!Number.isFinite(at) || at <= now) return ''
+/** As short as possible: "14:30" today, "Fr 14:30" within six days, otherwise "04.01.". */
+function dayTime(iso: string, now: number): string {
+  const at = Date.parse(iso)
   const time = new Date(at).toLocaleTimeString(localeTag(), { hour: '2-digit', minute: '2-digit', hour12: false })
   if (new Date(at).toDateString() === new Date(now).toDateString()) return time
-  if (at - now > 6 * DAY_MS) return new Date(at).toLocaleDateString(localeTag(), { day: '2-digit', month: '2-digit' })
+  if (Math.abs(at - now) > 6 * DAY_MS) return new Date(at).toLocaleDateString(localeTag(), { day: '2-digit', month: '2-digit' })
   return `${new Date(at).toLocaleDateString(localeTag(), { weekday: 'short' })} ${time}`
 }
+
+/** Reset time; empty once it has passed. */
+export const resetText = (iso: string | null, now = Date.now()): string => (iso && Date.parse(iso) > now ? dayTime(iso, now) : '')
+
+/** Levels only arrive with a run; from this age on the display says when they were read. */
+const OLD_READING_MS = 60 * 60 * 1000
 
 /** "5 Stunden" → "5 h", "7 Tage" → "7 d" (the labels are stored in German, quota/parse.ts). */
 const windowText = (label: string): string => shortText(label.replace(/ (Stunden|Stunde)$/, ' h').replace(/ (Tage|Tag)$/, ' d').replace(/ Minuten$/, ' min'), 10)
@@ -81,18 +87,31 @@ export function limitRows(quotas: HarnessQuota[], now = Date.now()): Extract<ToD
         const blocked = { l: t('Limit'), left: 0, at: resetText(a.limitedUntil, now) }
         if (!w.some((x) => x.left === 0)) w.splice(w.length > 1 ? 1 : w.length, 1, blocked)
       }
-      out.push({ a: HARNESS_INITIALS[q.harness], n: shortText(name, 22), w })
+      const old = a.observedAt !== null && now - Date.parse(a.observedAt) > OLD_READING_MS
+      out.push({ a: HARNESS_INITIALS[q.harness], n: shortText(name, 22), ...(old && w.length ? { o: dayTime(a.observedAt!, now) } : {}), w })
     })
   }
   return out.slice(0, LIMIT_ROWS)
 }
 
-/** Projects a task can be spoken into: this Mac's, pinned first, then by last activity. */
-export function talkProjects(): { id: string; name: string }[] {
-  return getRepo()
+/** What only the window and Runa know about the order; ipc.ts collects it. */
+export interface ProjectOrder {
+  /** Own order of the pinned projects. */
+  order: string[]
+  /** Projects with a task for Runa. */
+  tasked: string[]
+}
+
+const TALK_PROJECTS = 20
+
+/** Projects a task can be spoken into, in the order of the sidebar: with a task, pinned, then by last activity. */
+export function talkProjects({ order, tasked }: ProjectOrder = { order: [], tasked: [] }): { id: string; name: string; color: string }[] {
+  const list = getRepo()
     .listProjects()
     .filter((p) => p.id !== INBOX_PROJECT_ID && !p.archived && !p.lockedByDevice)
-    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt.localeCompare(a.updatedAt))
-    .slice(0, 12)
-    .map((p) => ({ id: p.id, name: shortText(p.name, 24) }))
+  const rest = list.filter((p) => !p.pinned)
+  const withTask = (p: { id: string }): boolean => tasked.includes(p.id)
+  return [...rest.filter(withTask), ...sortPinned(list, order), ...rest.filter((p) => !withTask(p)).sort(newestFirst)]
+    .slice(0, TALK_PROJECTS)
+    .map((p) => ({ id: p.id, name: shortText(p.name, 24), color: p.color }))
 }

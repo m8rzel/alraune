@@ -73,3 +73,6 @@ export function smallProjectImages(projectIds: string[]): Record<string, string>
   }
   return out
 }
+
+/** The project's own image as saved, null without one. */
+export const projectImage = (projectId: string): string | null => images().get(projectId)?.url ?? null

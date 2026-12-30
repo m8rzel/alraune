@@ -163,6 +163,97 @@ describe.for(['sim', 'sim240'])('Device core, %s', (target) => {
     expect(p.session.state).toBe('foreign')
   })
 
+  // Strip of projects on the tab for speaking; icons of plain colour, so that they are easy to tell apart
+  const NAMES = ['1', '2', '3', '4', '5', '6', '7', '8'].map((x) => x.repeat(16))
+  const list = NAMES.map((i, n) => ({ k: `p${n}`, n: `Projekt ${n}`, c: '203040', f: 'ffffff', i }))
+  const pixels = (s: { session: BuddySession }, value: number): string => Buffer.alloc(s.session.device!.icons! ** 2 * 2, value).toString('base64')
+  const asked = (s: { got: FromDevice[] }): string[] => s.got.flatMap((m) => (m.t === 'icon' ? [m.i] : []))
+  const openTalk = (s: Awaited<ReturnType<typeof connectTo>>): Promise<void> => s.device.tap(210, 295 + more)
+
+  it('asks for one icon at a time and keeps what it has', async () => {
+    const s = await connect()
+    await s.send({ t: 'projects', list })
+    await until(() => asked(s).length === 1)
+    await wait(300)
+    expect(asked(s)).toHaveLength(1)
+    for (let i = 0; i < NAMES.length; i++) {
+      await until(() => asked(s).length === i + 1)
+      await s.send({ t: 'icon', i: asked(s)[i], d: pixels(s, i * 20) })
+    }
+    expect([...asked(s)].sort()).toEqual(NAMES)
+    // Known ones are not asked for again, a changed one is
+    await s.send({ t: 'projects', list: list.map((p, i) => (i === 3 ? { ...p, i: '9'.repeat(16) } : p)) } as ToDevice)
+    await wait(300)
+    expect(asked(s)).toHaveLength(NAMES.length + 1)
+  })
+
+  it('a question comes first: no icons while a card is open', async () => {
+    const s = await connect()
+    await s.send(CARD)
+    await s.send({ t: 'projects', list })
+    await wait(300)
+    expect(asked(s)).toEqual([])
+    await s.device.tap(...ALLOW)
+    await s.send({ t: 'nocard' })
+    await until(() => asked(s).length === 1)
+    expect(s.got[0]).toEqual({ t: 'answer', k: 'karte1', o: 'ja' })
+  })
+
+  it('draws the icon once it is there, and initials without one or with an unusable one', async () => {
+    const s = await connect()
+    await openTalk(s)
+    await s.send({ t: 'projects', list: [list[0]] })
+    await until(() => asked(s).length === 1)
+    const letters = await s.device.frame()
+    await s.send({ t: 'icon', i: asked(s)[0], d: 'AAAA' })
+    expect((await s.device.frame()).equals(letters)).toBe(true)
+    const t = await connect()
+    await openTalk(t)
+    await t.send({ t: 'projects', list: [list[0]] })
+    await until(() => asked(t).length === 1)
+    await t.send({ t: 'icon', i: asked(t)[0], d: pixels(t, 0xff) })
+    expect((await t.device.frame()).equals(letters)).toBe(false)
+  })
+
+  it('the strip stays where it was slid to when the list comes again', async () => {
+    const s = await connect()
+    await openTalk(s)
+    const plain = Array.from({ length: 12 }, (_, i) => ({ k: `p${i}`, n: `Projekt ${i}`, c: '203040', f: 'ffffff' }))
+    await s.send({ t: 'projects', list: plain })
+    const start = await s.device.frame()
+    s.device.touch('down', 200, 58)
+    for (let i = 1; i <= 8; i++) s.device.touch('move', 200 - i * 20, 58)
+    s.device.touch('up', 40, 58)
+    const slid = await s.device.frame()
+    expect(slid.equals(start)).toBe(false)
+    await s.send({ t: 'projects', list: plain })
+    expect((await s.device.frame()).equals(slid)).toBe(true)
+    // The chosen one was in view and moves to the front: the strip follows, as if it had been there from the start
+    await s.device.tap(120, 58)
+    const chosen = await s.device.frame()
+    await s.send({ t: 'projects', list: [...plain].reverse() })
+    await s.send({ t: 'projects', list: plain })
+    expect((await s.device.frame()).equals(chosen)).toBe(true)
+    // Shorter now: back to where there are tiles
+    await s.send({ t: 'projects', list: plain.slice(0, 3) })
+    const few = await s.device.frame()
+    const fresh = await connect()
+    await openTalk(fresh)
+    await fresh.send({ t: 'projects', list: plain.slice(0, 3) })
+    expect((await fresh.device.frame()).equals(few)).toBe(true)
+  })
+
+  it('an app without icons (0.1.139): initials, no requests, speaking works', async () => {
+    const s = await connect()
+    await openTalk(s)
+    await s.send({ t: 'projects', list: [{ k: 'p0', n: 'Webshop' }, { k: 'p1', n: 'Verein' }] })
+    await wait(300)
+    expect(asked(s)).toEqual([])
+    await s.device.tap(120, 158 + more / 2)
+    await wait()
+    expect(s.got.find((m) => m.t === 'talk')).toEqual({ t: 'talk', p: 'p0' })
+  })
+
   it('records only while speaking and sends the text only after the tap on "send"', async () => {
     const s = await connect()
     await s.send({ t: 'projects', list: [{ k: 'p1', n: 'Demo' }] })

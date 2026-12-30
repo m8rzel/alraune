@@ -14,11 +14,12 @@ import { defaultPermissions } from '../permissions/rules'
 import { permissionContext } from '../permissions/store'
 import { listQuotas } from '../quota/service'
 import { answerDecision, isWaitedFor } from '../services/decisions'
+import { drawIcon, lookOf, type Bitmap, type LookSource } from './look'
 import { cardView, fingerprint, type CardView } from './cards'
 import type { Port, UsbPort } from './port'
 import { newHandle, type FromDevice, type Mood, type ToDevice } from './protocol'
 import { BuddySession, type LinkState } from './session'
-import { limitRows, talkProjects, threadOverview } from './state'
+import { limitRows, talkProjects, threadOverview, type ProjectOrder } from './state'
 import { deviceText } from './text'
 
 const ENABLED_KEY = 'buddy.enabled'
@@ -47,6 +48,15 @@ export interface BuddyDeps {
   locked: () => boolean
   startVoice: (source: 'device' | 'mac', onEvent: (e: DictationEvent) => void) => VoiceInput
   sendToCoordinator: (projectId: string, text: string) => void
+  /** Order, chosen symbols and versions of the own images as in the sidebar. */
+  sidebar: () => SidebarLook
+  /** The project's own image, scaled to fit into a square of this edge length. */
+  projectImage: (projectId: string, edge: number) => Bitmap | null
+}
+
+export interface SidebarLook extends ProjectOrder {
+  symbols: Record<string, string>
+  images: Record<string, string>
 }
 
 const TICK_MS = 5000
@@ -61,6 +71,9 @@ const VOICE_CONFIRM_MS = 120_000
 const VOICE_TEXT = 700
 const CHEER_MS = 8000
 const IDLE_MS = 5 * 60_000
+
+/** One icon is asked for at most this often per connection: once, and again after it got lost. */
+const ICON_TRIES = 3
 
 /** The strictest view of a command, whatever the user allowed for themselves. */
 export function strictCheck(d: Decision, command: string): PermissionCheck {
@@ -106,6 +119,11 @@ export class BuddyService {
   private readonly later = new Set<string>()
   private readonly projectHandles = new Map<string, string>()
   private voice: Voice | null = null
+  /** Kept until something in the sidebar changes: the display is refreshed far more often. */
+  private sidebarLook: SidebarLook | null = null
+  /** Icons the device may ask for right now, by their name. */
+  private readonly icons = new Map<string, { source: LookSource; projectId: string }>()
+  private readonly iconTries = new Map<string, number>()
   private searching = false
 
   constructor(private readonly deps: BuddyDeps) {}
@@ -252,6 +270,10 @@ export class BuddyService {
     this.shown = null
     this.limitsAt = 0
     this.projectHandles.clear()
+    this.icons.clear()
+    this.iconTries.clear()
+    // Changes go unnoticed while the buddy is switched off
+    this.sidebarLook = null
     this.endVoice()
   }
 
@@ -314,7 +336,8 @@ export class BuddyService {
 
   private readonly onUi = (e: UiEvent): void => {
     if (e.type === 'harness.updated') this.limitsAt = Math.min(this.limitsAt, Date.now() - LIMITS_MS + 10_000)
-    if (['thread.updated', 'decision.updated', 'projects.changed', 'project.updated', 'harness.updated'].includes(e.type)) this.pushSoon()
+    if (['sidebar.updated', 'projects.changed', 'project.updated', 'runa.updated'].includes(e.type)) this.sidebarLook = null
+    if (['thread.updated', 'decision.updated', 'projects.changed', 'project.updated', 'harness.updated', 'sidebar.updated', 'runa.updated'].includes(e.type)) this.pushSoon()
   }
 
   private readonly onFinished = (e: { status?: string }): void => {
@@ -358,6 +381,7 @@ export class BuddyService {
       // Ends a recording on the device and takes a spoken text off the display
       this.sendIfNew({ t: 'voice', phase: 'idle' })
       this.sendIfNew({ t: 'projects', list: [] })
+      this.icons.clear()
       this.sendIfNew({ t: 'limits', rows: [] })
       this.limitsAt = 0
       this.sendIfNew({ t: 'state', lang: getLocale(), now: clock, mood: 'sleep', run: 0, wait: 0, done: 0, threads: [] })
@@ -366,7 +390,7 @@ export class BuddyService {
       this.pushCard()
       const o = threadOverview(now, this.openCards().filter((d) => !d.threadId).map((d) => getRepo().getProject(d.projectId)?.name ?? ''))
       this.sendIfNew({ t: 'state', lang: getLocale(), now: clock, mood: this.mood(o), ...o })
-      this.sendIfNew({ t: 'projects', list: talkProjects().map((p) => ({ k: this.projectHandle(p.id), n: p.name })) })
+      this.sendIfNew({ t: 'projects', list: this.projectList() })
       if (now - this.limitsAt >= LIMITS_MS) {
         this.limitsAt = now
         this.sendIfNew({ t: 'limits', rows: limitRows(listQuotas(), now) })
@@ -376,6 +400,40 @@ export class BuddyService {
       this.pingAt = now
       this.session.send({ t: 'ping' })
     }
+  }
+
+  private projects(): ReturnType<typeof talkProjects> {
+    this.sidebarLook ??= this.deps.sidebar()
+    return talkProjects(this.sidebarLook)
+  }
+
+  private projectList(): Extract<ToDevice, { t: 'projects' }>['list'] {
+    const edge = this.session?.device?.icons
+    this.icons.clear()
+    return this.projects().map((p) => {
+      const entry = { k: this.projectHandle(p.id), n: p.name }
+      if (!edge) return entry
+      const source: LookSource = { symbol: this.sidebarLook?.symbols[p.id], image: this.sidebarLook?.images[p.id], color: p.color }
+      const look = lookOf(source, edge)
+      if (look.icon) this.icons.set(look.icon, { source, projectId: p.id })
+      return { ...entry, c: look.bg, f: look.fg, ...(look.icon ? { i: look.icon } : {}) }
+    })
+  }
+
+  /** Answers a request for an icon that is in the list right now; anything else gets nothing. */
+  private sendIcon(name: string): void {
+    const icon = this.icons.get(name)
+    const edge = this.session?.device?.icons
+    const tries = this.iconTries.get(name) ?? 0
+    if (!icon || !edge || tries >= ICON_TRIES || this.deps.locked()) return
+    this.iconTries.set(name, tries + 1)
+    let pixels: Buffer | null = null
+    try {
+      pixels = drawIcon(icon.source, edge, (e) => this.deps.projectImage(icon.projectId, e))
+    } catch (err) {
+      console.warn('[buddy] project icon:', (err as Error).message)
+    }
+    this.session?.send({ t: 'icon', i: name, ...(pixels ? { d: pixels.toString('base64') } : {}) })
   }
 
   private projectHandle(id: string): string {
@@ -486,7 +544,7 @@ export class BuddyService {
     this.endVoice()
     if (this.deps.locked()) return this.voiceError(t('Unlock the Mac first'))
     const id = [...this.projectHandles].find(([, h]) => h === projectHandle)?.[0]
-    const project = id ? talkProjects().find((p) => p.id === id) : undefined
+    const project = id ? this.projects().find((p) => p.id === id) : undefined
     if (!project) return this.voiceError(t('Project not found'))
     const v: Voice = { projectId: project.id, name: project.name, input: null, bytes: 0, text: '', handle: null, timer: null }
     this.voice = v
@@ -534,7 +592,7 @@ export class BuddyService {
     if (!v?.handle || v.handle !== k) return this.voiceError(t('This text is no longer current'))
     this.endVoice()
     try {
-      if (!talkProjects().some((p) => p.id === v.projectId)) throw new Error(t('Project not found'))
+      if (!this.projects().some((p) => p.id === v.projectId)) throw new Error(t('Project not found'))
       this.deps.sendToCoordinator(v.projectId, v.text)
       getRepo().addEvent('buddy.spoken', { length: v.text.length }, v.projectId)
       this.session?.send({ t: 'voice', phase: 'sent', n: v.name })
@@ -563,6 +621,8 @@ export class BuddyService {
         // Waiting for something the display does not get as a card
         if (!this.shown) this.result('', false, this.deps.locked() ? t('Unlock the Mac first') : t('Please confirm on the Mac'))
         return
+      case 'icon':
+        return this.sendIcon(m.i)
       case 'talk':
         return this.startTalking(m.p)
       case 'audio': {

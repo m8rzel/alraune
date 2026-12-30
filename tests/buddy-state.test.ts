@@ -35,6 +35,13 @@ describe('Limits on the display', () => {
     expect(limitRows([quota({ harness: 'codex', status: 'limited', limitedUntil: at(1) })], NOW)[0].w).toEqual([expect.objectContaining({ left: 0, at: '13:00' })])
   })
 
+  it('says when a level was read, once it is no longer fresh', () => {
+    const windows = [{ label: '7 Tage', usedPercent: 1, resetsAt: at(48) }]
+    expect(limitRows([quota({ windows, observedAt: at(-0.5) })], NOW)[0]).not.toHaveProperty('o')
+    expect(limitRows([quota({ windows, observedAt: at(-2) })], NOW)[0].o).toBe('10:00')
+    expect(limitRows([quota({ windows, observedAt: at(-25) })], NOW)[0].o).toMatch(/^\S+ 11:00$/)
+  })
+
   it('writes times today, this week and later', () => {
     expect(resetText(at(1), NOW)).toBe('13:00')
     expect(resetText(at(24), NOW)).toMatch(/^\S+ 12:00$/)

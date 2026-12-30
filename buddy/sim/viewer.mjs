@@ -29,7 +29,8 @@ if (o.demo) {
     if (m.t === 'cards') session.send(DEMO.question)
   })
   const mood = (m, x = {}) => () => {
-    for (const k of ['projects', 'limits']) session.send(DEMO[k])
+    session.showProjects()
+    session.send(DEMO.limits)
     session.send({ ...DEMO.state, mood: m, ...x })
   }
   Object.assign(scenes, {

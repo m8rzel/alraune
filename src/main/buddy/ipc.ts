@@ -1,16 +1,25 @@
 // IPC of the desk buddy and what its service needs from Electron: lock screen, dictation, coordinator.
-import { app, powerMonitor } from 'electron'
+import { app, nativeImage, powerMonitor } from 'electron'
 import { sendChat } from '../coordinator/coordinator'
 import { VIA_BUDDY } from '../coordinator/turn-origin'
 import { startVoiceInput } from '../dictation/ipc'
 import { handle } from '../ipc/handle'
+import { projectImage, sidebarView } from '../projects/sidebar'
 import { noteUserMessage } from '../runa/service'
+import { listMandates } from '../runa/store'
 import { registerStarter } from '../services/startup'
 import { listPorts, openPort } from './port'
 import { BuddyService } from './service'
 
 let service: BuddyService | null = null
 let locked = false
+
+/** An image from a cloned repo can be a small file and still unpack to gigabytes; the size is in the header of a PNG. */
+function tooLarge(url: string): boolean {
+  const head = Buffer.from(url.slice(url.indexOf(',') + 1, url.indexOf(',') + 45), 'base64')
+  return head.toString('latin1', 1, 4) === 'PNG' && head.length >= 24 && head.readUInt32BE(16) * head.readUInt32BE(20) > MAX_PIXELS
+}
+const MAX_PIXELS = 4096 * 4096
 
 export function registerBuddyIpc(): void {
   // Test instance: a simulator behind a Unix socket instead of USB (buddy/sim/viewer.mjs --socket)
@@ -24,6 +33,20 @@ export function registerBuddyIpc(): void {
     sendToCoordinator: (projectId, text) => {
       noteUserMessage(projectId)
       sendChat(projectId, text, VIA_BUDDY)
+    },
+    sidebar: () => {
+      const { order, symbols, images } = sidebarView()
+      return { order, symbols, images, tasked: listMandates().map((m) => m.projectId) }
+    },
+    projectImage: (projectId, edge) => {
+      const url = projectImage(projectId)
+      if (!url || tooLarge(url)) return null
+      const img = nativeImage.createFromDataURL(url)
+      const size = img.getSize()
+      const scale = edge / Math.max(size.width, size.height)
+      if (!Number.isFinite(scale)) return null
+      const [width, height] = [size.width, size.height].map((n) => Math.max(1, Math.round(n * scale)))
+      return { width, height, data: img.resize({ width, height, quality: 'best' }).toBitmap({ scaleFactor: 1 }) }
     }
   }))
   handle('buddy.status', () => s.status())

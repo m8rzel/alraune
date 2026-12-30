@@ -12,6 +12,8 @@ constexpr size_t kMaxLine = 6000;
 /** Nothing valid from the Mac for this long: the connection is gone and everything shown is cleared. */
 constexpr uint32_t kSilenceMs = 40000;
 constexpr uint32_t kCodeMs = 120000;
+/** Edge of a project icon in pixels; the Mac sends them in exactly this size. */
+constexpr int kIconEdge = BUDDY_WIDTH * 32 / 240;
 
 /** What differs between board and simulator. */
 struct Platform {

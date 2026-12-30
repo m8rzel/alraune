@@ -4,8 +4,9 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DictationEvent } from '../src/shared/api/dictation'
 import type { DecisionOption } from '../src/shared/types'
-import { BuddyService, MIN_CARD_MS, type BuddyDeps } from '../src/main/buddy/service'
+import { BuddyService, MIN_CARD_MS, type BuddyDeps, type SidebarLook } from '../src/main/buddy/service'
 import type { ToDevice } from '../src/main/buddy/protocol'
+import { emitUi } from '../src/main/bus'
 import { getRepo, initContext } from '../src/main/context'
 import { coordinatorToolDefs } from '../src/main/coordinator/tools'
 import { beginTurnOrigin, endTurnOrigin, queueTurnOrigin, VIA_BUDDY } from '../src/main/coordinator/turn-origin'
@@ -24,6 +25,8 @@ let device: FakeBuddy
 let opened: string[]
 let ports: { path: string; serial: string }[]
 let locked: boolean
+let look: SidebarLook
+let imagesRead: string[]
 let sent: [string, string][]
 let voice: { source: string; emit: (e: DictationEvent) => void; pcm: Buffer[]; stopped: boolean; killed: boolean } | null
 
@@ -36,6 +39,8 @@ beforeEach(() => {
   opened = []
   ports = [{ path: '/dev/cu.usbmodem101', serial: SERIAL }]
   locked = false
+  look = { order: [], tasked: [], symbols: {}, images: {} }
+  imagesRead = []
   sent = []
   voice = null
   const deps: BuddyDeps = {
@@ -47,6 +52,8 @@ beforeEach(() => {
       return { write: (l) => device.receive(l), close: on.close }
     },
     locked: () => locked,
+    sidebar: () => look,
+    projectImage: (id, edge) => (imagesRead.push(id), { width: edge, height: edge, data: Buffer.alloc(edge * edge * 4, 255) }),
     startVoice: (source, emit) => {
       const v = (voice = { source, emit, pcm: [] as Buffer[], stopped: false as boolean, killed: false as boolean })
       return { push: (b) => void v.pcm.push(b), stop: () => void (v.stopped = true), kill: () => void (v.killed = true) }
@@ -62,13 +69,13 @@ afterEach(() => {
 })
 
 const settle = async (ms = 0): Promise<void> => void (await vi.advanceTimersByTimeAsync(ms))
-async function connect(): Promise<void> {
+async function connect(keep = false): Promise<void> {
   service.setEnabled(true)
   await settle()
   await service.pair(SERIAL)
   service.enterCode(device.code)
   expect(service.status().link).toBe('connected')
-  device.got = []
+  if (!keep) device.got = []
 }
 const last = <T extends ToDevice['t']>(kind: T): Extract<ToDevice, { t: T }> | undefined => device.got.filter((m) => m.t === kind).at(-1) as never
 const card = (): Card => last('card')!
@@ -223,6 +230,91 @@ describe('What the display gets', () => {
     await settle(MIN_CARD_MS)
     device.say({ t: 'answer', k: c.k, o: c.opts[0].k })
     expect(status(id)).toBe('open')
+  })
+})
+
+describe('Project icons', () => {
+  const projects = () => last('projects')!.list
+  const icons = () => device.got.filter((m) => m.t === 'icon')
+
+  it('firmware without icons gets the plain list as before', async () => {
+    look.images = { [projectId]: 'v1' }
+    await connect(true)
+    await settle(6000)
+    expect(projects()).toEqual([{ k: expect.any(String), n: 'Demo' }])
+    device.say({ t: 'icon', i: '0123456789abcdef' })
+    expect(icons()).toEqual([])
+  })
+
+  it('sends an icon only on request and only one from the list', async () => {
+    device = new FakeBuddy({ icons: 32 })
+    look.images = { [projectId]: 'v1' }
+    await connect(true)
+    await settle(6000)
+    const name = projects()[0].i!
+    expect(icons()).toEqual([])
+    expect(imagesRead).toEqual([])
+    device.say({ t: 'icon', i: '0123456789abcdef' })
+    expect(icons()).toEqual([])
+    device.say({ t: 'icon', i: name })
+    expect(icons()).toEqual([{ t: 'icon', i: name, d: expect.any(String) }])
+    expect(Buffer.from(icons()[0].d as string, 'base64')).toHaveLength(32 * 32 * 2)
+    // A device that asks on and on does not keep the Mac busy
+    for (let i = 0; i < 10; i++) device.say({ t: 'icon', i: name })
+    expect(icons()).toHaveLength(3)
+  })
+
+  it('a changed logo gets a new name, everything else keeps its own', async () => {
+    device = new FakeBuddy({ icons: 32 })
+    const other = getRepo().createProject({ name: 'Zwei', path: '/tmp/zwei' }).id
+    look = { ...look, symbols: { [other]: 'leaf' }, images: { [projectId]: 'v1' } }
+    await connect(true)
+    await settle(6000)
+    const before = Object.fromEntries(projects().map((p) => [p.n, p.i]))
+    look = { ...look, images: { [projectId]: 'v2' } }
+    emitUi({ type: 'sidebar.updated' } as never)
+    await settle(6000)
+    const after = Object.fromEntries(projects().map((p) => [p.n, p.i]))
+    expect(after.Zwei).toBe(before.Zwei)
+    expect(after.Demo).not.toBe(before.Demo)
+  })
+
+  it('a logo changed while the buddy was switched off is there afterwards', async () => {
+    device = new FakeBuddy({ icons: 32 })
+    look.images = { [projectId]: 'v1' }
+    await connect(true)
+    await settle(6000)
+    const before = projects()[0].i
+    service.setEnabled(false)
+    look = { ...look, images: { [projectId]: 'v2' } }
+    device.got = []
+    service.setEnabled(true)
+    await settle(12_000)
+    expect(projects()[0].i).not.toBe(before)
+  })
+
+  it('with the Mac locked there are no icons', async () => {
+    device = new FakeBuddy({ icons: 32 })
+    look.images = { [projectId]: 'v1' }
+    await connect(true)
+    await settle(6000)
+    const name = projects()[0].i!
+    locked = true
+    device.say({ t: 'icon', i: name })
+    expect(icons()).toEqual([])
+  })
+
+  it('lists projects in the order of the sidebar: with a task, pinned in their own order, then the rest', async () => {
+    const add = (name: string, pinned = false): string => {
+      const { id } = getRepo().createProject({ name, path: `/tmp/${name}` })
+      if (pinned) getRepo().updateProject(id, { pinned: true })
+      return id
+    }
+    const [a, b, task] = [add('A', true), add('B', true), add('Aufgabe')]
+    look = { ...look, order: [b, a], tasked: [task] }
+    await connect(true)
+    await settle(6000)
+    expect(projects().map((p) => p.n)).toEqual(['Aufgabe', 'B', 'A', 'Demo'])
   })
 })
 

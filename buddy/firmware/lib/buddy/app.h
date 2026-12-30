@@ -41,11 +41,20 @@ class App {
     int left;
   };
   struct Account {
-    std::string initials, name;
+    std::string initials, name, read;
     std::vector<Window> windows;
   };
   struct Named {
     std::string key, name;
+  };
+  struct Project {
+    std::string key, name, letters, icon;
+    Color bg, fg;
+  };
+  /** Place of one icon in pixels_, by the name of its content. */
+  struct Slot {
+    std::string icon;
+    uint32_t used = 0;
   };
   struct Card {
     std::string key, title, text;
@@ -58,13 +67,20 @@ class App {
     float x, y, w, h;
     int id;
   };
-  enum Id { kNone, kTab, kLater = 10, kProjectPrev, kProjectNext, kMic, kVoiceSend, kVoiceCancel, kVoiceOk, kOpenCards, kOption = 100 };
+  enum Id { kNone, kTab, kLater = 10, kMic, kVoiceSend, kVoiceCancel, kVoiceOk, kOpenCards, kProject = 40, kOption = 100 };
 
   void message(JsonDocument& m);
   void link(Link l);
   void forget();
   void release(int id);
   void simple(const char* type, const char* field = nullptr, const std::string& value = "");
+  void projects(JsonDocument& m);
+  void icon(JsonDocument& m);
+  void askForIcon();
+  const uint16_t* pixelsOf(const std::string& icon);
+  /** Moves the strip so that the chosen project is in the middle. */
+  void center();
+  bool chosenInView() const;
   void startTalking();
   void stopTalking();
   void silence();
@@ -78,6 +94,7 @@ class App {
   void drawThreads();
   void drawLimits();
   void drawTalk(float t);
+  void drawProjects(bool free);
   void drawCard(float t);
   void drawHeader(const std::string& title);
   void chevron(float x, float y, Color c);
@@ -98,7 +115,16 @@ class App {
   int run_ = 0, wait_ = 0, done_ = 0;
   std::vector<Row> threads_;
   std::vector<Account> limits_;
-  std::vector<Named> projects_;
+  std::vector<Project> projects_;
+  // Icons survive a lost connection (not a restart), so that only new ones are sent again. They are shown only together with
+  // the list of projects, which does not survive it
+  std::vector<Slot> slots_;
+  std::vector<uint16_t> pixels_;
+  std::vector<std::string> missing_;
+  std::string asked_;
+  uint32_t askedAt_ = 0, uses_ = 0;
+  float strip_ = 0, stripFrom_ = 0, stripMax_ = 0;
+  bool sliding_ = false;
   std::string project_;
   Card card_;
   std::string sentCard_;

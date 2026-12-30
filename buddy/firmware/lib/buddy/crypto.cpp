@@ -131,4 +131,23 @@ bool same(const std::string& a, const std::string& b) {
   for (size_t i = 0; i < a.size(); i++) diff |= uint8_t(a[i]) ^ uint8_t(b[i]);
   return diff == 0;
 }
+
+bool unbase64(const std::string& text, uint8_t* out, size_t n) {
+  if (text.size() != (n + 2) / 3 * 4) return false;
+  const auto value = [](char c) { return c >= 'A' && c <= 'Z' ? c - 'A' : c >= 'a' && c <= 'z' ? c - 'a' + 26 : c >= '0' && c <= '9' ? c - '0' + 52 : c == '+' ? 62 : c == '/' ? 63 : -1; };
+  uint32_t bits = 0;
+  int have = 0;
+  size_t at = 0;
+  for (size_t i = 0; i < text.size() && at < n; i++) {
+    const int v = value(text[i]);
+    if (v < 0) return false;
+    bits = bits << 6 | uint32_t(v);
+    have += 6;
+    if (have >= 8) {
+      have -= 8;
+      out[at++] = uint8_t(bits >> have);
+    }
+  }
+  return at == n;
+}
 }  // namespace buddy

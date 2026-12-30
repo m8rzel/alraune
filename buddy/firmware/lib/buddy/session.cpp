@@ -68,6 +68,7 @@ void Session::hello(JsonDocument& m) {
   a["nd"] = nd_;
   a["p"] = key_.empty() ? "" : proof(unhex(key_), "device");
   a["mic"] = platform_.mic;
+  a["icons"] = kIconEdge;
   raw(a);
   set(Link::Unpaired);
 }

@@ -1,5 +1,6 @@
 #include "app.h"
 
+#include "crypto.h"
 #include "palette.h"
 
 namespace buddy {
@@ -15,6 +16,47 @@ constexpr uint32_t kHoldMs = 450, kDimMs = 120000;
 std::string str(JsonVariantConst v, size_t max = 1200) {
   std::string s = v | "";
   return s.size() > max ? s.substr(0, max) : s;
+}
+/** Strip of projects: tile, distance from one to the next, top. All icons in memory at once. */
+constexpr int kTile = 32, kPitch = 43, kStripY = 42, kSlots = 24;
+constexpr size_t kIconPixels = size_t(kIconEdge) * kIconEdge;
+/** Colours without any from the Mac: the default colour of a project. */
+constexpr Color kTileBg = 0x342123, kTileInk = 0xD89893;
+
+Color color(JsonVariantConst v, Color fallback) {
+  const char* s = v | "";
+  if (!isHex(s, 6)) return fallback;
+  return Color(std::strtoul(s, nullptr, 16));
+}
+/** Like initials() in src/shared/sidebar-order.ts, for the letters the fonts have. */
+std::string initials(const std::string& name) {
+  std::vector<std::string> words;
+  bool in = false;
+  for (size_t i = 0; i < name.size();) {
+    const uint8_t a = name[i];
+    const size_t n = a < 0x80 ? 1 : a < 0xE0 ? 2 : a < 0xF0 ? 3 : 4;
+    std::string c = name.substr(i, n);
+    i += n;
+    bool letter = false;
+    if (n == 1) {
+      letter = (a >= '0' && a <= '9') || (a >= 'A' && a <= 'Z') || (a >= 'a' && a <= 'z');
+      if (a >= 'a' && a <= 'z') c[0] = char(a - 32);
+    } else if (n == 2 && a == 0xC3 && c.size() == 2) {
+      const uint8_t b = c[1];
+      letter = b != 0x97 && b != 0xB7;
+      if (b >= 0xA0 && b != 0xB7 && b != 0xBF) c[1] = char(b - 32);
+      if (b == 0x9F) c = "S";
+    }
+    if (letter && !in) words.push_back("");
+    in = letter;
+    // One spare byte marks where the first letter ends
+    if (letter && words.back().size() < 5) words.back() += c + (words.back().empty() ? "\x01" : "");
+  }
+  const auto cut = [](const std::string& w) { return w.find('\x01'); };
+  if (words.empty()) return "?";
+  if (words.size() > 1) return words[0].substr(0, cut(words[0])) + words[1].substr(0, cut(words[1]));
+  const std::string rest = words[0].substr(cut(words[0]) + 1);
+  return words[0].substr(0, cut(words[0])) + rest.substr(0, rest.empty() ? 0 : uint8_t(rest[0]) < 0x80 ? 1 : 2);
 }
 Color markColor(char m) { return m == 'w' ? kAmber : m == 'r' ? kGreen : m == 'f' ? kRed : kAccentText; }
 }  // namespace
@@ -60,8 +102,9 @@ void App::link(Link l) {
 }
 
 void App::message(JsonDocument& m) {
-  dirty_ = true;
   const std::string t = m["t"] | "";
+  // Icons arrive in the background: no new picture for them as long as none of them is on it
+  if (t != "icon") dirty_ = true;
   if (t == "state") {
     german_ = m["lang"] == "de";
     clock_ = str(m["now"], 5);
@@ -76,14 +119,14 @@ void App::message(JsonDocument& m) {
   } else if (t == "limits") {
     limits_.clear();
     for (JsonObjectConst r : m["rows"].as<JsonArrayConst>()) {
-      Account a{str(r["a"], 4), str(r["n"]), {}};
+      Account a{str(r["a"], 4), str(r["n"]), str(r["o"], 16), {}};
       for (JsonObjectConst w : r["w"].as<JsonArrayConst>()) a.windows.push_back({str(w["l"]), str(w["at"]), w["left"].is<int>() ? w["left"].as<int>() : -1});
       limits_.push_back(a);
     }
   } else if (t == "projects") {
-    projects_.clear();
-    for (JsonObjectConst r : m["list"].as<JsonArrayConst>()) projects_.push_back({str(r["k"], 16), str(r["n"])});
-    if (std::none_of(projects_.begin(), projects_.end(), [&](const Named& p) { return p.key == project_; })) project_ = projects_.empty() ? "" : projects_[0].key;
+    projects(m);
+  } else if (t == "icon") {
+    icon(m);
   } else if (t == "card") {
     Card c;
     c.key = str(m["k"], 16);
@@ -136,6 +179,86 @@ void App::simple(const char* type, const char* field, const std::string& value) 
   m["t"] = type;
   if (field) m[field] = value;
   session_.send(m);
+}
+
+// ---------- Projects ----------
+
+void App::projects(JsonDocument& m) {
+  std::vector<Project> list;
+  for (JsonObjectConst r : m["list"].as<JsonArrayConst>()) {
+    if (list.size() == kSlots) break;
+    const std::string name = str(r["n"]);
+    list.push_back({str(r["k"], 16), name, initials(name), str(r["i"], 16), color(r["c"], kTileBg), color(r["f"], kTileInk)});
+  }
+  // Tiles moved: a finger on one of them meant another project
+  if (pressed_ >= kProject && pressed_ < kOption) pressed_ = kNone;
+  const std::string before = project_;
+  const bool seen = chosenInView();
+  projects_ = list;
+  missing_.clear();
+  asked_.clear();
+  for (const auto& p : projects_)
+    if (!p.icon.empty() && !pixelsOf(p.icon) && std::find(missing_.begin(), missing_.end(), p.icon) == missing_.end()) missing_.push_back(p.icon);
+  if (std::none_of(projects_.begin(), projects_.end(), [&](const Project& p) { return p.key == project_; })) project_ = projects_.empty() ? "" : projects_[0].key;
+  // The order changes with every message in some project: whoever looks around in the strip keeps the place
+  stripMax_ = std::max(0.0f, float(projects_.size()) * kPitch - (kPitch - kTile) + 28 - W);
+  strip_ = std::clamp(strip_, 0.0f, stripMax_);
+  // The chosen one must not wander out of view by itself, for example to the front after speaking
+  if (project_ != before || (seen && !chosenInView())) center();
+}
+
+bool App::chosenInView() const {
+  const auto at = std::find_if(projects_.begin(), projects_.end(), [&](const Project& p) { return p.key == project_; });
+  const float x = 14 + float(at - projects_.begin()) * kPitch - strip_;
+  return at != projects_.end() && x >= 0 && x + kTile <= W;
+}
+
+const uint16_t* App::pixelsOf(const std::string& icon) {
+  for (size_t i = 0; i < slots_.size(); i++)
+    if (!icon.empty() && slots_[i].icon == icon) {
+      slots_[i].used = ++uses_;
+      return pixels_.data() + i * kIconPixels;
+    }
+  return nullptr;
+}
+
+/** One at a time, and only while nothing more important goes on: a question, a recording, a finger on the display. */
+void App::askForIcon() {
+  if (session_.link() != Link::Connected || cardOpen() || talking() || !voice_.empty() || pressed_ != kNone || sliding_) return;
+  if (!asked_.empty()) {
+    // No answer: initials do as well
+    if (now_ - askedAt_ > 4000) asked_.clear();
+    return;
+  }
+  if (missing_.empty()) return;
+  asked_ = missing_.front();
+  missing_.erase(missing_.begin());
+  askedAt_ = now_;
+  simple("icon", "i", asked_);
+}
+
+void App::icon(JsonDocument& m) {
+  const std::string name = str(m["i"], 16);
+  if (name.empty() || name != asked_) return;
+  asked_.clear();
+  const char* data = m["d"] | "";
+  if (!*data) return;
+  if (pixels_.empty()) {
+    pixels_.resize(kIconPixels * kSlots);
+    slots_.resize(kSlots);
+  }
+  const auto slot = std::min_element(slots_.begin(), slots_.end(), [](const Slot& a, const Slot& b) { return a.used < b.used; });
+  slot->icon.clear();
+  uint16_t* to = pixels_.data() + (slot - slots_.begin()) * kIconPixels;
+  if (!unbase64(data, reinterpret_cast<uint8_t*>(to), kIconPixels * 2)) return;
+  slot->icon = name;
+  slot->used = ++uses_;
+  if (tab_ == Tab::Talk) dirty_ = true;
+}
+
+void App::center() {
+  const auto at = std::find_if(projects_.begin(), projects_.end(), [&](const Project& p) { return p.key == project_; });
+  strip_ = std::clamp(float(at - projects_.begin()) * kPitch + 14 + kTile / 2 - W / 2, 0.0f, stripMax_);
 }
 
 // ---------- Speaking ----------
@@ -191,7 +314,8 @@ void App::touch(Touch kind, int x, int y, uint32_t now) {
     downY_ = y;
     downAt_ = now;
     scrollFrom_ = scroll_;
-    moved_ = false;
+    moved_ = sliding_ = false;
+    stripFrom_ = strip_;
     // The first tap only lights up the display
     pressed_ = dark ? kNone : hitAt(x, y);
     if (pressed_ == kMic) {
@@ -201,6 +325,14 @@ void App::touch(Touch kind, int x, int y, uint32_t now) {
     return;
   }
   if (kind == Touch::Move) {
+    if (pressed_ >= kProject && pressed_ < kOption && stripMax_ > 0 && std::abs(x - downX_) > 8) {
+      sliding_ = true;
+      pressed_ = kNone;
+    }
+    if (sliding_) {
+      strip_ = std::clamp(stripFrom_ + downX_ - x, 0.0f, stripMax_);
+      return;
+    }
     if (std::abs(y - downY_) > 8 && scrollMax_ > 0 && pressed_ != kMic) {
       moved_ = true;
       pressed_ = kNone;
@@ -210,6 +342,7 @@ void App::touch(Touch kind, int x, int y, uint32_t now) {
   }
   const int id = pressed_;
   pressed_ = kNone;
+  sliding_ = false;
   if (id == kMic) {
     // Held: letting go ends it. Tapped: it runs on until the next tap
     if (now - downAt_ >= kHoldMs) stopTalking();
@@ -235,19 +368,15 @@ void App::release(int id) {
     scroll_ = 0;
     return;
   }
-  const auto at = std::find_if(projects_.begin(), projects_.end(), [&](const Named& p) { return p.key == project_; });
-  const int n = int(projects_.size()), i = int(at - projects_.begin());
+  if (id >= kProject && size_t(id - kProject) < projects_.size()) {
+    project_ = projects_[id - kProject].key;
+    return center();
+  }
   switch (id) {
     case kLater:
       return simple("later", "k", card_.key);
     case kOpenCards:
       return simple("cards");
-    case kProjectPrev:
-      if (n) project_ = projects_[(i + n - 1) % n].key;
-      return;
-    case kProjectNext:
-      if (n) project_ = projects_[(i + 1) % n].key;
-      return;
     case kVoiceSend:
       simple("talk_send", "k", voiceKey_);
       voice_ = "think";
@@ -268,6 +397,7 @@ void App::release(int id) {
 void App::tick(uint32_t now) {
   now_ = now;
   session_.tick(now);
+  askForIcon();
   if ((voice_ == "sent" && now > sentUntil_) || (voice_ == "think" && now > thinkUntil_)) {
     voice_.clear();
     dirty_ = true;
@@ -516,24 +646,57 @@ void App::drawLimits() {
   c_.clip(y0, y1);
   for (const auto& a : limits_) {
     const int rows = std::max(1, int(a.windows.size())), h = 32 + rows * 21;
+    const std::string read = a.read.empty() ? "" : tr("Stand ", "as of ") + a.read;
     c_.roundRect(10, y, W - 20, h, 10, kSurface);
     c_.roundRect(18, y + 7, 22, 18, 5, kLine);
     c_.centered(font_small, 29, y + 8, a.initials, kText);
-    c_.text(font_strong, 47, y + 7, Canvas::fit(font_strong, a.name, W - 70), kText);
+    c_.text(font_strong, 47, y + 7, Canvas::fit(font_strong, a.name, W - 74 - (read.empty() ? 0 : Canvas::width(font_small, read) + 8)), kText);
+    c_.text(font_small, W - 18 - Canvas::width(font_small, read), y + 8, read, kMuted);
     if (a.windows.empty()) c_.text(font_small, 18, y + 32, tr("Noch keine Werte", "No values yet"), kMuted);
     for (size_t i = 0; i < a.windows.size(); i++) {
       const auto& w = a.windows[i];
       const int ry = y + 31 + int(i) * 21;
       const Color col = w.left < 0 ? kLine : w.left <= 10 ? kRed : w.left <= 30 ? kAmber : kGreen;
       c_.text(font_small, 18, ry, Canvas::fit(font_small, w.label, 34), kMuted);
-      c_.roundRect(54, ry + 5, 62, 6, 3, kLine);
-      if (w.left > 0) c_.roundRect(54, ry + 5, std::max(6.0f, 62 * w.left / 100.0f), 6, 3, col);
-      c_.text(font_small, 122, ry, w.left < 0 ? "–" : std::to_string(w.left) + " %", kText);
+      c_.roundRect(54, ry + 5, 50, 6, 3, kLine);
+      if (w.left > 0) c_.roundRect(54, ry + 5, std::max(6.0f, 50 * w.left / 100.0f), 6, 3, col);
+      // The desktop shows what is used up, the display what is left: a bare number would be read the wrong way round
+      c_.text(font_small, 110, ry, w.left < 0 ? "–" : std::to_string(w.left) + tr(" % frei", " % left"), kText);
       c_.text(font_small, W - 18 - Canvas::width(font_small, w.at), ry, w.at, kMuted);
     }
     y += h + 6;
   }
   c_.clip();
+}
+
+/** Which project hears it: all of them as a strip to slide, the chosen one with a ring and its name below. */
+void App::drawProjects(bool free) {
+  // Few projects sit in the middle
+  const float left = stripMax_ > 0 ? 14 - strip_ : (W - (projects_.size() * kPitch - (kPitch - kTile))) / 2.0f;
+  for (size_t i = 0; i < projects_.size(); i++) {
+    const auto& p = projects_[i];
+    const float x = left + i * kPitch;
+    if (x > W || x + kTile < 0) continue;
+    const bool on = p.key == project_;
+    // While it listens the others step back, so that there is no doubt who is meant
+    const float alpha = on ? 1 : free ? 0.75f : 0.2f;
+    if (const uint16_t* px = pixelsOf(p.icon)) {
+      c_.image(int(std::lround(x * kScale)), int(std::lround(kStripY * kScale)), kIconEdge, kIconEdge, px, alpha);
+    } else {
+      const auto fade = [&](Color c) {
+        Color out = 0;
+        for (int s : {16, 8, 0}) out |= Color((c >> s & 255) * alpha + (kBg >> s & 255) * (1 - alpha)) << s;
+        return out;
+      };
+      c_.roundRect(x, kStripY, kTile, kTile, kTile / 4, fade(p.bg));
+      c_.centered(font_strong, int(x + kTile / 2), kStripY + (kTile - Canvas::lineHeight(font_strong)) / 2, p.letters, fade(p.fg));
+    }
+    if (on) {
+      c_.frame(x - 4, kStripY - 4, kTile + 8, kTile + 8, 12, 2.4f, kAccentText);
+      c_.centered(font_strong, W / 2, kStripY + kTile + 6, Canvas::fit(font_strong, p.name, W - 28), kText);
+    }
+    if (free) hit(x - (kPitch - kTile) / 2.0f, kStripY - 8, kPitch, kTile + 16, kProject + int(i));
+  }
 }
 
 void App::drawTalk(float t) {
@@ -566,21 +729,11 @@ void App::drawTalk(float t) {
   }
   drawHeader(tr("Sprechen", "Speak"));
   const bool listen = talking(), think = voice_ == "think";
-  const auto at = std::find_if(projects_.begin(), projects_.end(), [&](const Named& p) { return p.key == project_; });
-  if (at == projects_.end()) {
+  if (projects_.empty()) {
     c_.centered(font_body, W / 2, 140, tr("Kein Projekt da.", "No project there."), kMuted);
     return;
   }
-  // Which project hears it
-  c_.roundRect(10, 44, W - 20, 40, 10, kSurface);
-  c_.centered(font_strong, W / 2, 55, Canvas::fit(font_strong, at->name, 138), kText);
-  if (!listen && !think && projects_.size() > 1)
-    for (int s : {-1, 1}) {
-      const float x = W / 2 + s * 93;
-      c_.taper(x - s * 3, 58, 1.4f, x + s * 3, 64, 1.4f, kText);
-      c_.taper(x + s * 3, 64, 1.4f, x - s * 3, 70, 1.4f, kText);
-      hit(s < 0 ? 0 : W - 56, 38, 56, 52, s < 0 ? kProjectPrev : kProjectNext);
-    }
+  drawProjects(!listen && !think);
   const float cx = W / 2, cy = 158 + kMore / 2;
   if (listen)
     for (int i = 0; i < 2; i++) {
