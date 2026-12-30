@@ -1,5 +1,6 @@
 // The device as a program on the Mac: same core as on the board, protocol lines over stdin/stdout. Lines with # control it:
 //   #touch down|move|up x y (units, 240 wide)    #frame (answers "#frame <base64 RGB565>")    #light (r g b brightness)    #skip ms (moves the clock)
+//   #power mV 0|1 (battery, cable to a computer)    #state (answers "#state <times restarted> <tones since the last question>")
 // Used by buddy/sim/viewer.mjs and tests/buddy-firmware.test.ts.
 #include <app.h>
 #include <crypto.h>
@@ -37,6 +38,19 @@ int main() {
   p.firmware = BUDDY_VERSION;
   p.board = "simulator";
   p.mic = !std::getenv("BUDDY_NO_MIC");
+  // Settings next to the key, if there is a file for it
+  const std::string settingsFile = keyFile ? std::string(keyFile) + ".settings" : "";
+  std::string settings;
+  if (keyFile) std::getline(std::ifstream(settingsFile), settings);
+  p.loadSettings = [&] { return settings; };
+  p.saveSettings = [&](const std::string& s) {
+    settings = s;
+    if (keyFile) std::ofstream(settingsFile) << s;
+  };
+  int restarts = 0;
+  std::string played;
+  p.play = [&](Sound s, int volume) { played += std::string(" ") + "qdet"[int(s)] + std::to_string(volume); };
+  p.restart = [&] { restarts++; };
   bool recording = false;
   p.record = [&](bool on) { recording = on; };
 
@@ -81,6 +95,13 @@ int main() {
       in >> ms;
       skipped += ms;
       app.tick(now());
+    } else if (what == "#power") {
+      int mv = 0, usb = 0;
+      in >> mv >> usb;
+      app.power(mv, usb != 0, now());
+    } else if (what == "#state") {
+      std::cout << "#state " << restarts << played << std::endl;
+      played.clear();
     } else if (what == "#light") {
       const Light l = app.light(now());
       std::cout << "#light " << int(l.r) << " " << int(l.g) << " " << int(l.b) << " " << app.brightness(now()) << std::endl;

@@ -47,8 +47,32 @@ const SCENES = {
   letters: async () => (host.send({ t: 'projects', list: PROJECTS.map((p, i) => ({ k: `p${i + 1}`, n: p.n })) }), await tab(3)),
   listen: async () => (host.showProjects(), await tab(3), await icons(), await device.tap(120, 158 + more / 2), host.send({ t: 'voice', phase: 'listen' }), await wait(300))
 }
+// The settings: gear on the start page, then the rows (44 high, 6 apart, from 44)
+const row = (i, x = 120) => device.tap(x, 66 + i * 50)
+const settings = async (page) => {
+  host.send({ t: 'host', n: 'Mac im Arbeitszimmer' })
+  await tab(0)
+  await device.tap(220, 18)
+  if (page !== undefined) await row(page)
+}
+const scroll = async () => {
+  device.touch('down', 60, 250)
+  for (let y = 240; y >= 20; y -= 20) device.touch('move', 60, y)
+  device.touch('up', 60, 20)
+}
+Object.assign(SCENES, {
+  home: () => (device.power(3890, false), tab(0)),
+  settings: () => (device.power(3890, false), settings()),
+  sound: () => settings(0),
+  sound2: async () => (await settings(0), await scroll()),
+  display: () => settings(1),
+  device: () => (device.power(4120, true), settings(2)),
+  reset: async () => (await settings(2), await device.tap(120, 284))
+})
 const frames = []
 for (const n of names.split(',')) {
+  // Back to the start from whatever the scene before left open
+  for (let i = 0; i < 3; i++) await device.tap(20, 18)
   await SCENES[n]()
   await wait(60)
   frames.push(await device.frame())

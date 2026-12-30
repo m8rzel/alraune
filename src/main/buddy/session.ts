@@ -28,6 +28,7 @@ export type LinkState =
   | 'connected'
   | 'foreign' // another device than the paired one, or it could not prove the key
   | 'version' // other protocol version
+  | 'forgotten' // the paired device was reset and no longer knows this Mac
   | 'nokey' // this Mac cannot read its stored key
 
 export interface SessionOptions {
@@ -140,6 +141,8 @@ export class BuddySession {
       return this.set('nokey')
     }
     if (!known) return this.set('unpaired')
+    // Unproven, so it is only said and nothing deleted
+    if (m.id === known.id && !m.paired) return this.set('forgotten')
     if (m.id !== known.id || !m.paired || !same(m.p, proofs.device(known.key, this.nh, m.nd))) return this.set('foreign')
     this.raw({ t: 'auth', p: proofs.host(known.key, this.nh, m.nd) })
     this.signer = new Signer(proofs.session(known.key, this.nh, m.nd), 'h')

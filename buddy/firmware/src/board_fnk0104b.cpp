@@ -81,6 +81,7 @@ namespace board {
 const char* const name = "fnk0104b";
 const AudioPins audio = {4, 5, 7, 8, 6, 1};
 const int rgb = 42;
+const int battery = 9;
 
 bool begin() {
   if (!lcd.init()) return false;

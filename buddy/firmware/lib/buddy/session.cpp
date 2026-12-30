@@ -93,9 +93,7 @@ void Session::line(const std::string& text, uint32_t now) {
       return send(pong);
     }
     if (body["t"] == "unpair") {
-      platform_.saveKey("");
-      key_.clear();
-      return set(Link::Unpaired);
+      return forgetKey();
     }
     if (onMessage) onMessage(body);
     return;
@@ -141,6 +139,12 @@ void Session::line(const std::string& text, uint32_t now) {
     raw(a);
     set(Link::Unpaired);
   }
+}
+
+void Session::forgetKey() {
+  platform_.saveKey("");
+  key_.clear();
+  set(Link::Unpaired);
 }
 
 void Session::send(const JsonDocument& body) {

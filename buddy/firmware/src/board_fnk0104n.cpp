@@ -113,6 +113,7 @@ namespace board {
 const char* const name = "fnk0104n";
 const AudioPins audio = {17, 18, 21, 15, 16, 1};
 const int rgb = 40;
+const int battery = 8;
 
 bool begin() {
   // Dark until there is a picture

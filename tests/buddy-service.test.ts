@@ -6,7 +6,7 @@ import type { DictationEvent } from '../src/shared/api/dictation'
 import type { DecisionOption } from '../src/shared/types'
 import { BuddyService, MIN_CARD_MS, type BuddyDeps, type SidebarLook } from '../src/main/buddy/service'
 import type { ToDevice } from '../src/main/buddy/protocol'
-import { emitUi } from '../src/main/bus'
+import { emitUi, internal } from '../src/main/bus'
 import { getRepo, initContext } from '../src/main/context'
 import { coordinatorToolDefs } from '../src/main/coordinator/tools'
 import { beginTurnOrigin, endTurnOrigin, queueTurnOrigin, VIA_BUDDY } from '../src/main/coordinator/turn-origin'
@@ -52,6 +52,7 @@ beforeEach(() => {
       return { write: (l) => device.receive(l), close: on.close }
     },
     locked: () => locked,
+    hostName: () => 'Testrechner',
     sidebar: () => look,
     projectImage: (id, edge) => (imagesRead.push(id), { width: edge, height: edge, data: Buffer.alloc(edge * edge * 4, 255) }),
     startVoice: (source, emit) => {
@@ -143,7 +144,7 @@ describe('Off and pairing', () => {
     service.start()
     const id = await ask()
     await settle(6000)
-    expect(service.status().link).toBe('foreign')
+    expect(service.status().link).toBe('forgotten')
     expect(device.got).toEqual([])
     expect(status(id)).toBe('open')
   })
@@ -627,5 +628,91 @@ describe('Speaking', () => {
       expect(r.content[0].text).toContain('desk buddy')
     }
     endTurnOrigin(projectId)
+  })
+})
+
+describe('Settings, tones and battery', () => {
+  const SETTINGS = { vol: 40, mute: false, tq: true, td: false, te: true, quiet: true, qf: 44, qt: 16, bright: 85, off: 10, cable: true, lang: 'mac' }
+  const events = () => device.got.filter((m) => m.t === 'event').map((m) => m.e)
+
+  it('shows what the device reports and sends checked changes only to a device that knows settings', async () => {
+    await connect(true)
+    expect(last('host')).toEqual({ t: 'host', n: 'Testrechner' })
+    service.changeSettings({ vol: 10 })
+    service.testTone()
+    expect(last('set')).toBeUndefined()
+    expect(last('beep')).toBeUndefined()
+    device.say({ t: 'settings', ...SETTINGS })
+    device.say({ t: 'power', usb: true, bat: true, mv: 4120 })
+    expect(service.status()).toMatchObject({ settings: SETTINGS, power: { usb: true, battery: true, millivolts: 4120, percent: null } })
+    service.changeSettings({ vol: 10, bright: 500, off: 7, key: 'x', mute: 'yes' })
+    expect(last('set')).toEqual({ t: 'set', vol: 10 })
+    device.got = []
+    for (const bad of [null, 'vol', {}, { vol: -1 }]) service.changeSettings(bad)
+    expect(device.got).toEqual([])
+    service.testTone()
+    expect(last('beep')).toBeDefined()
+  })
+
+  it('drops incomplete or wrong settings from the device', async () => {
+    await connect()
+    device.say({ t: 'settings', ...SETTINGS, vol: 101 })
+    device.say({ t: 'settings', vol: 10 })
+    expect(service.status().settings).toBeNull()
+  })
+
+  it('forgets settings and level with the connection', async () => {
+    await connect()
+    device.say({ t: 'settings', ...SETTINGS })
+    device.say({ t: 'power', usb: true, bat: false })
+    service.setEnabled(false)
+    expect(service.status()).toMatchObject({ settings: null, power: null })
+  })
+
+  it('announces a question once: not again after "later" or a new connection, and no old ones', async () => {
+    await connect()
+    await ask()
+    expect(events()).toEqual(['question'])
+    expect(device.got.findIndex((m) => m.t === 'state')).toBeLessThan(device.got.findIndex((m) => m.t === 'event'))
+    device.say({ t: 'later', k: card().k })
+    device.say({ t: 'cards' })
+    await settle(200)
+    service.setEnabled(false)
+    service.setEnabled(true)
+    await settle(200)
+    expect(service.status().link).toBe('connected')
+    expect(events()).toEqual(['question'])
+    service.setEnabled(false)
+    await ask({ question: 'Zweite Frage?' })
+    await settle(61_000)
+    service.setEnabled(true)
+    await settle(200)
+    expect(events()).toEqual(['question'])
+  })
+
+  it('announces finished and failed threads, nothing while the Mac is locked', async () => {
+    await connect()
+    for (const status of ['done', 'failed', 'stopped']) internal.emit('thread.finished', { status })
+    expect(events()).toEqual(['done', 'fail'])
+    locked = true
+    service.push()
+    expect(last('host')).toEqual({ t: 'host', n: '' })
+    internal.emit('thread.finished', { status: 'failed' })
+    await ask()
+    expect(events()).toEqual(['done', 'fail'])
+  })
+
+  it('a reset on the display ends the pairing; an unproven claim of it deletes nothing', async () => {
+    await connect()
+    const key = device.key
+    device.key = null
+    device.write(JSON.stringify({ t: 'boot' }) + '\n')
+    expect(service.status()).toMatchObject({ link: 'forgotten', paired: { id: device.id } })
+    device.key = key
+    device.write(JSON.stringify({ t: 'boot' }) + '\n')
+    expect(service.status().link).toBe('connected')
+    device.say({ t: 'forget' })
+    await settle(300)
+    expect(service.status().paired).toBeNull()
   })
 })

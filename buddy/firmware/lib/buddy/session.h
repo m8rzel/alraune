@@ -6,6 +6,8 @@
 #include <functional>
 #include <string>
 
+#include "settings.h"
+
 namespace buddy {
 constexpr int kProtocol = 1;
 constexpr size_t kMaxLine = 6000;
@@ -26,6 +28,12 @@ struct Platform {
   bool mic = false;
   /** Start and stop the recording; its samples go to Session::audio. */
   std::function<void(bool on)> record;
+  /** Settings as text, kept over a restart and a new firmware. Empty = none yet, or forget them. */
+  std::function<std::string()> loadSettings;
+  std::function<void(const std::string& text)> saveSettings;
+  /** Missing = no speaker path. Whether a speaker is plugged in the board cannot tell. */
+  std::function<void(Sound s, int volume)> play;
+  std::function<void()> restart;
 };
 
 enum class Link { Waiting, Unpaired, Code, Connected };
@@ -38,6 +46,8 @@ class Session {
   void tick(uint32_t now);
   Link link() const { return link_; }
   const std::string& code() const { return code_; }
+  bool paired() const { return !key_.empty(); }
+  void forgetKey();
   /** Signed message to the Mac; does nothing without a connection. */
   void send(const JsonDocument& body);
   /** 16 kHz mono. */

@@ -142,7 +142,7 @@ describe('Pairing and connection', () => {
     for (const device of [{ id: '000000000001', key: KEY }, { id: ID, key: 'cd'.repeat(32) }, { id: ID }]) {
       const s = setup({ paired: { id: ID, key: KEY }, device })
       s.session.hello()
-      expect(s.session.state).toBe('foreign')
+      expect(s.session.state).toBe(device.key ? 'foreign' : 'forgotten')
       expect(s.session.send({ t: 'nocard' })).toBe(false)
       expect(s.session.startPairing()).toBe(false)
       s.device.say({ t: 'answer', k: 'abc', o: 'def' }, KEY)

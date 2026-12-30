@@ -47,11 +47,26 @@ Back to the old firmware, after checking the MAC again:
 
 Settings → Devices → Desk buddy: switch on, "Pair", type in the six digits from the display. From then on it connects by itself.
 
+## Settings on the display
+
+The gear at the top right of the start page (also without a connection): sound, display, device. The app shows the same under Settings →
+Devices while the buddy is connected.
+
+- **Tones:** new question and failed thread are on, finished thread is off, quiet hours from 22:00 to 08:00, volume 40 %. The board has only
+  a socket for a speaker and cannot tell whether one is plugged in: if the test tone is not to be heard, that is the first thing to check.
+- **Display:** dimmed after two minutes, dark after ten; stays on (dimmed) while the cable to the Mac is in. A question or a touch wakes
+  it, the first touch does nothing else.
+- **Battery:** the voltage is measured (GPIO 8 on the 3.5" board, GPIO 9 on the 2.8"), the percentage is estimated from it and smoothed.
+  With the cable in there is only the voltage, because the charger lifts it. The boards do not tell the processor whether they are
+  charging, so the display does not claim it. A plain charger looks like no cable.
+- **Language:** as the app, or fixed. Texts that come from the Mac (answers, times of the limits) stay in the language of the app.
+- **Reset** deletes the pairing and all settings; "Remove buddy" in the app only the pairing.
+
 ## Without a device
 
     cd buddy/firmware && pio run -e sim && cd ../..
     node buddy/sim/viewer.mjs --demo                 # http://127.0.0.1:4790, made-up content (--small: the 2.8" display)
-    node buddy/sim/pictures.mjs /tmp/buddy.png limits,talk,chosen   # pictures without a window (--small as well)
+    node buddy/sim/pictures.mjs /tmp/buddy.png limits,talk,sound   # pictures without a window (--small as well)
     node buddy/sim/viewer.mjs --socket /tmp/buddy    # for a test instance of the app:
     LEITSTAND_TEST=1 LEITSTAND_DATA_DIR=/tmp/x LEITSTAND_BUDDY_SOCKET=/tmp/buddy npx electron .
 

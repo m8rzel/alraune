@@ -87,7 +87,7 @@ process.stdin.on('data', (d) => (n += d.length)).on('end', () => {
     await w.getByRole('button', { name: 'Geräte', exact: true }).first().click()
     const box = w.getByTestId('buddy-setting')
     await box.scrollIntoViewIfNeeded()
-    await box.getByRole('switch').click()
+    await box.getByRole('switch').first().click()
     const pair = box.getByRole('button', { name: 'Koppeln' })
     await pair.waitFor()
     await sleep(1000)
@@ -110,6 +110,18 @@ process.stdin.on('data', (d) => (n += d.length)).on('end', () => {
     check('paired and connected', !!(await until(async () => (await inv('buddy.status')).link === 'connected')), await inv('buddy.status'))
     await sleep(300)
     await w.screenshot({ path: join(out, 'settings-connected.png') })
+    const own = async () => (await inv('buddy.status')).settings
+    check('the device reports its settings', (await own())?.vol === 40, await own())
+    await box.getByRole('switch', { name: 'Stumm' }).click()
+    check('a switch in the window changes the device', !!(await until(async () => (await own())?.mute === true)))
+    await device.tap(220, 18)
+    await device.tap(120, 66)
+    await frame('settings')
+    await device.tap(120, 116)
+    check('a tap on the device changes the window', !!(await until(async () => !(await box.getByRole('switch', { name: 'Stumm' }).isChecked().catch(() => true)))))
+    await box.getByTestId('buddy-device-settings').scrollIntoViewIfNeeded()
+    await w.screenshot({ path: join(out, 'settings-device.png') })
+    for (let i = 0; i < 2; i++) await device.tap(20, 18)
 
     const th = await inv('threads.start', { projectId: p.id, title: 'Menü für das Handy bauen', harness: 'claude-code', prompt: `Call: decision_request ${JSON.stringify({ question: 'Wo soll das Menü auf dem Handy sitzen?', options: ['Unten als Leiste', 'Oben links'] })}` })
     const lit = await until(async () => (await device.light()).r > 0, 20_000)
@@ -157,7 +169,7 @@ process.stdin.on('data', (d) => (n += d.length)).on('end', () => {
     const ids = [p.id, th.id, d?.id, data, repo, '/Users/'].filter((x) => x && wire.includes(x))
     check('no internal IDs and no paths went to the device', ids.length === 0, ids)
 
-    await box.getByRole('switch').click()
+    await box.getByRole('switch').first().click()
     check('switched off: the connection is gone', !!(await until(async () => (await inv('buddy.status')).link === 'off')))
     check('no errors in the window', errors.length === 0, errors)
   } catch (err) {

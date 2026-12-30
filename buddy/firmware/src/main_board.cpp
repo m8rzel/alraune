@@ -10,6 +10,7 @@
 #include <freertos/stream_buffer.h>
 
 #include <atomic>
+#include <vector>
 
 #include "board.h"
 
@@ -27,6 +28,9 @@ buddy::Canvas* canvas = nullptr;
 buddy::App* app = nullptr;
 StreamBufferHandle_t samples = nullptr;
 std::atomic<bool> recording{false};
+/** Tone on its way to the speaker; a new one or a recording ends it. */
+QueueHandle_t tones = nullptr;
+std::atomic<uint32_t> toneNumber{0};
 bool i2sReady = false, displayOk = false;
 #ifdef BUDDY_DIAG
 uint32_t touches = 0;
@@ -62,7 +66,62 @@ void microphone(void*) {
   }
 }
 
+struct Tone {
+  std::vector<int16_t>* samples;
+  uint32_t number;
+};
+
+/** Writes tones to the codec. The amplifier is only on while there is something to hear: it hisses and draws current. */
+void speaker(void*) {
+  static int16_t stereo[2 * 256];
+  for (;;) {
+    Tone t;
+    xQueueReceive(tones, &t, portMAX_DELAY);
+    const auto current = [&] { return toneNumber == t.number && !recording; };
+    if (current()) digitalWrite(board::audio.amplifier, LOW);
+    // 40 ms of silence before and after: the amplifier wakes up, the last samples leave the buffers
+    const size_t pad = kRate / 25, total = t.samples->size() + 2 * pad;
+    for (size_t at = 0; at < total && current(); at += 256) {
+      for (size_t i = 0; i < 256; i++) {
+        const size_t k = at + i;
+        stereo[2 * i] = stereo[2 * i + 1] = k < pad || k >= pad + t.samples->size() ? 0 : (*t.samples)[k - pad];
+      }
+      i2s.write(reinterpret_cast<const uint8_t*>(stereo), sizeof stereo);
+    }
+    if (current()) vTaskDelay(pdMS_TO_TICKS(100));
+    if (toneNumber == t.number) digitalWrite(board::audio.amplifier, HIGH);
+    delete t.samples;
+  }
+}
+
+void play(buddy::Sound sound, int volume) {
+  if (recording) return;
+  // 0 dB; a recording switches this path off again
+  if (!reg(0x32, 0xBF)) return;
+  const Tone t{new std::vector<int16_t>(buddy::tone(sound, volume)), ++toneNumber};
+  if (xQueueSend(tones, &t, 0) == pdTRUE) return;
+  delete t.samples;
+  digitalWrite(board::audio.amplifier, HIGH);
+}
+
+void pollBattery(uint32_t now) {
+  static uint32_t at = 0;
+  static bool plugged = false, first = true;
+  // The driver reports short gaps on a healthy cable too
+  static uint32_t seen = 0;
+  if (Serial.isPlugged()) seen = now;
+  const bool usb = seen && now - seen < 1500;
+  if (!first && usb == plugged && now - at < 5000) return;
+  at = now;
+  first = false;
+  plugged = usb;
+  int sum = 0;
+  for (int i = 0; i < 16; i++) sum += analogReadMilliVolts(board::battery);
+  app->power(sum * 2 / 16, usb, now);
+}
+
 void record(bool on) {
+  if (on) digitalWrite(board::audio.amplifier, HIGH);
   if (on && i2sReady) {
     startCodec();
     xStreamBufferReset(samples);
@@ -103,9 +162,11 @@ void diagnose(const char* in, size_t n) {
     const uint32_t span = std::max<uint32_t>(1, millis() - diagMs);
     Serial.printf("#diag display=%d codec=%d fps=%.1f draw=%.1fms show=%.1fms touches=%lu heap=%lu psram=%lu\n", displayOk, i2sReady, frames * 1000.0f / span, drawMs / float(std::max<uint32_t>(1, frames)),
                   showMs / float(std::max<uint32_t>(1, frames)), (unsigned long)touches, (unsigned long)ESP.getFreeHeap(), (unsigned long)ESP.getFreePsram());
+    Serial.printf("#battery %lu mV usb=%d\n", (unsigned long)analogReadMilliVolts(board::battery) * 2, Serial.isPlugged());
     frames = drawMs = showMs = 0;
     diagMs = millis();
   }
+  if (text.find("#tone") != std::string::npos) play(buddy::Sound::Test, 40);
   if (text.find("#mic") != std::string::npos) {
     record(true);
     micLeft = kRate * 4;
@@ -144,6 +205,18 @@ void setup() {
   platform.loadKey = [] { return std::string(store.getString("key", "").c_str()); };
   platform.saveKey = [](const std::string& k) { return k.empty() ? store.remove("key") || !store.isKey("key") : store.putString("key", k.c_str()) == k.size(); };
   platform.record = record;
+  platform.loadSettings = [] { return std::string(store.getString("settings", "").c_str()); };
+  platform.saveSettings = [](const std::string& s) { s.empty() ? store.remove("settings") : store.putString("settings", s.c_str()) > 0; };
+  platform.restart = [] {
+    board::backlight(0);
+    Serial.flush();
+    ESP.restart();
+  };
+  if (i2sReady) {
+    tones = xQueueCreate(4, sizeof(Tone));
+    xTaskCreatePinnedToCore(speaker, "tone", 4096, nullptr, 4, nullptr, 0);
+    platform.play = play;
+  }
   app = new buddy::App(platform, *canvas);
   app->begin(millis());
 }
@@ -175,6 +248,7 @@ void loop() {
     app->audio(chunk, kAudioChunk);
   }
   pollTouch(now);
+  pollBattery(now);
   app->tick(now);
 #ifdef BUDDY_DIAG
   const uint32_t t0 = millis();

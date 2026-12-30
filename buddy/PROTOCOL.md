@@ -31,11 +31,35 @@ All proofs are HMAC-SHA256 as hex: `device|nh|nd`, `host|nh|nd` with the pairing
 from the device. `n` rises strictly, so nothing can be repeated, reordered or sent back.
 
 Host → device: `state` (mood, counts, up to 6 short titles), `limits`, `projects`, `icon`, `card`, `nocard`, `voice` (phases listen, think,
-confirm, sent, error, idle), `result`, `ping`, `unpair`.
+confirm, sent, error, idle), `result`, `ping`, `unpair`, and since firmware 1.2 `host`, `event`, `set`, `beep`.
 Device → host: `answer` (card + option), `later`, `cards` (show the ones put off again), `icon`, `talk` (project), `audio` (16 kHz mono, 16 bit, base64), `talk_end`, `talk_cancel`,
-`talk_send` (text), `pong`.
+`talk_send` (text), `pong`, and since firmware 1.2 `settings`, `power`, `forget`.
 
 `limits`: `left` is the percentage still free, `o` the time of the reading if it is older than an hour.
+
+### Settings, tones and battery (firmware 1.2)
+
+The device keeps the settings, over a restart and a new firmware; it is their only source. It sends
+`{"t":"settings","vol":40,"mute":false,"tq":true,"td":false,"te":true,"quiet":true,"qf":44,"qt":16,"bright":85,"off":10,"cable":true,"lang":"mac"}`
+after connecting and after every change, always complete. The host changes some of them with `{"t":"set","vol":20}` and gets `settings`
+as the answer. All changes go through the device one after the other, so the last one counts. Values out of range are ignored on both sides.
+
+| Key | Meaning |
+|---|---|
+| `vol`, `mute` | volume 0 to 100, muted |
+| `tq`, `td`, `te` | tone for a new question, a finished and a failed thread |
+| `quiet`, `qf`, `qt` | quiet hours, from and to in half hours since midnight |
+| `bright`, `off`, `cable` | brightness 10 to 100, minutes until the display goes dark (1, 2, 5, 10, 30, 0 = never), stays on with the cable |
+| `lang` | `mac` (as the app), `de`, `en` |
+
+- `{"t":"event","e":"question"}` (`done`, `fail`): something a tone may announce. The host sends it once per question, never for one older
+  than a minute and never while the Mac is locked. The device decides whether it makes a sound: switched on, no quiet hours, nobody
+  speaking, 10 s since the last tone (1.5 s if a question follows something else). `{"t":"beep"}` plays the test tone.
+- `{"t":"power","usb":true,"bat":true,"mv":4120,"pct":72}`: `usb` = cable to a computer; `bat` is missing if nothing was measured; `pct`
+  only without the cable.
+- `{"t":"host","n":…}`: name of the Mac, for the settings on the display; only kept while connected.
+- `{"t":"forget"}`: the device was reset and gives up its key; the host deletes the pairing. If the message does not arrive, the hello
+  of the known device says `paired: false`. That is unproven, so the host only says so and deletes nothing.
 
 ### Project icons
 
@@ -46,7 +70,8 @@ is open and nobody speaks or touches the display. The answer is `{"t":"icon","i"
 there is none. Only names from the current list are answered, at most three times per connection.
 
 Both directions stay compatible without a new protocol version: firmware before 1.1 sends no `icons` and gets the list as before; an
-app before that sends no `i`, and the display shows initials.
+app before that sends no `i`, and the display shows initials. Unknown signed messages have no effect on either side: an app before the
+settings does not show them, firmware before 1.2 makes no sound.
 
 Cards, options, projects and texts are named by random one-time handles that only apply to this connection. Internal IDs and
 chat contents never go to the device; what looks like a key or a file path is cut out of titles and questions (`text.ts`). Without a valid message for 40 s both sides consider the connection gone,

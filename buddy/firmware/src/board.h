@@ -9,6 +9,8 @@ struct AudioPins {
 };
 extern const AudioPins audio;
 extern const int rgb;
+/** Voltage of the battery behind a divider of two equal resistors (schematic of the maker, Sketch_05.1). */
+extern const int battery;
 
 bool begin();
 /** Whole picture, RGB565 as the painter writes it. Returns when the buffer may be painted again. */

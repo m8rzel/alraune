@@ -44,6 +44,15 @@ export class SimDevice {
   skip(ms) {
     this.child.stdin.write(`#skip ${ms}\n`)
   }
+  /** Reading of the battery; usb = cable to a computer. */
+  power(mv, usb) {
+    this.child.stdin.write(`#power ${mv} ${usb ? 1 : 0}\n`)
+  }
+  /** Restarts so far and the tones played since the last call: q(uestion), d(one), e(rror), t(est) with the volume. */
+  async state() {
+    const [, restarts, ...tones] = (await this.#ask('#state')).split(' ')
+    return { restarts: Number(restarts), tones }
+  }
   #ask(command) {
     return new Promise((resolve) => {
       this.#waiting.push(resolve)

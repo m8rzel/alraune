@@ -1,7 +1,7 @@
 // Desk buddy (buddy/README.md): finds the paired device on USB, keeps its display up to date and carries out its input.
 // Everything the device sends is untrusted: it only refers to handles this service gave out for exactly this connection.
 // Without Electron, so that it can be tested; ipc.ts passes in what needs it.
-import type { BuddyLink, BuddyStatus } from '@shared/api/buddy'
+import type { BuddyLink, BuddyPower, BuddySettings, BuddyStatus } from '@shared/api/buddy'
 import type { DictationEvent } from '@shared/api/dictation'
 import type { PermissionCheck } from '@shared/api/phase2'
 import { getLocale, t } from '@shared/i18n'
@@ -18,6 +18,7 @@ import { drawIcon, lookOf, type Bitmap, type LookSource } from './look'
 import { cardView, fingerprint, type CardView } from './cards'
 import type { Port, UsbPort } from './port'
 import { newHandle, type FromDevice, type Mood, type ToDevice } from './protocol'
+import { validSettings } from './settings'
 import { BuddySession, type LinkState } from './session'
 import { limitRows, talkProjects, threadOverview, type ProjectOrder } from './state'
 import { deviceText } from './text'
@@ -46,6 +47,8 @@ export interface BuddyDeps {
   openPort: (path: string, on: { data: (chunk: string) => void; close: () => void }) => Port
   /** Is the screen of the Mac locked? Then nothing is shown and nothing accepted. */
   locked: () => boolean
+  /** Name of this Mac for the display. */
+  hostName: () => string
   startVoice: (source: 'device' | 'mac', onEvent: (e: DictationEvent) => void) => VoiceInput
   sendToCoordinator: (projectId: string, text: string) => void
   /** Order, chosen symbols and versions of the own images as in the sidebar. */
@@ -74,6 +77,8 @@ const IDLE_MS = 5 * 60_000
 
 /** One icon is asked for at most this often per connection: once, and again after it got lost. */
 const ICON_TRIES = 3
+/** Older questions make no sound any more, for example after a new connection. */
+const NEW_CARD_MS = 60_000
 
 /** The strictest view of a command, whatever the user allowed for themselves. */
 export function strictCheck(d: Decision, command: string): PermissionCheck {
@@ -125,6 +130,11 @@ export class BuddyService {
   private readonly icons = new Map<string, { source: LookSource; projectId: string }>()
   private readonly iconTries = new Map<string, number>()
   private searching = false
+  private settings: BuddySettings | null = null
+  private power: BuddyPower | null = null
+  /** Open cards that already made a sound, kept across connections: once per question. */
+  private heard = new Set<string>()
+  private newCard = false
 
   constructor(private readonly deps: BuddyDeps) {}
 
@@ -148,7 +158,9 @@ export class BuddyService {
       link: this.link,
       paired: p && { id: p.id, pairedAt: p.pairedAt },
       device: d ? { firmware: d.fw, board: d.board, mic: d.mic } : null,
-      candidates: p ? [] : this.candidates.map((c) => c.serial)
+      candidates: p ? [] : this.candidates.map((c) => c.serial),
+      settings: this.settings,
+      power: this.power
     }
   }
 
@@ -267,6 +279,8 @@ export class BuddyService {
   /** Everything that belonged to one connection. */
   private reset(): void {
     this.last.clear()
+    this.settings = null
+    this.power = null
     this.shown = null
     this.limitsAt = 0
     this.projectHandles.clear()
@@ -286,6 +300,21 @@ export class BuddyService {
     // The user's click on "Pair" also covers asking for the code
     if (s === 'unpaired' && this.pairSerial) this.session?.startPairing()
     if (s === 'connected') this.push()
+  }
+
+  // ---------- Settings of the device ----------
+
+  changeSettings(change: unknown): void {
+    const valid = change && typeof change === 'object' ? validSettings(change as Record<string, unknown>) : {}
+    if (this.settings && Object.keys(valid).length) this.session?.send({ t: 'set', ...valid })
+  }
+
+  testTone(): void {
+    if (this.settings) this.session?.send({ t: 'beep' })
+  }
+
+  private event(e: 'question' | 'done' | 'fail'): void {
+    if (!this.deps.locked()) this.session?.send({ t: 'event', e })
   }
 
   // ---------- Pairing ----------
@@ -321,6 +350,10 @@ export class BuddyService {
 
   unpair(): void {
     this.session?.send({ t: 'unpair' })
+    this.dropPairing()
+  }
+
+  private dropPairing(): void {
     getRepo().deleteSetting(PAIRED_KEY)
     getRepo().addEvent('buddy.unpaired', {})
     // Let the last line out before the port closes
@@ -342,6 +375,8 @@ export class BuddyService {
 
   private readonly onFinished = (e: { status?: string }): void => {
     if (e.status === 'review' || e.status === 'done') this.cheerUntil = Date.now() + CHEER_MS
+    if (e.status === 'failed') this.event('fail')
+    else if (e.status === 'review' || e.status === 'done') this.event('done')
     this.pushSoon()
   }
 
@@ -380,6 +415,7 @@ export class BuddyService {
       this.sendIfNew({ t: 'nocard' })
       // Ends a recording on the device and takes a spoken text off the display
       this.sendIfNew({ t: 'voice', phase: 'idle' })
+      this.sendIfNew({ t: 'host', n: '' })
       this.sendIfNew({ t: 'projects', list: [] })
       this.icons.clear()
       this.sendIfNew({ t: 'limits', rows: [] })
@@ -390,6 +426,10 @@ export class BuddyService {
       this.pushCard()
       const o = threadOverview(now, this.openCards().filter((d) => !d.threadId).map((d) => getRepo().getProject(d.projectId)?.name ?? ''))
       this.sendIfNew({ t: 'state', lang: getLocale(), now: clock, mood: this.mood(o), ...o })
+      // After the time of day: quiet hours depend on it
+      if (this.newCard) this.event('question')
+      this.newCard = false
+      this.sendIfNew({ t: 'host', n: deviceText(this.deps.hostName(), 40).text })
       this.sendIfNew({ t: 'projects', list: this.projectList() })
       if (now - this.limitsAt >= LIMITS_MS) {
         this.limitsAt = now
@@ -457,6 +497,9 @@ export class BuddyService {
   private pushCard(): void {
     const open = this.openCards()
     for (const id of this.later) if (!open.some((d) => d.id === id)) this.later.delete(id)
+    const fresh = open.filter((d) => !this.heard.has(d.id) && Date.now() - Date.parse(d.createdAt) < NEW_CARD_MS)
+    this.heard = new Set(open.map((d) => d.id))
+    this.newCard ||= fresh.length > 0
     const waiting = open.filter((d) => !this.later.has(d.id))
     // The card on the display stays there as long as it is open, a new one never slips under the finger
     const d = waiting.find((x) => x.id === this.shown?.decisionId) ?? waiting[0]
@@ -641,6 +684,14 @@ export class BuddyService {
         return
       case 'talk_send':
         return this.sendVoice(m.k)
+      case 'settings':
+        this.settings = m.settings
+        return emitUi({ type: 'buddy.updated' })
+      case 'power':
+        this.power = m.power
+        return emitUi({ type: 'buddy.updated' })
+      case 'forget':
+        return this.dropPairing()
       case 'pong':
         return
     }

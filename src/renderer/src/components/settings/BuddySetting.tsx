@@ -6,6 +6,7 @@ import { t } from '@shared/i18n'
 import { act, useApi } from '../../lib/api'
 import { cx } from '../../lib/format'
 import { Button, Switch } from '../ui'
+import { BuddyDeviceSettings } from './BuddyDeviceSettings'
 
 function linkText(s: BuddyStatus): string {
   switch (s.link) {
@@ -19,6 +20,8 @@ function linkText(s: BuddyStatus): string {
       return t('No answer from the device yet. Is the buddy software on it?')
     case 'foreign':
       return t('This is not the paired buddy. It gets no data and cannot control anything.')
+    case 'forgotten':
+      return t('The buddy was reset and no longer knows this Mac. Remove it here and pair it again.')
     case 'version':
       return t('The software on the buddy does not match this version of {product}.', { product: PRODUCT_NAME })
     case 'nokey':
@@ -61,7 +64,7 @@ export function BuddySetting() {
       {s.enabled && (
         <div className="flex flex-col gap-2 border-t border-line pt-2.5 text-[13px]">
           <div className="flex items-center gap-2">
-            <span className={cx('h-[7px] w-[7px] flex-none rounded-full', s.link === 'connected' ? 'bg-ok' : ['foreign', 'busy', 'version', 'nokey'].includes(s.link) ? 'bg-danger' : 'bg-faint')} />
+            <span className={cx('h-[7px] w-[7px] flex-none rounded-full', s.link === 'connected' ? 'bg-ok' : ['foreign', 'forgotten', 'busy', 'version', 'nokey'].includes(s.link) ? 'bg-danger' : 'bg-faint')} />
             <span className="min-w-0 flex-1" aria-live="polite">
               {linkText(s)}
             </span>
@@ -113,6 +116,7 @@ export function BuddySetting() {
             </span>
           )}
           {s.link === 'connected' && s.device && !s.device.mic && <span className="text-xs text-muted">{t('This device has no microphone. For speaking it uses the one of this Mac.')}</span>}
+          {s.link === 'connected' && s.settings && <BuddyDeviceSettings settings={s.settings} power={s.power} />}
         </div>
       )}
     </div>

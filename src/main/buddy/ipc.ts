@@ -1,4 +1,5 @@
 // IPC of the desk buddy and what its service needs from Electron: lock screen, dictation, coordinator.
+import { hostname } from 'node:os'
 import { app, nativeImage, powerMonitor } from 'electron'
 import { sendChat } from '../coordinator/coordinator'
 import { VIA_BUDDY } from '../coordinator/turn-origin'
@@ -29,6 +30,7 @@ export function registerBuddyIpc(): void {
     listPorts: socket ? async () => [{ path: `unix:${socket}`, serial: '00:00:00:00:00:01' }] : listPorts,
     openPort,
     locked: () => locked,
+    hostName: () => process.env.LEITSTAND_DEVICE_NAME || hostname().replace(/\.local$/, ''),
     startVoice: startVoiceInput,
     sendToCoordinator: (projectId, text) => {
       noteUserMessage(projectId)
@@ -55,6 +57,8 @@ export function registerBuddyIpc(): void {
   handle('buddy.enterCode', (code) => s.enterCode(String(code)))
   handle('buddy.cancelPairing', () => s.cancelPairing())
   handle('buddy.unpair', () => s.unpair())
+  handle('buddy.set', (change) => s.changeSettings(change))
+  handle('buddy.testTone', () => s.testTone())
   app.on('will-quit', () => service?.stop())
 }
 

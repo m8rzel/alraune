@@ -1,7 +1,9 @@
 // Line protocol between Alraune and the desk buddy (buddy/PROTOCOL.md). One JSON object per line over USB serial.
 // Without Electron and database, so that it can be tested; the device side is buddy/firmware/lib/buddy/session.cpp;
 // tests/buddy-firmware.test.ts runs both against each other, tests/buddy-vectors.json pins the calculations.
+import type { BuddyPower, BuddySettings } from '@shared/api/buddy'
 import { ICON_MAX, ICON_MIN } from './look'
+import { readSettings } from './settings'
 import { createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 
 export const BUDDY_PROTOCOL = 1
@@ -25,6 +27,14 @@ export type ToDevice =
   | { t: 'nocard' }
   | { t: 'voice'; phase: 'listen' | 'think' | 'confirm' | 'sent' | 'error' | 'idle'; k?: string; text?: string; n?: string }
   | { t: 'result'; k: string; ok: boolean; text: string }
+  /** Name of this Mac, for the settings on the display. */
+  | { t: 'host'; n: string }
+  /** For a tone; the device decides whether there is one. */
+  | { t: 'event'; e: 'question' | 'done' | 'fail' }
+  /** Change some settings; the answer is `settings` with all of them. */
+  | ({ t: 'set' } & Partial<BuddySettings>)
+  /** Test tone. */
+  | { t: 'beep' }
   | { t: 'ping' }
   | { t: 'unpair' }
 
@@ -42,6 +52,11 @@ export type FromDevice =
   | { t: 'talk_cancel' }
   | { t: 'talk_send'; k: string }
   | { t: 'pong' }
+  /** All settings, after connecting and after every change. */
+  | { t: 'settings'; settings: BuddySettings }
+  | { t: 'power'; power: BuddyPower }
+  /** Reset on the display: it gives up its key. */
+  | { t: 'forget' }
 
 /** Messages before and during the handshake; they carry no content and are not trusted. */
 export type Handshake =
@@ -164,6 +179,15 @@ export function parseBody(v: unknown): FromDevice | null {
     }
     case 'talk_send':
       return isStr(o.k, KEY) ? { t: 'talk_send', k: o.k } : null
+    case 'settings': {
+      const settings = readSettings(o)
+      return settings && { t: 'settings', settings }
+    }
+    case 'power': {
+      const whole = (v: unknown, max: number): number | null => (Number.isInteger(v) && Number(v) >= 0 && Number(v) <= max ? Number(v) : null)
+      return { t: 'power', power: { usb: o.usb === true, battery: typeof o.bat === 'boolean' ? o.bat : null, millivolts: whole(o.mv, 6000), percent: whole(o.pct, 100) } }
+    }
+    case 'forget':
     case 'cards':
     case 'talk_end':
     case 'talk_cancel':

@@ -6,6 +6,7 @@
 #include "canvas.h"
 #include "mascot.h"
 #include "session.h"
+#include "settings.h"
 
 namespace buddy {
 enum class Touch { Down, Move, Up };
@@ -24,11 +25,13 @@ class App {
   void touch(Touch kind, int x, int y, uint32_t now);
   /** Samples from the microphone while platform.record(true) applies. */
   void audio(const int16_t* samples, size_t n);
+  /** Reading of the battery, every few seconds. usb = cable to a computer. */
+  void power(int millivolts, bool usb, uint32_t now);
   /** Paints if something changed or moves; false = the picture is still current. */
   bool draw(uint32_t now);
   /** Status LED: breathes amber while a card waits. */
   Light light(uint32_t now) const;
-  /** Backlight in percent: dimmed when nobody needs it. */
+  /** Backlight in percent: dimmed when nobody needs it, 0 = off. */
   int brightness(uint32_t now) const;
 
  private:
@@ -67,7 +70,19 @@ class App {
     float x, y, w, h;
     int id;
   };
-  enum Id { kNone, kTab, kLater = 10, kMic, kVoiceSend, kVoiceCancel, kVoiceOk, kOpenCards, kProject = 40, kOption = 100 };
+  enum Id { kNone, kTab, kLater = 10, kMic, kVoiceSend, kVoiceCancel, kVoiceOk, kOpenCards, kGear, kProject = 40, kOption = 100, kSetting = 1000 };
+  /** Below this the battery is called low. */
+  static constexpr int kLow = 15, kPad = 14;
+  enum class Page { None, Menu, Sound, Display, Device, Reset };
+  /** Things in the settings that can be tapped. */
+  enum What { kBack, kPageSound, kPageDisplay, kPageDevice, kPageReset, kResetNow, kRestart, kTest, kVolume, kMute, kToneQuestion, kToneDone, kToneError, kQuiet, kQuietFrom, kQuietTo, kBright, kOff, kCable, kLanguage };
+  /** One row: opens a page, switch, minus and plus, next choice, does something, only shows. */
+  struct Item {
+    enum Kind { Go, Toggle, Step, Pick, Act, Info } kind;
+    int id;
+    std::string label, value;
+    bool on = false;
+  };
 
   void message(JsonDocument& m);
   void link(Link l);
@@ -87,7 +102,27 @@ class App {
   bool cardOpen() const { return !card_.key.empty(); }
   bool talking() const { return voice_ == "listen" || starting_; }
   Mood mood() const;
-  const char* tr(const char* de, const char* en) const { return german_ ? de : en; }
+  const char* tr(const char* de, const char* en) const { return german() ? de : en; }
+  bool german() const { return settings_.language == Language::Mac ? german_ : settings_.language == Language::German; }
+  /** Nobody touched it for a while and nothing woke it. */
+  bool dimmed(uint32_t now) const;
+  bool asleep(uint32_t now) const;
+
+  std::vector<Item> items() const;
+  std::string batteryText() const;
+  void open(Page p);
+  void tapSetting(int id);
+  void changed();
+  void report();
+  void reportPower();
+  void play(Sound s);
+  void reset();
+  void toast(const std::string& text, bool ok);
+  void drawSettings();
+  void drawGear();
+  /** Returns where the next thing to the left may end. */
+  int drawBattery(int right, int y);
+  void chevronBack(float x, float y, Color c);
 
   void drawLink(float t);
   void drawHome(float t);
@@ -132,5 +167,12 @@ class App {
   int pressed_ = kNone, downX_ = 0, downY_ = 0, scroll_ = 0, scrollFrom_ = 0, scrollMax_ = 0;
   uint32_t now_ = 0, start_ = 0, downAt_ = 0, touchedAt_ = 0, drawnAt_ = 0, toastUntil_ = 0, sentUntil_ = 0, thinkUntil_ = 0, startingAt_ = 0, wokenAt_ = 0;
   bool toastOk_ = true;
+  Settings settings_;
+  Battery battery_;
+  Page page_ = Page::None;
+  std::string mac_;
+  Sound lastSound_ = Sound::Test;
+  bool unsaved_ = false, played_ = false, lowTold_ = false;
+  uint32_t pageAt_ = 0, savedAt_ = 0, playedAt_ = 0, restartAt_ = 0;
 };
 }  // namespace buddy

@@ -1,7 +1,9 @@
 // The real C++ core of the device (buddy/firmware, env sim) against the real host session. Skipped until it has been built:
 // cd buddy/firmware && pio run -e sim -e sim240
 import { createHmac } from 'node:crypto'
-import { existsSync } from 'node:fs'
+import { existsSync, mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it as base, vi } from 'vitest'
 import type { FromDevice, ToDevice } from '../src/main/buddy/protocol'
 import { BuddySession, type PairedBuddy } from '../src/main/buddy/session'
@@ -14,13 +16,15 @@ const until = (what: () => boolean): Promise<void> => vi.waitFor(() => expect(wh
 const devices: { close: () => void }[] = []
 afterEach(() => devices.splice(0).forEach((d) => d.close()))
 
-async function connectTo(target: string, o: { mic?: boolean; pair?: boolean } = {}) {
-  const device = new SimDevice({ mic: o.mic, target })
+async function connectTo(target: string, o: { mic?: boolean; pair?: boolean; keyFile?: string } = {}) {
+  const device = new SimDevice({ mic: o.mic, target, keyFile: o.keyFile })
   devices.push(device)
   let paired: PairedBuddy | null = null
+  /** What the user did, and what the device reports by itself. */
   const got: FromDevice[] = []
+  const reports: FromDevice[] = []
   const raw: string[] = []
-  const session = new BuddySession({ write: (l) => device.write(l), paired: () => paired, savePaired: (b) => (paired = b), onState: () => {}, onMessage: (m) => got.push(m) })
+  const session = new BuddySession({ write: (l) => device.write(l), paired: () => paired, savePaired: (b) => (paired = b), onState: () => {}, onMessage: (m) => (m.t === 'settings' || m.t === 'power' ? reports : got).push(m) })
   device.onLine = (l: string) => (raw.push(l), session.receive(l))
   session.hello()
   await until(() => session.state === 'unpaired')
@@ -42,7 +46,7 @@ async function connectTo(target: string, o: { mic?: boolean; pair?: boolean } = 
     session.send(m)
     await wait(30)
   }
-  return { device, session, got, raw, send, paired: () => paired as PairedBuddy | null }
+  return { device, session, got, reports, raw, send, paired: () => paired as PairedBuddy | null }
 }
 const CARD: ToDevice = { t: 'card', k: 'karte1', perm: true, title: 'Befehl ausführen', text: 'npm test', ro: false, opts: [{ k: 'ja', l: 'Einmal erlauben' }, { k: 'nein', l: 'Ablehnen' }], more: 0 }
 
@@ -78,6 +82,196 @@ describe.for(['sim', 'sim240'])('Device core, %s', (target) => {
     await s.send({ t: 'state', lang: 'de', now: '12:00', mood: 'work', run: 1, wait: 0, done: 0, threads: [{ m: 'run', t: 'Menü' }] })
     await s.device.tap(120, 60)
     expect(s.got).toHaveLength(2)
+  })
+
+  describe('settings', () => {
+    const settings = (got: FromDevice[]) => got.filter((m) => m.t === 'settings').map((m) => m.settings)
+    const state = (now = '12:00'): ToDevice => ({ t: 'state', lang: 'de', now, mood: 'idle', run: 0, wait: 0, done: 0, threads: [] })
+    const row = (s: Awaited<ReturnType<typeof connect>>, i: number, x = 120) => s.device.tap(x, 66 + i * 50)
+    const MINUS = 134
+    const PLUS = 211
+
+    it('reports them after connecting; both sides change them and the last one counts', async () => {
+      const s = await connect()
+      await wait()
+      expect(settings(s.reports)).toEqual([{ vol: 40, mute: false, tq: true, td: false, te: true, quiet: true, qf: 44, qt: 16, bright: 85, off: 10, cable: true, lang: 'mac' }])
+      await s.device.tap(220, 18)
+      await row(s, 0)
+      await row(s, 0, PLUS)
+      await row(s, 1)
+      await wait()
+      expect(settings(s.reports).at(-1)).toMatchObject({ vol: 50, mute: true })
+      await s.send({ t: 'set', vol: 20, mute: false })
+      await wait()
+      expect(settings(s.reports).at(-1)).toMatchObject({ vol: 20, mute: false })
+      await row(s, 0, MINUS)
+      await wait()
+      expect(settings(s.reports).at(-1)).toMatchObject({ vol: 10 })
+    })
+
+    it('ignores values out of range and keeps the rest', async () => {
+      const s = await connect()
+      await s.send({ t: 'set', vol: 400, bright: 0, off: 7, qf: 48, lang: 'fr', td: true } as unknown as ToDevice)
+      await wait()
+      expect(settings(s.reports).at(-1)).toMatchObject({ vol: 40, bright: 85, off: 10, qf: 44, lang: 'mac', td: true })
+    })
+
+    it('keeps them and the pairing over a restart', async () => {
+      const keyFile = join(mkdtempSync(join(tmpdir(), 'buddy-')), 'key')
+      const s = await connect({ keyFile })
+      await s.send({ t: 'set', vol: 70, lang: 'en' })
+      s.device.skip(3000)
+      await wait(150)
+      s.device.close()
+      const device = new SimDevice({ target, keyFile })
+      devices.push(device)
+      const got: FromDevice[] = []
+      const session = new BuddySession({ write: (l) => device.write(l), paired: s.paired, savePaired: () => {}, onState: () => {}, onMessage: (m) => got.push(m) })
+      device.onLine = (l: string) => session.receive(l)
+      session.hello()
+      await until(() => settings(got).length > 0)
+      expect(settings(got)[0]).toMatchObject({ vol: 70, lang: 'en' })
+    })
+
+    it('plays a tone only for what is switched on, not in quiet hours and not again and again', async () => {
+      const s = await connect()
+      await s.send(state())
+      const tones = async (...e: ('question' | 'done' | 'fail')[]) => {
+        for (const x of e) await s.send({ t: 'event', e: x })
+        return (await s.device.state()).tones
+      }
+      expect(await tones('done')).toEqual([])
+      expect(await tones('fail', 'question')).toEqual(['e40'])
+      s.device.skip(2000)
+      expect(await tones('question', 'question', 'fail')).toEqual(['q40'])
+      s.device.skip(11_000)
+      await s.send(state('23:30'))
+      expect(await tones('question')).toEqual([])
+      await s.send(state('07:59'))
+      expect(await tones('question')).toEqual([])
+      await s.send(state('08:00'))
+      expect(await tones('question')).toEqual(['q40'])
+      s.device.skip(11_000)
+      await s.send({ t: 'set', mute: true })
+      expect(await tones('question')).toEqual([])
+      await s.send({ t: 'beep' })
+      expect((await s.device.state()).tones).toEqual([])
+      await s.send({ t: 'set', mute: false })
+      await s.send({ t: 'beep' })
+      expect((await s.device.state()).tones).toEqual(['t40'])
+    })
+
+    it('stays quiet while it listens', async () => {
+      const s = await connect()
+      await s.send(state())
+      await s.send({ t: 'projects', list: [{ k: 'p1', n: 'Webshop' }] })
+      await s.device.tap(210, 295 + more)
+      await s.device.tap(120, 158 + more / 2)
+      await s.send({ t: 'voice', phase: 'listen' })
+      await s.send({ t: 'event', e: 'question' })
+      expect((await s.device.state()).tones).toEqual([])
+    })
+
+    it('shows a question over an open page and drops the confirmation of a reset', async () => {
+      const s = await connect()
+      await s.device.tap(220, 18)
+      await row(s, 2)
+      await s.device.tap(120, 284)
+      s.device.skip(1000)
+      await s.send(CARD)
+      await s.device.tap(...ALLOW)
+      await s.send({ t: 'nocard' })
+      await wait()
+      expect(s.got.some((m) => m.t === 'answer')).toBe(true)
+      await s.device.tap(120, 236 + more)
+      await wait()
+      expect(s.got.some((m) => m.t === 'forget')).toBe(false)
+    })
+
+    it('forgets the Mac only after the question, and tells it', async () => {
+      const s = await connect()
+      await s.device.tap(220, 18)
+      await row(s, 2)
+      await s.device.tap(120, 284)
+      const RED = [120, 236 + more] as const
+      await s.device.tap(...RED)
+      await wait()
+      expect(s.got.some((m) => m.t === 'forget')).toBe(false)
+      s.device.skip(1000)
+      await s.device.tap(...RED)
+      s.device.skip(1000)
+      await wait()
+      expect(s.got.at(-1)).toEqual({ t: 'forget' })
+      expect((await s.device.state()).restarts).toBe(1)
+      s.session.hello()
+      await until(() => s.session.state === 'forgotten')
+    })
+
+    it('goes dark without a cable, wakes for a question and swallows the first tap', async () => {
+      const s = await connect()
+      await s.send(state())
+      s.device.power(3900, false)
+      const bright = async () => (await s.device.light()).brightness
+      expect(await bright()).toBe(85)
+      // Kept alive by the Mac like in real life, ten minutes without a touch
+      const sleep = async () => {
+        for (let i = 0; i < 21; i++) {
+          s.device.skip(30_000)
+          s.session.send({ t: 'ping' })
+        }
+        await wait(100)
+        expect(await bright()).toBe(0)
+      }
+      await sleep()
+      // The battery is nearly empty; a second question waits behind the first
+      s.device.power(3100, false)
+      expect(await bright()).toBe(85)
+      await sleep()
+      await s.send({ t: 'event', e: 'question' })
+      expect(await bright()).toBe(85)
+      await sleep()
+      await s.send({ ...state(), mood: 'cheer' } as ToDevice)
+      expect(await bright()).toBe(0)
+      await s.device.tap(220, 18)
+      expect(await bright()).toBe(85)
+      await s.send(CARD)
+      expect(await bright()).toBe(100)
+    })
+
+    it('can be used when it is set dark, and stays on with the cable', async () => {
+      const s = await connect()
+      await s.send({ t: 'set', bright: 10 })
+      s.device.power(4100, true)
+      await s.device.tap(220, 18)
+      await row(s, 1)
+      await row(s, 0, PLUS)
+      await wait()
+      expect(settings(s.reports).at(-1)).toMatchObject({ bright: 20 })
+      for (let i = 0; i < 24; i++) {
+        s.device.skip(30_000)
+        s.session.send({ t: 'ping' })
+      }
+      await wait(100)
+      expect((await s.device.light()).brightness).toBeGreaterThan(0)
+    })
+
+    it('smooths the battery, claims no level on the cable and notices a missing one', async () => {
+      const s = await connect()
+      const power = () => s.reports.filter((m) => m.t === 'power').map((m) => m.power)
+      s.device.power(3920, false)
+      await wait()
+      expect(power().at(-1)).toEqual({ usb: false, battery: true, millivolts: 3920, percent: 70 })
+      const n = power().length
+      for (const mv of [3900, 3940, 3890, 3930]) s.device.power(mv, false)
+      await wait()
+      expect(power()).toHaveLength(n)
+      s.device.power(4180, true)
+      await wait()
+      expect(power().at(-1)).toEqual({ usb: true, battery: true, millivolts: 4180, percent: null })
+      s.device.power(300, true)
+      await wait()
+      expect(power().at(-1)).toEqual({ usb: true, battery: false, millivolts: null, percent: null })
+    })
   })
 
   it('shows long options on two lines and offers none it cannot show to the end', async () => {
@@ -160,7 +354,7 @@ describe.for(['sim', 'sim240'])('Device core, %s', (target) => {
     p.session.hello()
     await wait()
     expect(p.session.device!.paired).toBe(false)
-    expect(p.session.state).toBe('foreign')
+    expect(p.session.state).toBe('forgotten')
   })
 
   // Strip of projects on the tab for speaking; icons of plain colour, so that they are easy to tell apart

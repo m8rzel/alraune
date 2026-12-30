@@ -9,7 +9,7 @@ namespace {
 constexpr const char* kProduct = "Alraune";
 /** Room below what fits on the small display (320 units high). */
 constexpr int kMore = H - 320;
-constexpr int kTabs = H - 50, kHead = 34, kPad = 14;
+constexpr int kTabs = H - 50, kHead = 34;
 /** Width for the text on a button across the display. */
 constexpr int kButtonText = W - 20 - 16;
 constexpr uint32_t kHoldMs = 450, kDimMs = 120000;
@@ -72,6 +72,7 @@ App::App(Platform& p, Canvas& c) : platform_(p), c_(c), session_(p) {
 
 void App::begin(uint32_t now) {
   now_ = start_ = touchedAt_ = wokenAt_ = now;
+  if (platform_.loadSettings) settings_ = Settings::from(platform_.loadSettings());
   session_.begin();
 }
 
@@ -87,6 +88,7 @@ void App::forget() {
   limits_.clear();
   projects_.clear();
   clock_.clear();
+  mac_.clear();
   toast_.clear();
   run_ = wait_ = done_ = 0;
   mood_ = "sleep";
@@ -97,7 +99,13 @@ void App::forget() {
 void App::link(Link l) {
   // Titles and questions do not stay on the display without a connection
   if (l != Link::Connected) forget();
-  wokenAt_ = now_;
+  if (l == Link::Code) page_ = Page::None;
+  if (l == Link::Connected) {
+    report();
+    reportPower();
+  }
+  // A connection that comes and goes does not light up a dark display
+  if (l == Link::Code || !asleep(now_)) wokenAt_ = now_;
   dirty_ = true;
 }
 
@@ -109,7 +117,7 @@ void App::message(JsonDocument& m) {
     german_ = m["lang"] == "de";
     clock_ = str(m["now"], 5);
     const std::string mood = str(m["mood"], 8);
-    if (mood != mood_ && (mood == "wave" || mood == "cheer")) wokenAt_ = now_;
+    if (mood != mood_ && (mood == "wave" || (mood == "cheer" && !asleep(now_)))) wokenAt_ = now_;
     mood_ = mood;
     run_ = m["run"] | 0;
     wait_ = m["wait"] | 0;
@@ -147,6 +155,7 @@ void App::message(JsonDocument& m) {
       scroll_ = 0;
       wokenAt_ = now_;
       sentCard_.clear();
+      if (page_ == Page::Reset) page_ = Page::Device;
       if (voice_ != "confirm") silence();
     }
     card_ = c;
@@ -166,10 +175,21 @@ void App::message(JsonDocument& m) {
     if (voice_ == "sent") sentUntil_ = now_ + 3000;
     scroll_ = 0;
     pressed_ = kNone;
+  } else if (t == "set") {
+    if (settings_.apply(m.as<JsonObjectConst>())) changed();
+    else report();
+  } else if (t == "beep") {
+    if (!settings_.mute && settings_.volume) play(Sound::Test);
+  } else if (t == "event") {
+    const std::string e = str(m["e"], 8);
+    // Also one that waits behind the card already shown
+    if (e == "question") wokenAt_ = now_, play(Sound::Question);
+    if (e == "done") play(Sound::Done);
+    if (e == "fail") play(Sound::Error);
+  } else if (t == "host") {
+    mac_ = str(m["n"], 60);
   } else if (t == "result") {
-    toast_ = str(m["text"], 80);
-    toastOk_ = m["ok"] | false;
-    toastUntil_ = now_ + 2600;
+    toast(str(m["text"], 80), m["ok"] | false);
     sentCard_.clear();
   }
 }
@@ -306,7 +326,7 @@ int App::hitAt(int x, int y) const {
 
 void App::touch(Touch kind, int x, int y, uint32_t now) {
   now_ = now;
-  const bool dark = brightness(now) < 50;
+  const bool dark = dimmed(now);
   touchedAt_ = now;
   dirty_ = true;
   if (kind == Touch::Down) {
@@ -353,6 +373,7 @@ void App::touch(Touch kind, int x, int y, uint32_t now) {
 }
 
 void App::release(int id) {
+  if (id >= kSetting) return tapSetting(id - kSetting);
   if (id >= kOption) {
     const size_t i = id - kOption;
     if (i >= card_.options.size() || !sentCard_.empty()) return;
@@ -377,6 +398,8 @@ void App::release(int id) {
       return simple("later", "k", card_.key);
     case kOpenCards:
       return simple("cards");
+    case kGear:
+      return open(Page::Menu);
     case kVoiceSend:
       simple("talk_send", "k", voiceKey_);
       voice_ = "think";
@@ -398,6 +421,17 @@ void App::tick(uint32_t now) {
   now_ = now;
   session_.tick(now);
   askForIcon();
+  if (page_ != Page::None && dimmed(now)) open(Page::None);
+  // Not with every tap on plus: the memory only bears so many writes
+  const bool restart = restartAt_ && now >= restartAt_;
+  if (unsaved_ && (restart || now - savedAt_ > 2000)) {
+    unsaved_ = false;
+    if (platform_.saveSettings) platform_.saveSettings(settings_.text());
+  }
+  if (restart) {
+    restartAt_ = 0;
+    if (platform_.restart) platform_.restart();
+  }
   if ((voice_ == "sent" && now > sentUntil_) || (voice_ == "think" && now > thinkUntil_)) {
     voice_.clear();
     dirty_ = true;
@@ -422,10 +456,23 @@ Mood App::mood() const {
   return mood_ == "idle" ? Mood::Idle : Mood::Sleep;
 }
 
+bool App::asleep(uint32_t now) const {
+  if (!settings_.off || (settings_.cable && battery_.usb()) || session_.link() == Link::Code || !voice_.empty() || starting_) return false;
+  return std::min(now - touchedAt_, now - wokenAt_) >= uint32_t(settings_.off) * 60000;
+}
+
+bool App::dimmed(uint32_t now) const {
+  if (asleep(now)) return true;
+  if (cardOpen() || session_.link() == Link::Code || !voice_.empty() || starting_) return false;
+  return std::min(now - touchedAt_, now - wokenAt_) >= kDimMs;
+}
+
 int App::brightness(uint32_t now) const {
-  if (cardOpen() || session_.link() == Link::Code || !voice_.empty() || starting_) return 100;
-  const uint32_t since = std::min(now - touchedAt_, now - wokenAt_);
-  return since < kDimMs ? 85 : mood() == Mood::Sleep ? 12 : 35;
+  const int full = settings_.bright;
+  if (asleep(now)) return 0;
+  if (dimmed(now)) return std::max(4, full * (mood() == Mood::Sleep ? 12 : 35) / 85);
+  // A question may stand out a little, but not blind anyone who set the display dark
+  return cardOpen() || session_.link() == Link::Code || !voice_.empty() || starting_ ? std::min(100, full + 15) : full;
 }
 
 Light App::light(uint32_t now) const {
@@ -439,7 +486,9 @@ Light App::light(uint32_t now) const {
 bool App::draw(uint32_t now) {
   now_ = now;
   // Mascot and recording move, everything else only changes with a message or a tap
-  const bool moves = session_.link() != Link::Connected || cardOpen() || talking() || voice_ == "think" || voice_ == "sent" || tab_ == Tab::Home;
+  const bool moves = cardOpen() || talking() || voice_ == "think" || voice_ == "sent" || (page_ == Page::None && (session_.link() != Link::Connected || tab_ == Tab::Home));
+  // Nothing to see: whatever changed is painted when the display lights up again
+  if (asleep(now)) return false;
   if (!dirty_ && !(moves && now - drawnAt_ >= 66)) return false;
   dirty_ = false;
   drawnAt_ = now;
@@ -449,12 +498,16 @@ bool App::draw(uint32_t now) {
   c_.clip();
   c_.clear(kBg);
   if (session_.link() != Link::Connected) {
-    drawLink(t);
+    if (page_ != Page::None) drawSettings();
+    else drawLink(t);
+    drawToast(now);
     return true;
   }
   const bool speaking = talking() || voice_ == "think" || voice_ == "confirm";
   if (cardOpen() && !speaking) {
     drawCard(t);
+  } else if (page_ != Page::None && !speaking && voice_.empty()) {
+    drawSettings();
   } else {
     if (speaking || !voice_.empty() || tab_ == Tab::Talk) drawTalk(t);
     else if (tab_ == Tab::Threads) drawThreads();
@@ -558,6 +611,8 @@ void App::drawLink(float t) {
     title = tr("Nicht verbunden", "Not connected");
     text = std::string(tr("USB-Kabel an den Mac stecken und ", "Plug the USB cable into the Mac and open ")) + kProduct + tr(" öffnen.", ".");
   }
+  drawBattery(W - 42, 11);
+  drawGear();
   drawMascot(c_, W / 2, 122 + kMore * 0.5f, 1.1f + kMore * 0.004f, mood(), t, kBg);
   c_.centered(font_title, W / 2, 214 + kMore * 9 / 10, title, kText);
   int y = 246 + kMore * 9 / 10;
@@ -566,7 +621,10 @@ void App::drawLink(float t) {
 
 void App::drawHome(float t) {
   c_.text(font_small, kPad, 11, kProduct, kMuted);
-  c_.text(font_small, W - kPad - Canvas::width(font_small, clock_), 11, clock_, kMuted);
+  const int clockX = W - 40 - Canvas::width(font_small, clock_);
+  c_.text(font_small, clockX, 11, clock_, kMuted);
+  drawBattery(clockX - 8, 11);
+  drawGear();
   const Mood m = mood();
   drawMascot(c_, W / 2, 112 + kMore * 0.55f, 1 + kMore * 0.006f, m, t, kBg);
   std::string title, text;
@@ -577,7 +635,7 @@ void App::drawHome(float t) {
   if (!threads_.empty()) text = threads_[0].text;
   if (wait_) {
     // The way back to a question put off with "later"
-    hit(0, 34, W, 146 + kMore, kOpenCards);
+    hit(0, 42, W, 138 + kMore, kOpenCards);
     button(24, 180 + kMore, W - 48, 28, title, kAmber, kInk, kOpenCards);
     chevron(W - 40, 194 + kMore, pressed_ == kOpenCards ? kText : kInk);
   } else {
@@ -773,7 +831,7 @@ void App::drawCard(float t) {
   drawMascot(c_, 34, 45, 0.52f, Mood::Work == mood() ? Mood::Work : Mood::Idle, t, kAmber);
   c_.clip();
   c_.text(font_title, 68, 12, card_.permission ? tr("Darf ich?", "May I?") : tr("Kurze Frage", "Quick question"), kInk);
-  if (card_.more) c_.text(font_small, 68, 36, (german_ ? "und " : "and ") + std::to_string(card_.more) + tr(" weitere", " more"), kInk);
+  if (card_.more) c_.text(font_small, 68, 36, (german() ? "und " : "and ") + std::to_string(card_.more) + tr(" weitere", " more"), kInk);
   const bool sent = !sentCard_.empty();
   // Permission: what for; question: the whole text. Buttons come below it, so that nothing is approved unread
   const auto title = Canvas::wrap(card_.permission ? font_strong : font_body, card_.title, W - 34);
