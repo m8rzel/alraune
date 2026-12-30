@@ -8,11 +8,14 @@
 #include <esp_mac.h>
 #include <esp_random.h>
 #include <freertos/stream_buffer.h>
+#include <nvs_flash.h>
 
 #include <atomic>
 #include <vector>
 
+#include "air.h"
 #include "board.h"
+#include "vault.h"
 
 namespace {
 constexpr uint8_t kCodec = 0x18, kMicGain = 6;
@@ -28,12 +31,17 @@ buddy::Canvas* canvas = nullptr;
 buddy::App* app = nullptr;
 StreamBufferHandle_t samples = nullptr;
 std::atomic<bool> recording{false};
+/** Connection without a cable the main loop is talking to. */
+uint32_t airNumber = 0;
 /** Tone on its way to the speaker; a new one or a recording ends it. */
 QueueHandle_t tones = nullptr;
 std::atomic<uint32_t> toneNumber{0};
 bool i2sReady = false, displayOk = false;
 #ifdef BUDDY_DIAG
 uint32_t touches = 0;
+/** "#dial": where to connect to in a test, instead of the paired Mac. */
+std::string dialAs, dialKey;
+buddy::MacAddress dialTo;
 #endif
 
 bool reg(uint8_t address, uint8_t value) {
@@ -129,6 +137,34 @@ void record(bool on) {
   recording = on;
 }
 
+void pollAir(uint32_t now) {
+  static uint32_t since = 0, at = 0;
+  static buddy::Wifi wifi;
+  const air::Input in = air::receive();
+  if (in.connection != airNumber) {
+    airNumber = in.connection;
+    since = now;
+    app->airClosed(now);
+  }
+  if (!in.data.empty()) app->feed(in.data.data(), in.data.size(), now, buddy::Way::Air);
+  // The Mac fell silent or the proof failed: a new connection instead of waiting on this one
+  if (app->connected(buddy::Way::Air)) since = now;
+  else if (now - since > 8000) air::drop(airNumber), since = now;
+  if (now - at < 100) return;
+  at = now;
+#ifdef BUDDY_DIAG
+  if (!dialAs.empty()) {
+    static uint32_t lines = 0;
+    if (!in.data.empty()) Serial.printf("#air %lu bytes, %lu connections, heap=%lu least=%lu block=%lu\n", (unsigned long)in.data.size(), (unsigned long)in.connection, (unsigned long)ESP.getFreeHeap(), (unsigned long)ESP.getMinFreeHeap(), (unsigned long)ESP.getMaxAllocHeap()), lines++;
+    air::target(true, dialAs, dialKey, dialTo);
+    if (air::view(wifi)) app->wifi(wifi, now), Serial.printf("#wifi radio=%d bars=%d problem=%s\n", wifi.radio, wifi.bars, wifi.problem.c_str());
+    return;
+  }
+#endif
+  air::target(app->wantsAir(), app->tlsIdentity(), app->tlsKey(), app->address());
+  if (air::view(wifi)) app->wifi(wifi, now);
+}
+
 void pollTouch(uint32_t now) {
   static bool down = false;
   static int x = 0, y = 0;
@@ -157,7 +193,12 @@ void pollTouch(uint32_t now) {
 uint32_t frames = 0, drawMs = 0, showMs = 0, diagMs = 0;
 size_t micLeft = 0;
 void diagnose(const char* in, size_t n) {
-  const std::string text(in, n);
+  // A line may come in pieces
+  static std::string line;
+  line.append(in, n);
+  if (line.back() != '\n') return;
+  const std::string text = std::move(line);
+  line.clear();
   if (text.find("#diag") != std::string::npos) {
     const uint32_t span = std::max<uint32_t>(1, millis() - diagMs);
     Serial.printf("#diag display=%d codec=%d fps=%.1f draw=%.1fms show=%.1fms touches=%lu heap=%lu psram=%lu\n", displayOk, i2sReady, frames * 1000.0f / span, drawMs / float(std::max<uint32_t>(1, frames)),
@@ -165,6 +206,14 @@ void diagnose(const char* in, size_t n) {
     Serial.printf("#battery %lu mV usb=%d\n", (unsigned long)analogReadMilliVolts(board::battery) * 2, Serial.isPlugged());
     frames = drawMs = showMs = 0;
     diagMs = millis();
+  }
+  // #dial {"as":identity,"key":secret,"to":{"host","port","ips"}}: tries the encrypted connection without touching the pairing
+  const size_t dial = text.find("#dial ");
+  JsonDocument o;
+  if (dial != std::string::npos && deserializeJson(o, text.substr(dial + 6)) == DeserializationError::Ok) {
+    dialAs = o["as"] | "", dialKey = o["key"] | "";
+    dialTo.read(o["to"].as<JsonObjectConst>());
+    Serial.printf("#dial %d\n", dialTo.known());
   }
   if (text.find("#tone") != std::string::npos) play(buddy::Sound::Test, 40);
   if (text.find("#mic") != std::string::npos) {
@@ -200,13 +249,37 @@ void setup() {
   platform.firmware = BUDDY_VERSION;
   platform.board = board::name;
   platform.mic = i2sReady;
-  platform.write = [](const std::string& l) { Serial.write(reinterpret_cast<const uint8_t*>(l.data()), l.size()); };
+  platform.write = [](const std::string& l, buddy::Way way) {
+    if (way == buddy::Way::Air) return air::send(l, airNumber);
+    Serial.write(reinterpret_cast<const uint8_t*>(l.data()), l.size());
+  };
   platform.random = [](uint8_t* out, size_t n) { esp_fill_random(out, n); };
-  platform.loadKey = [] { return std::string(store.getString("key", "").c_str()); };
-  platform.saveKey = [](const std::string& k) { return k.empty() ? store.remove("key") || !store.isKey("key") : store.putString("key", k.c_str()) == k.size(); };
+  platform.loadKey = [] {
+    // Firmware before 1.2 kept it readable: take it over once, so that the pairing stays
+    const std::string old = store.isKey("key") ? store.getString("key", "").c_str() : "";
+    if (old.size() == 64 && vault::put(store, "pairing", old) && vault::get(store, "pairing") == old) store.remove("key");
+    const std::string key = vault::get(store, "pairing");
+    return key.empty() ? old : key;
+  };
+  platform.saveKey = [](const std::string& k) { return vault::put(store, "pairing", k) && (!store.isKey("key") || store.remove("key")); };
   platform.record = record;
   platform.loadSettings = [] { return std::string(store.getString("settings", "").c_str()); };
   platform.saveSettings = [](const std::string& s) { s.empty() ? store.remove("settings") : store.putString("settings", s.c_str()) > 0; };
+  platform.loadAddress = [] { return std::string(store.getString("address", "").c_str()); };
+  platform.saveAddress = [](const std::string& s) {
+    if (s == store.getString("address", "").c_str()) return;
+    s.empty() ? store.remove("address") : store.putString("address", s.c_str()) > 0;
+  };
+  platform.wifiOn = air::on;
+  platform.wifiScan = air::scan;
+  platform.wifiJoin = air::join;
+  platform.wifiForget = air::forget;
+  // Removing single entries only marks them as gone; this really empties the memory. The device restarts right after it
+  platform.erase = [] {
+    store.end();
+    nvs_flash_deinit();
+    nvs_flash_erase();
+  };
   platform.restart = [] {
     board::backlight(0);
     Serial.flush();
@@ -217,6 +290,7 @@ void setup() {
     xTaskCreatePinnedToCore(speaker, "tone", 4096, nullptr, 4, nullptr, 0);
     platform.play = play;
   }
+  air::begin();
   app = new buddy::App(platform, *canvas);
   app->begin(millis());
 }
@@ -249,6 +323,7 @@ void loop() {
   }
   pollTouch(now);
   pollBattery(now);
+  pollAir(now);
   app->tick(now);
 #ifdef BUDDY_DIAG
   const uint32_t t0 = millis();
@@ -274,5 +349,6 @@ void loop() {
     shown = l;
     rgbLedWrite(board::rgb, l.r, l.g, l.b);
   }
-  delay(1);
+  // Dark display: nothing to paint, the finger may wait a moment
+  delay(bright == 0 && !recording ? 15 : 1);
 }

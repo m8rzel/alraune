@@ -53,6 +53,7 @@ beforeEach(() => {
     },
     locked: () => locked,
     hostName: () => 'Testrechner',
+    network: async () => ({ host: 'Testrechner', ips: ['192.168.0.2'] }),
     sidebar: () => look,
     projectImage: (id, edge) => (imagesRead.push(id), { width: edge, height: edge, data: Buffer.alloc(edge * edge * 4, 255) }),
     startVoice: (source, emit) => {
@@ -632,7 +633,7 @@ describe('Speaking', () => {
 })
 
 describe('Settings, tones and battery', () => {
-  const SETTINGS = { vol: 40, mute: false, tq: true, td: false, te: true, quiet: true, qf: 44, qt: 16, bright: 85, off: 10, cable: true, lang: 'mac' }
+  const SETTINGS = { vol: 40, mute: false, tq: true, td: false, te: true, quiet: true, qf: 44, qt: 16, bright: 85, off: 10, cable: true, wifi: false, lang: 'mac' }
   const events = () => device.got.filter((m) => m.t === 'event').map((m) => m.e)
 
   it('shows what the device reports and sends checked changes only to a device that knows settings', async () => {

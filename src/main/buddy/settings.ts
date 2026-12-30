@@ -17,6 +17,7 @@ const VALID: { [K in keyof BuddySettings]: (v: unknown) => boolean } = {
   bright: range(10, 100),
   off: (v) => (BUDDY_OFF_CHOICES as readonly unknown[]).includes(v),
   cable: flag,
+  wifi: flag,
   lang: (v) => v === 'mac' || v === 'de' || v === 'en'
 }
 

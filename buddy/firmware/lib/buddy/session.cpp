@@ -4,8 +4,6 @@
 
 namespace buddy {
 void Session::begin() {
-  key_ = platform_.loadKey();
-  if (key_.size() != 64 || unhex(key_).empty()) key_.clear();
   JsonDocument m;
   m["t"] = "boot";
   raw(m);
@@ -14,7 +12,7 @@ void Session::begin() {
 void Session::raw(const JsonDocument& m) {
   std::string out;
   serializeJson(m, out);
-  platform_.write(out + "\n");
+  platform_.write(out + "\n", way_);
 }
 
 void Session::set(Link l) {
@@ -44,6 +42,17 @@ void Session::feed(const char* data, size_t n, uint32_t now) {
     }
   }
 }
+
+void Session::lost() {
+  line_.clear();
+  skipping_ = false;
+  // Whatever still arrives needs a new hello first
+  nh_.clear();
+  set(Link::Waiting);
+}
+
+std::string Session::tlsIdentity() const { return key_.empty() ? "" : hmacHex(unhex(key_), "tls-id").substr(0, 32); }
+std::string Session::tlsKey() const { return key_.empty() ? "" : hmacHex(unhex(key_), "tls-psk"); }
 
 void Session::hello(JsonDocument& m) {
   const char* nh = m["nh"];
@@ -101,7 +110,9 @@ void Session::line(const std::string& text, uint32_t now) {
 
   const std::string t = m["t"] | "";
   if (t == "hello") {
-    if ((m["v"] | 0) > 0) hello(m);
+    if ((m["v"] | 0) <= 0) return;
+    // Without a cable only for a Mac that is already paired
+    if (way_ == Way::Cable || !key_.empty()) hello(m);
   } else if (nh_.empty() || link_ == Link::Connected) {
     return;
   } else if (t == "auth" && !key_.empty()) {
@@ -110,6 +121,14 @@ void Session::line(const std::string& text, uint32_t now) {
     lastSeen_ = now;
     link_ = Link::Waiting;
     set(Link::Connected);
+  } else if (way_ == Way::Air) {
+    // Pairing only with the cable
+    return;
+  } else if (t == "pair" && !key_.empty()) {
+    // It belongs to a Mac. Another one only after a reset on the display
+    JsonDocument a;
+    a["t"] = "pair_no";
+    raw(a);
   } else if (t == "pair") {
     // The Mac asks for a code: only the display knows it, the Mac gets a commitment to it
     uint32_t v;
@@ -167,7 +186,7 @@ void Session::audio(const int16_t* samples, size_t n) {
 
 void Session::tick(uint32_t now) {
   if (link_ == Link::Code && now - codeAt_ > kCodeMs) set(Link::Unpaired);
-  if (link_ == Link::Connected && now - lastSeen_ > kSilenceMs) {
+  if (link_ == Link::Connected && now - lastSeen_ > (way_ == Way::Air ? kAirSilenceMs : kSilenceMs)) {
     set(Link::Waiting);
     begin();
   }

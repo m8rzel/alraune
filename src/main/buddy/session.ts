@@ -28,6 +28,7 @@ export type LinkState =
   | 'connected'
   | 'foreign' // another device than the paired one, or it could not prove the key
   | 'version' // other protocol version
+  | 'taken' // belongs to another Mac; can only be paired after a reset on its display
   | 'forgotten' // the paired device was reset and no longer knows this Mac
   | 'nokey' // this Mac cannot read its stored key
 
@@ -40,6 +41,8 @@ export interface SessionOptions {
   onState: (s: LinkState) => void
   onMessage: (m: FromDevice) => void
   now?: () => number
+  /** Without a cable: end the connection when something is wrong with it, instead of starting over on it. The device calls again. */
+  over?: () => void
   /** Language of the texts the device writes itself. */
   lang?: () => 'de' | 'en'
 }
@@ -48,6 +51,8 @@ const CODE_TRIES = 5
 const CODE_MS = 120_000
 /** No valid message for this long: the connection counts as gone. */
 export const SILENCE_MS = 40_000
+/** The same without a cable, where the Mac calls every five seconds (kAirSilenceMs on the device). */
+export const AIR_SILENCE_MS = 16_000
 
 export class BuddySession {
   state: LinkState = 'waiting'
@@ -86,6 +91,11 @@ export class BuddySession {
     this.raw({ t: 'hello', v: BUDDY_PROTOCOL, nh: this.nh, lang: this.o.lang?.() ?? 'en' })
   }
 
+  private restart(): void {
+    if (this.o.over) this.o.over()
+    else this.hello()
+  }
+
   receive(chunk: string): void {
     for (const line of this.lines.push(chunk)) this.line(line)
   }
@@ -97,7 +107,7 @@ export class BuddySession {
       if (!this.signer) return
       const opened = this.signer.open(m)
       // Forged or repeated: do not go on guessing, start over
-      if (opened === null) return this.hello()
+      if (opened === null) return this.restart()
       this.lastSeen = this.now()
       const body = parseBody(opened)
       if (body) this.o.onMessage(body)
@@ -113,6 +123,10 @@ export class BuddySession {
         this.wantsCode = false
         this.pairing = { commit: m.c, tries: 0, until: this.now() + CODE_MS }
         return this.set('code')
+      case 'pair_no':
+        if (!this.wantsCode || !this.device || this.signer) return
+        this.wantsCode = false
+        return this.set('taken')
       case 'paired': {
         const key = this.pendingKey
         this.pendingKey = null
@@ -152,7 +166,7 @@ export class BuddySession {
 
   /** Asks the device to show a code. Only on the user's click. */
   startPairing(): boolean {
-    if (!this.device || (this.state !== 'unpaired' && this.state !== 'code')) return false
+    if (this.o.over || !this.device || !['unpaired', 'code', 'taken'].includes(this.state)) return false
     this.pairing = null
     this.wantsCode = true
     this.raw({ t: 'pair' })
@@ -183,7 +197,7 @@ export class BuddySession {
     this.pairing = null
     this.wantsCode = false
     if (this.device && !this.signer) this.raw({ t: 'pair_stop' })
-    if (this.state === 'code') this.set('unpaired')
+    if (this.state === 'code' || this.state === 'taken') this.set('unpaired')
   }
 
   /** false = not connected; the message is gone. */
@@ -198,6 +212,7 @@ export class BuddySession {
   /** Call regularly: notices silence and a code that has run out. */
   tick(): void {
     if (this.pairing && this.now() > this.pairing.until) this.cancelPairing()
-    if (this.state === 'waiting' || (this.signer && this.now() - this.lastSeen > SILENCE_MS)) this.hello()
+    if (this.signer && this.now() - this.lastSeen > (this.o.over ? AIR_SILENCE_MS : SILENCE_MS)) this.restart()
+    else if (this.state === 'waiting') this.hello()
   }
 }

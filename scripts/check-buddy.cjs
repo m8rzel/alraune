@@ -4,7 +4,8 @@
 //   PLAYWRIGHT_PATH=<playwright> CHECK_OUT=<folder> node scripts/check-buddy.cjs
 const { createHmac } = require('crypto')
 const { mkdirSync, mkdtempSync, writeFileSync } = require('fs')
-const { createServer } = require('net')
+const { connect, createServer } = require('net')
+const tls = require('tls')
 const { join } = require('path')
 const { pathToFileURL } = require('url')
 const repo = join(__dirname, '..')
@@ -47,8 +48,10 @@ process.stdin.on('data', (d) => (n += d.length)).on('end', () => {
   let connections = 0
   let commit = ''
   let hello = {}
+  let cable = null
   const server = createServer((s) => {
     connections++
+    cable = s
     s.setEncoding('utf8')
     device.onLine = (l) => {
       const m = JSON.parse(l)
@@ -165,9 +168,73 @@ process.stdin.on('data', (d) => (n += d.length)).on('end', () => {
     await sleep(300)
     await frame('sent')
 
+    // Without a cable: password typed in the window, then the "cable" is pulled and the device calls over TLS, against the real
+    // TLS of Electron. The bridge does what src/air.cpp does on the board
+    const wireless = box.getByTestId('buddy-wireless')
+    await wireless.getByRole('switch', { name: 'Kabellos' }).click()
+    await wireless.getByText('Heimnetz').waitFor()
+    await wireless.getByRole('button', { name: 'Verbinden' }).first().click()
+    await wireless.getByLabel('WLAN-Passwort').fill('geheim123')
+    await wireless.scrollIntoViewIfNeeded()
+    await w.screenshot({ path: join(out, 'settings-wifi-password.png') })
+    await wireless.getByLabel('WLAN-Passwort').press('Enter')
+    check('joined with the password from the window', !!(await until(async () => (await inv('buddy.status')).wifi?.radio === 'online')))
+    await until(async () => (await device.tls()).address)
+    device.power(4100, true)
+    await sleep(100)
+    device.power(3900, false)
+    server.close()
+    cable.destroy()
+    const to = await until(async () => {
+      const t = await device.tls()
+      return t.wanted ? t : null
+    })
+    check('cable out: the device wants to connect without it', !!to)
+    const dial = (key) => new Promise((resolve, reject) => {
+      const s = tls.connect({ host: '127.0.0.1', port: to.address.port, minVersion: 'TLSv1.2', maxVersion: 'TLSv1.2', ciphers: 'ECDHE-PSK-AES128-CBC-SHA:@SECLEVEL=0', checkServerIdentity: () => undefined, pskCallback: () => ({ psk: Buffer.from(key, 'hex'), identity: to.identity }) })
+      s.setEncoding('utf8')
+      s.once('secureConnect', () => resolve(s)).once('error', reject)
+    })
+    check('a wrong key is refused', await dial('ab'.repeat(32)).then(() => false, () => true))
+    const air = await dial(to.key)
+    device.onAirLine = (l) => air.write(l)
+    air.on('data', (d) => (toDevice.push(d), device.writeAir(d))).on('close', () => device.airClosed()).on('error', () => {})
+    check('no ticket for coming back without the key', !air.getTLSTicket())
+    check('connected without a cable', !!(await until(async () => {
+      const s = await inv('buddy.status')
+      return s.link === 'connected' && s.way === 'air' && s.settings
+    })), await inv('buddy.status'))
+    await sleep(6000)
+    check('and it stays connected', (await inv('buddy.status')).way === 'air')
+    await wireless.scrollIntoViewIfNeeded()
+    await w.screenshot({ path: join(out, 'settings-wireless.png') })
+    await frame('wireless')
+
+    // Off means off: nobody can even reach the port. On again it is the same port, and the device comes back by itself
+    const open = () => new Promise((r) => {
+      const c = connect(to.address.port, '127.0.0.1', () => (c.destroy(), r(true)))
+      c.on('error', () => r(false))
+    })
+    check('while it is on, the app listens', await open())
+    await inv('buddy.setEnabled', false)
+    check('buddy switched off: nothing listens', !(await open()))
+    await inv('buddy.setEnabled', true)
+    check('switched on again: it listens again', !!(await until(open)))
+    await wireless.getByRole('switch', { name: 'Kabellos' }).click()
+    check('wireless switched off: nothing listens', !!(await until(async () => !(await open()))))
+    await wireless.getByRole('switch', { name: 'Kabellos' }).click()
+    check('and with it on again it does', !!(await until(open)))
+
     const wire = toDevice.join('')
     const ids = [p.id, th.id, d?.id, data, repo, '/Users/'].filter((x) => x && wire.includes(x))
     check('no internal IDs and no paths went to the device', ids.length === 0, ids)
+
+    await box.getByRole('button', { name: 'Gerät vergessen' }).click()
+    await w.getByText('Diesen Buddy vergessen?').waitFor()
+    await w.screenshot({ path: join(out, 'settings-forget.png') })
+    check('forgetting asks first', !!(await inv('buddy.status')).paired)
+    await w.getByRole('dialog').last().getByRole('button', { name: 'Gerät vergessen' }).click()
+    check('forgotten: no pairing, nothing listens', !!(await until(async () => !(await inv('buddy.status')).paired && !(await open()))))
 
     await box.getByRole('switch').first().click()
     check('switched off: the connection is gone', !!(await until(async () => (await inv('buddy.status')).link === 'off')))

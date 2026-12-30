@@ -1,7 +1,7 @@
-// Desk buddy (buddy/README.md): finds the paired device on USB, keeps its display up to date and carries out its input.
+// Desk buddy (buddy/README.md): finds the paired device on USB or lets it call over the home network, keeps its display up to date and carries out its input.
 // Everything the device sends is untrusted: it only refers to handles this service gave out for exactly this connection.
 // Without Electron, so that it can be tested; ipc.ts passes in what needs it.
-import type { BuddyLink, BuddyPower, BuddySettings, BuddyStatus } from '@shared/api/buddy'
+import type { BuddyLink, BuddyPower, BuddySettings, BuddyStatus, BuddyWifi } from '@shared/api/buddy'
 import type { DictationEvent } from '@shared/api/dictation'
 import type { PermissionCheck } from '@shared/api/phase2'
 import { getLocale, t } from '@shared/i18n'
@@ -17,14 +17,17 @@ import { answerDecision, isWaitedFor } from '../services/decisions'
 import { drawIcon, lookOf, type Bitmap, type LookSource } from './look'
 import { cardView, fingerprint, type CardView } from './cards'
 import type { Port, UsbPort } from './port'
-import { newHandle, type FromDevice, type Mood, type ToDevice } from './protocol'
+import { isNetworkName, isNetworkPassword, newHandle, type FromDevice, type Mood, type ToDevice } from './protocol'
 import { validSettings } from './settings'
 import { BuddySession, type LinkState } from './session'
 import { limitRows, talkProjects, threadOverview, type ProjectOrder } from './state'
 import { deviceText } from './text'
+import { AirServer, newAirPort, type AirAddress } from './wireless'
 
 const ENABLED_KEY = 'buddy.enabled'
 const PAIRED_KEY = 'buddy.paired'
+const WIRELESS_KEY = 'buddy.wireless'
+const PORT_KEY = 'buddy.wirelessPort'
 interface StoredBuddy {
   id: string
   serial: string
@@ -49,6 +52,8 @@ export interface BuddyDeps {
   locked: () => boolean
   /** Name of this Mac for the display. */
   hostName: () => string
+  /** Name and addresses of this Mac in the home network. */
+  network: () => Promise<Omit<AirAddress, 'port'>>
   startVoice: (source: 'device' | 'mac', onEvent: (e: DictationEvent) => void) => VoiceInput
   sendToCoordinator: (projectId: string, text: string) => void
   /** Order, chosen symbols and versions of the own images as in the sidebar. */
@@ -66,6 +71,11 @@ const TICK_MS = 5000
 const PUSH_MS = 150
 const LIMITS_MS = 60_000
 const PING_MS = 15_000
+/** Without a cable the device has to prove itself in this time. */
+const AIR_PROOF_MS = 10_000
+const NETWORK_MS = 30_000
+/** So many rounds the port may be taken before another one is chosen, which the device then has to learn over the cable. */
+const PORT_TRIES = 12
 /** A card must have been visible this long: otherwise a tap meant for the previous one would hit it. */
 export const MIN_CARD_MS = 700
 /** Longest recording (bytes of 16-bit audio). */
@@ -106,10 +116,25 @@ interface Voice {
   timer: ReturnType<typeof setTimeout> | null
 }
 
+/** One way to a device. Both may be open at once: the cable is also tried while the device is connected without it. */
+interface Line {
+  way: 'cable' | 'air'
+  serial: string
+  port: Port
+  session: BuddySession
+  since: number
+}
+
 export class BuddyService {
-  private port: Port | null = null
-  private portSerial: string | null = null
-  private session: BuddySession | null = null
+  private cable: Line | null = null
+  private air: Line | null = null
+  /** The one that is connected: only it gets content, only its input counts. */
+  private current: Line | null = null
+  private server: AirServer | null = null
+  private serverPort: number | null = null
+  private portTries = 0
+  private network: Omit<AirAddress, 'port'> | null = null
+  private networkAt = 0
   private link: BuddyLink = 'off'
   private candidates: UsbPort[] = []
   private pairSerial: string | null = null
@@ -132,6 +157,7 @@ export class BuddyService {
   private searching = false
   private settings: BuddySettings | null = null
   private power: BuddyPower | null = null
+  private wifi: BuddyWifi | null = null
   /** Open cards that already made a sound, kept across connections: once per question. */
   private heard = new Set<string>()
   private newCard = false
@@ -149,9 +175,17 @@ export class BuddyService {
     return this.deps.supported && getRepo().getSetting<unknown>(ENABLED_KEY, false) === true
   }
 
+  private get session(): BuddySession | null {
+    return this.current?.session ?? null
+  }
+
+  get wireless(): boolean {
+    return getRepo().getSetting<unknown>(WIRELESS_KEY, false) === true
+  }
+
   status(): BuddyStatus {
     const p = this.stored()
-    const d = this.session?.device
+    const d = (this.current ?? this.cable)?.session.device
     return {
       supported: this.deps.supported,
       enabled: this.enabled,
@@ -160,7 +194,10 @@ export class BuddyService {
       device: d ? { firmware: d.fw, board: d.board, mic: d.mic } : null,
       candidates: p ? [] : this.candidates.map((c) => c.serial),
       settings: this.settings,
-      power: this.power
+      power: this.power,
+      wifi: this.wifi,
+      way: this.current?.way ?? null,
+      wireless: this.wireless
     }
   }
 
@@ -180,7 +217,8 @@ export class BuddyService {
     if (this.tick) clearInterval(this.tick)
     this.tick = null
     this.pairSerial = null
-    this.closePort()
+    this.closeServer()
+    this.close(this.cable)
     this.setLink('off')
   }
 
@@ -200,12 +238,11 @@ export class BuddyService {
   // ---------- USB ----------
 
   private async onTick(): Promise<void> {
-    if (this.session) {
-      this.session.tick()
-      if (this.session?.state === 'connected') this.push()
-      return
-    }
-    await this.search()
+    this.cable?.session.tick()
+    this.air?.session.tick()
+    if (this.air && this.air !== this.current && Date.now() - this.air.since > AIR_PROOF_MS) this.close(this.air)
+    this.push()
+    await Promise.all([this.cable ? null : this.search(), this.listen()])
   }
 
   /** Opens a port only for the paired device, or for the one the user chose for pairing. */
@@ -214,66 +251,159 @@ export class BuddyService {
     this.searching = true
     try {
       const ports = await this.deps.listPorts()
-      if (!this.tick || this.session) return
+      if (!this.tick || this.cable) return
       const before = this.candidates.map((c) => c.serial).join()
       this.candidates = ports
       if (before !== ports.map((c) => c.serial).join()) emitUi({ type: 'buddy.updated' })
       const wanted = this.stored()?.serial ?? this.pairSerial
       const port = wanted ? ports.find((p) => p.serial === wanted) : undefined
       if (port) this.connect(port)
-      else this.setLink('none')
+      else if (!this.current) this.setLink('none')
     } finally {
       this.searching = false
     }
   }
 
   private connect(p: UsbPort): void {
-    let session: BuddySession | null = null
     try {
-      const port = this.deps.openPort(p.path, {
-        data: (chunk) => session?.receive(chunk),
-        close: () => {
-          if (session && this.session === session) {
-            this.port = null
-            this.closePort()
-            this.setLink('none')
-          }
-        }
-      })
-      this.port = port
-      this.portSerial = p.serial
-      session = new BuddySession({
-        write: (line) => port.write(line),
+      this.open('cable', p.serial, (on) => this.deps.openPort(p.path, on))
+    } catch (err) {
+      console.warn('[buddy] port:', (err as Error).message)
+      this.close(this.cable)
+      if (!this.current) this.setLink('busy')
+    }
+  }
+
+  private open(way: Line['way'], serial: string, openPort: (on: { data: (chunk: string) => void; close: () => void }) => Port): void {
+    const line: Partial<Line> = { way, serial, since: Date.now() }
+    const port = openPort({ data: (chunk) => line.session?.receive(chunk), close: () => this.close(line as Line) })
+    const whole = Object.assign(line, {
+      port,
+      session: new BuddySession({
+        write: (text) => port.write(text),
         paired: () => {
           const s = this.stored()
           return s && { id: s.id, key: secretCipher().decrypt(s.key) }
         },
         savePaired: (b) => {
-          getRepo().setSetting(PAIRED_KEY, { id: b.id, serial: p.serial, key: secretCipher().encrypt(b.key), pairedAt: new Date().toISOString() } satisfies StoredBuddy)
+          if (way !== 'cable') throw new Error('pairing only with the cable')
+          getRepo().setSetting(PAIRED_KEY, { id: b.id, serial, key: secretCipher().encrypt(b.key), pairedAt: new Date().toISOString() } satisfies StoredBuddy)
           getRepo().addEvent('buddy.paired', { id: b.id })
           this.pairSerial = null
         },
         lang: getLocale,
-        onState: (s) => this.onState(s),
-        onMessage: (m) => this.onMessage(m)
+        onState: (s) => this.onState(whole, s),
+        onMessage: (m) => {
+          if (this.current === whole) this.onMessage(m)
+        },
+        ...(way === 'air' ? { over: () => this.close(whole) } : {})
       })
-      this.session = session
-      this.setLink('waiting')
-      session.hello()
-    } catch (err) {
-      console.warn('[buddy] port:', (err as Error).message)
-      this.closePort()
-      this.setLink('busy')
+    }) as Line
+    this[way] = whole
+    if (way === 'cable' && !this.current) this.setLink('waiting')
+    whole.session.hello()
+  }
+
+  /** Also called when the line ended by itself; a second time does nothing. */
+  private close(line: Line | null): void {
+    if (!line || this[line.way] !== line) return
+    this[line.way] = null
+    if (this.current === line) this.current = null
+    if (!this.current) this.reset()
+    line.port.close()
+    if (!this.current) this.setLink(this.cable ? this.cable.session.state : this.tick ? 'none' : 'off')
+  }
+
+  // ---------- Without a cable ----------
+
+  private pairingKey(): string | null {
+    const s = this.stored()
+    try {
+      return s && secretCipher().decrypt(s.key)
+    } catch {
+      return null
     }
   }
 
-  private closePort(): void {
-    const port = this.port
-    this.port = null
-    this.portSerial = null
-    this.session = null
-    this.reset()
-    port?.close()
+  private closeServer(): void {
+    this.server?.close()
+    this.server = null
+    this.serverPort = null
+    this.close(this.air)
+  }
+
+  /** Listens only while it is switched on and a device is paired whose key can be read. Always on the same port: the device has to find it again. */
+  private async listen(): Promise<void> {
+    if (!this.tick || !this.wireless || !this.pairingKey()) return this.closeServer()
+    if (Date.now() - this.networkAt > NETWORK_MS) {
+      this.networkAt = Date.now()
+      this.network = await this.deps.network().catch(() => null)
+      this.pushSoon()
+    }
+    if (this.server || !this.tick || !this.wireless || !this.stored()) return
+    const kept = getRepo().getSetting<unknown>(PORT_KEY, null)
+    const port = Number.isInteger(kept) && Number(kept) >= 1024 && Number(kept) <= 65535 ? Number(kept) : newAirPort()
+    const server = new AirServer({
+      key: () => (this.server === server ? this.pairingKey() : null),
+      onDevice: (openPort) => {
+        const s = this.stored()
+        // With the cable in there is nothing to do here; the device hangs up by itself, too
+        if (this.server !== server || !s || this.current?.way === 'cable') return openPort({ data: () => {}, close: () => {} }).close()
+        // It only calls again when it has given up the old connection
+        this.close(this.air)
+        this.open('air', s.serial, openPort)
+      }
+    })
+    this.server = server
+    try {
+      await server.listen(port)
+      if (this.server !== server) return
+      this.serverPort = port
+      this.portTries = 0
+      if (port !== kept) getRepo().setSetting(PORT_KEY, port)
+      this.pushSoon()
+    } catch (err) {
+      // Taken right now: the next round tries again
+      if (!this.portTries++) console.warn('[buddy] wireless:', (err as Error).message)
+      if (this.portTries > PORT_TRIES) {
+        this.portTries = 0
+        getRepo().deleteSetting(PORT_KEY)
+      }
+      server.close()
+      if (this.server === server) this.server = null
+    }
+  }
+
+  setWireless(on: boolean): void {
+    getRepo().setSetting(WIRELESS_KEY, on)
+    // One switch for both sides: the Wi-Fi of the device costs battery
+    if (this.settings) this.session?.send({ t: 'set', wifi: on })
+    this.push()
+    if (on) void this.listen()
+    // Let the last lines out, they tell the device to stop looking
+    else setTimeout(() => void this.listen(), 200)
+    emitUi({ type: 'buddy.updated' })
+  }
+
+  /** Where the device finds this Mac; without values it stops looking. */
+  private sendAddress(): void {
+    if (!this.wireless) return this.sendIfNew({ t: 'net' })
+    if (this.network && this.serverPort) this.sendIfNew({ t: 'net', ...this.network, port: this.serverPort })
+  }
+
+  wifiScan(): void {
+    if (this.wifi) this.session?.send({ t: 'wifi_scan' })
+  }
+
+  /** The password only passes through: it is not stored, not logged and appears in no message. */
+  wifiJoin(name: unknown, password: unknown): void {
+    if (!isNetworkName(name)) throw new Error(t('Please choose a network.'))
+    if (password !== undefined && !isNetworkPassword(password)) throw new Error(t('A Wi-Fi password has 8 to 63 characters, without umlauts.'))
+    if (this.wifi) this.session?.send({ t: 'wifi_add', n: name, ...(password === undefined ? {} : { p: password }) })
+  }
+
+  wifiForget(name: unknown): void {
+    if (this.wifi && isNetworkName(name)) this.session?.send({ t: 'wifi_forget', n: name })
   }
 
   /** Everything that belonged to one connection. */
@@ -281,6 +411,7 @@ export class BuddyService {
     this.last.clear()
     this.settings = null
     this.power = null
+    this.wifi = null
     this.shown = null
     this.limitsAt = 0
     this.projectHandles.clear()
@@ -291,15 +422,28 @@ export class BuddyService {
     this.endVoice()
   }
 
-  private onState(s: LinkState): void {
+  private onState(line: Line, s: LinkState): void {
+    if (this[line.way] !== line) return
+    if (s === 'connected') {
+      this.reset()
+      this.current = line
+      this.setLink(s)
+      emitUi({ type: 'buddy.updated' })
+      // The cable wins: one connection is enough
+      if (line.way === 'cable') this.close(this.air)
+      return this.push()
+    }
+    if (this.current === line) this.current = null
+    // A strange device on the cable changes nothing for the paired one in the network
+    if (this.current) return
     const codeOver = s === 'unpaired' && this.link === 'code'
-    if (s !== 'connected') this.reset()
+    this.reset()
+    if (line.way === 'air') return this.setLink(this.cable?.session.state ?? 'none')
     this.setLink(s)
     // Run out, cancelled or guessed wrong too often: a new code only after another click
     if (codeOver) return this.cancelPairing()
     // The user's click on "Pair" also covers asking for the code
-    if (s === 'unpaired' && this.pairSerial) this.session?.startPairing()
-    if (s === 'connected') this.push()
+    if (s === 'unpaired' && this.pairSerial) line.session.startPairing()
   }
 
   // ---------- Settings of the device ----------
@@ -324,28 +468,25 @@ export class BuddyService {
     // Throws if this Mac cannot store the key safely: say so now, not after the code
     secretCipher().encrypt('test')
     this.pairSerial = serial
-    if (this.session && this.portSerial === serial) {
-      this.session.startPairing()
+    if (this.cable?.serial === serial) {
+      this.cable.session.startPairing()
       return
     }
     // Another device than the one tried before
-    if (this.session) this.closePort()
+    this.close(this.cable)
     await this.search()
   }
 
   enterCode(code: string): 'ok' | 'wrong' | 'expired' {
-    const r = this.session?.enterCode(code.replace(/\s/g, '')) ?? 'expired'
+    const r = this.cable?.session.enterCode(code.replace(/\s/g, '')) ?? 'expired'
     if (r === 'expired') this.cancelPairing()
     return r
   }
 
   cancelPairing(): void {
     this.pairSerial = null
-    this.session?.cancelPairing()
-    if (!this.stored()) {
-      this.closePort()
-      this.setLink(this.tick ? 'none' : 'off')
-    }
+    this.cable?.session.cancelPairing()
+    if (!this.stored()) this.close(this.cable)
   }
 
   unpair(): void {
@@ -356,11 +497,19 @@ export class BuddyService {
   private dropPairing(): void {
     getRepo().deleteSetting(PAIRED_KEY)
     getRepo().addEvent('buddy.unpaired', {})
-    // Let the last line out before the port closes
-    const session = this.session
+    // Nobody gets in any more, connected or not
+    this.server?.stop()
+    this.server = null
+    this.serverPort = null
+    // Let the last line out before the connection closes
+    const { cable, air } = this
+    // Its input counts for nothing from here on
+    this.current = null
+    this.reset()
+    this.setLink(this.tick ? 'none' : 'off')
     setTimeout(() => {
-      if (this.session === session) this.closePort()
-      this.setLink(this.tick ? 'none' : 'off')
+      this.close(cable)
+      this.close(air)
     }, 200)
     emitUi({ type: 'buddy.updated' })
   }
@@ -381,7 +530,7 @@ export class BuddyService {
   }
 
   pushSoon(): void {
-    if (this.pushTimer || this.session?.state !== 'connected') return
+    if (this.pushTimer || !this.current) return
     this.pushTimer = setTimeout(() => {
       this.pushTimer = null
       this.push()
@@ -405,7 +554,7 @@ export class BuddyService {
   }
 
   push(): void {
-    if (this.session?.state !== 'connected') return
+    if (!this.current) return
     const now = Date.now()
     const clock = new Date(now).toTimeString().slice(0, 5)
     if (this.deps.locked()) {
@@ -436,9 +585,10 @@ export class BuddyService {
         this.sendIfNew({ t: 'limits', rows: limitRows(listQuotas(), now) })
       }
     }
-    if (now - this.pingAt >= PING_MS) {
+    this.sendAddress()
+    if (now - this.pingAt >= (this.current.way === 'air' ? TICK_MS - 1000 : PING_MS)) {
       this.pingAt = now
-      this.session.send({ t: 'ping' })
+      this.session?.send({ t: 'ping' })
     }
   }
 
@@ -689,6 +839,9 @@ export class BuddyService {
         return emitUi({ type: 'buddy.updated' })
       case 'power':
         this.power = m.power
+        return emitUi({ type: 'buddy.updated' })
+      case 'wifi':
+        this.wifi = m.wifi
         return emitUi({ type: 'buddy.updated' })
       case 'forget':
         return this.dropPairing()

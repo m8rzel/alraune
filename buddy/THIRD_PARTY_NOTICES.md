@@ -10,7 +10,12 @@ Not contained, PlatformIO downloads them for the build. Whoever passes on a buil
 
 - **ArduinoJson** 7.4.3, https://github.com/bblanchon/ArduinoJson: MIT License
 - **LovyanGFX** 1.3.1 (only `fnk0104b`), https://github.com/lovyan03/LovyanGFX: see `license.txt` there
-- **Arduino core for the ESP32**, https://github.com/espressif/arduino-esp32: GNU LGPL 2.1; it contains ESP-IDF (Apache License 2.0)
+- **Arduino core for the ESP32**, https://github.com/espressif/arduino-esp32: GNU LGPL 2.1, with its libraries WiFi, NetworkClientSecure,
+  ESPmDNS and Preferences. It contains ESP-IDF (Apache License 2.0) and with it, for the connection without a cable:
+  **Mbed TLS** (Apache License 2.0), **lwIP** (BSD 3-Clause), **wpa_supplicant** (BSD 3-Clause) and the Wi-Fi libraries of Espressif in
+  binary form (for use on Espressif chips only)
+
+The app itself needs no further library for the buddy: TLS comes from Electron (BoringSSL), whose licenses are part of the app.
 
 ## ESPHome (MIT License)
 

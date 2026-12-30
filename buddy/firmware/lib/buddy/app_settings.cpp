@@ -9,10 +9,8 @@ namespace {
 constexpr int kRow = 44, kGap = 6, kTop = 44;
 /** Minus, value and plus of a row with steps. */
 constexpr int kMinus = 117, kPlus = 194, kStep = 34;
-/** Ways to tap a row. */
-constexpr int kDown = 1, kUp = 2, kParts = 4;
 std::string halfHour(int n) {
-  char s[8];
+  char s[16];
   std::snprintf(s, sizeof s, "%02d:%s", n / 2, n % 2 ? "30" : "00");
   return s;
 }
@@ -28,14 +26,16 @@ std::string App::batteryText() const {
 }
 
 std::vector<App::Item> App::items() const {
+  if (page_ == Page::Wifi || page_ == Page::Network) return wifiItems();
   const Settings& s = settings_;
-  const bool on = session_.link() == Link::Connected;
+  const bool on = session().link() == Link::Connected;
   const auto percent = [](int n) { return std::to_string(n) + " %"; };
   switch (page_) {
     case Page::Menu:
       return {{Item::Go, kPageSound, tr("Ton", "Sound"), s.mute || !s.volume ? tr("stumm", "muted") : percent(s.volume)},
               {Item::Go, kPageDisplay, tr("Anzeige", "Display"), percent(s.bright)},
-              {Item::Go, kPageDevice, tr("Gerät", "Device"), battery_.percent() >= 0 ? percent(battery_.percent()) : ""}};
+              {Item::Go, kPageDevice, tr("Gerät", "Device"), battery_.percent() >= 0 ? percent(battery_.percent()) : ""},
+              {Item::Go, kPageWifi, tr("WLAN", "Wi-Fi"), wifiText()}};
     case Page::Sound: {
       std::vector<Item> list{{Item::Step, kVolume, tr("Lautstärke", "Volume"), percent(s.volume)},
                              {Item::Toggle, kMute, tr("Stumm", "Mute"), "", s.mute},
@@ -57,8 +57,8 @@ std::vector<App::Item> App::items() const {
               {Item::Pick, kLanguage, tr("Sprache", "Language"), s.language == Language::Mac ? tr("wie am Mac", "as on the Mac") : s.language == Language::German ? "Deutsch" : "English"}};
     case Page::Device:
       return {{Item::Info, 0, tr("Akku", "Battery"), batteryText()},
-              {Item::Info, 0, tr("Verbindung", "Connection"), on ? tr("USB-Kabel", "USB cable") : tr("getrennt", "none")},
-              {Item::Info, 0, "Mac", !session_.paired() ? tr("nicht gekoppelt", "not paired") : mac_.empty() ? tr("gekoppelt", "paired") : mac_},
+              {Item::Info, 0, tr("Verbindung", "Connection"), !on ? tr("getrennt", "none") : session().way() == Way::Air ? tr("WLAN", "Wi-Fi") : tr("USB-Kabel", "USB cable")},
+              {Item::Info, 0, "Mac", !session().paired() ? tr("nicht gekoppelt", "not paired") : mac_.empty() ? tr("gekoppelt", "paired") : mac_},
               {Item::Info, 0, "Version", platform_.firmware},
               {Item::Act, kRestart, tr("Neu starten", "Restart"), ""},
               {Item::Go, kPageReset, tr("Zurücksetzen", "Reset"), ""}};
@@ -68,6 +68,8 @@ std::vector<App::Item> App::items() const {
 }
 
 void App::open(Page p) {
+  wipeTyped();
+  if (p == Page::Wifi && page_ == Page::Menu && settings_.wifi && platform_.wifiScan) platform_.wifiScan();
   page_ = p;
   pageAt_ = now_;
   scroll_ = 0;
@@ -78,6 +80,7 @@ void App::changed() {
   dirty_ = true;
   savedAt_ = now_;
   unsaved_ = true;
+  if (platform_.wifiOn) platform_.wifiOn(settings_.wifi);
   report();
 }
 
@@ -86,7 +89,7 @@ void App::report() {
   JsonDocument m;
   m["t"] = "settings";
   settings_.write(m);
-  session_.send(m);
+  session().send(m);
 }
 
 void App::reportPower() {
@@ -96,7 +99,7 @@ void App::reportPower() {
   if (battery_.known()) m["bat"] = battery_.present();
   if (battery_.present()) m["mv"] = battery_.millivolts() / 10 * 10;
   if (battery_.percent() >= 0) m["pct"] = battery_.percent();
-  session_.send(m);
+  session().send(m);
 }
 
 void App::power(int millivolts, bool usb, uint32_t now) {
@@ -109,6 +112,10 @@ void App::power(int millivolts, bool usb, uint32_t now) {
   if (look() == before) return;
   dirty_ = true;
   if (plugged) wokenAt_ = now;
+  // Pulled out: do not go on showing what nobody updates any more
+  if (plugged && !usb) cable_.lost();
+  // Back in: the Mac may not have noticed that it was out
+  if (plugged && usb) cable_.begin();
   reportPower();
   const int p = battery_.percent();
   if (p < 0 || p > kLow + 10) lowTold_ = false;
@@ -144,11 +151,13 @@ void App::play(Sound s) {
 void App::reset() {
   JsonDocument m;
   m["t"] = "forget";
-  session_.send(m);
+  session().send(m);
   settings_ = Settings();
+  address_ = MacAddress();
   unsaved_ = false;
-  if (platform_.saveSettings) platform_.saveSettings("");
-  session_.forgetKey();
+  if (platform_.wifiOn) platform_.wifiOn(false);
+  session().forgetKey();
+  if (platform_.erase) platform_.erase();
   page_ = Page::None;
   restartAt_ = now_ + 400;
 }
@@ -157,9 +166,15 @@ void App::tapSetting(int id) {
   const int what = id / kParts, part = id % kParts;
   Settings& s = settings_;
   const int step = part == kUp ? 1 : -1;
+  if (what >= kKey) return tapKey(what - kKey);
+  if ((what >= kNetwork || what == kScan || what == kJoin || what == kForgetNetwork) && platform_.wifiJoin) return tapWifi(what);
   switch (what) {
     case kBack:
-      return open(page_ == Page::Menu ? Page::None : page_ == Page::Reset ? Page::Device : Page::Menu);
+      return open(page_ == Page::Menu ? Page::None : page_ == Page::Reset ? Page::Device : page_ == Page::Network || page_ == Page::Keys ? Page::Wifi : Page::Menu);
+    case kPageWifi:
+      if (!platform_.wifiJoin) return toast(tr("Dieses Gerät hat kein WLAN", "This device has no Wi-Fi"), false);
+      return open(Page::Wifi);
+    case kWifi: s.wifi = !s.wifi; break;
     case kPageSound: return open(Page::Sound);
     case kPageDisplay: return open(Page::Display);
     case kPageDevice: return open(Page::Device);
@@ -228,31 +243,44 @@ int App::drawBattery(int right, int y) {
 }
 
 void App::drawSettings() {
-  const char* title = page_ == Page::Sound ? tr("Ton", "Sound") : page_ == Page::Display ? tr("Anzeige", "Display") : page_ == Page::Device ? tr("Gerät", "Device") : page_ == Page::Reset ? tr("Zurücksetzen", "Reset") : tr("Einstellungen", "Settings");
+  const char* title = page_ == Page::Sound ? tr("Ton", "Sound") : page_ == Page::Display ? tr("Anzeige", "Display") : page_ == Page::Device ? tr("Gerät", "Device") : page_ == Page::Reset ? tr("Zurücksetzen", "Reset") : page_ == Page::Wifi ? tr("WLAN", "Wi-Fi") : page_ == Page::Keys ? tr("Passwort", "Password") : page_ == Page::Network ? chosen_.c_str() : tr("Einstellungen", "Settings");
   if (page_ == Page::Reset) {
     int y = 58;
-    const std::string text = tr("Das Gerät vergisst den Mac und alle Einstellungen. Danach musst du es am Kabel neu koppeln.", "The device forgets the Mac and all settings. After that you have to pair it again with the cable.");
+    const std::string text = tr("Das Gerät vergisst den Mac, alle WLANs und alle Einstellungen. Danach musst du es am Kabel neu koppeln.", "The device forgets the Mac, all networks and all settings. After that you have to pair it again with the cable.");
     for (const auto& l : Canvas::wrap(font_body, text, W - 36)) c_.text(font_body, 18, y, l, kText), y += 20;
     button(10, H - 106, W - 20, 44, tr("Zurücksetzen", "Reset"), kRed, kWhite, kSetting + kResetNow * kParts);
     button(10, H - 54, W - 20, 44, tr("Abbrechen", "Cancel"), kBg, kText, kSetting + kBack * kParts);
+  } else if (page_ == Page::Keys) {
+    drawKeys();
   } else {
     const auto list = items();
+    const auto height = [](const Item& i) { return i.kind == Item::Info ? 36 : i.kind == Item::Note ? int(Canvas::wrap(font_small, i.label, W - 44).size()) * 16 + 14 : kRow; };
     int content = 0;
-    for (const auto& i : list) content += (i.kind == Item::Info ? 36 : kRow) + kGap;
+    for (const auto& i : list) content += height(i) + kGap;
     int y = kTop - scrolled(content, kTop, H);
     c_.clip(kTop, H);
     for (const auto& i : list) {
-      const int h = i.kind == Item::Info ? 36 : kRow, id = kSetting + i.id * kParts;
+      const int h = height(i), id = kSetting + i.id * kParts;
       const int mid = y + h / 2, line = mid - Canvas::lineHeight(font_body) / 2;
       const bool down = pressed_ == id;
+      if (i.kind == Item::Note) {
+        int ty = y + 7;
+        for (const auto& l : Canvas::wrap(font_small, i.label, W - 44)) c_.text(font_small, 22, ty, l, kMuted), ty += 16;
+        y += h + kGap;
+        continue;
+      }
       c_.roundRect(10, y, W - 20, h, 10, down && i.kind != Item::Info && i.kind != Item::Step ? kLine : kSurface);
-      const int labelW = Canvas::width(font_body, i.label);
+      const bool net = i.kind == Item::Net;
+      const std::string label = net ? Canvas::fit(font_body, i.label, W - 78 - Canvas::width(font_small, i.value)) : i.label;
+      const int labelW = Canvas::width(font_body, label);
       if (i.kind == Item::Act) c_.centered(font_strong, W / 2, line, i.label, kAccentText);
-      else c_.text(font_body, 20, line, i.label, i.kind == Item::Info ? kMuted : kText);
+      else c_.text(font_body, 20, line, label, i.kind == Item::Info ? kMuted : net && i.on ? kGreen : net && !i.bars ? kMuted : kText);
       const auto value = [&](int right, Color c) {
         const std::string v = Canvas::fit(font_small, i.value, right - 28 - labelW);
         c_.text(font_small, right - Canvas::width(font_small, v), mid - Canvas::lineHeight(font_small) / 2, v, c);
       };
+      if (i.bars) drawBars(W - 20, mid, i.bars);
+      if (net) value(W - 44, kMuted);
       if (i.kind == Item::Info) value(W - 20, kText);
       if (i.kind == Item::Pick) value(W - 20, kAccentText);
       if (i.kind == Item::Go) {
@@ -281,8 +309,8 @@ void App::drawSettings() {
   }
   // Painted last: what scrolled below the head cannot be tapped there
   chevronBack(20, 18, pressed_ == kSetting + kBack * kParts ? kText : kMuted);
-  c_.text(font_title, 36, 9, title, kText);
-  if (session_.link() == Link::Connected) c_.text(font_small, W - kPad - Canvas::width(font_small, clock_), 14, clock_, kMuted);
+  c_.text(font_title, 36, 9, Canvas::fit(font_title, title, W - 90), kText);
+  if (session().link() == Link::Connected) c_.text(font_small, W - kPad - Canvas::width(font_small, clock_), 14, clock_, kMuted);
   hit(0, 0, W, kTop - 2, kSetting + kBack * kParts);
 }
 

@@ -1260,11 +1260,15 @@ the extension is loaded, so Chrome does not ask on every connection; while a tab
 
 ## Desk buddy (`src/main/buddy/`, `buddy/`)
 
-A small ESP32-S3 display on the USB cable. `buddy/README.md` (build, flash, limits) and `buddy/PROTOCOL.md` describe the device side.
+A small ESP32-S3 display on the USB cable or in the home network. `buddy/README.md` (build, flash, limits) and `buddy/PROTOCOL.md` describe the device side.
 
 - `port.ts` finds the device (ioreg, read-only) and opens its port without a native module; `protocol.ts` and `session.ts` do handshake,
   pairing and signed messages; `service.ts` keeps the display up to date and carries out input; `ipc.ts` passes in what needs Electron.
 - Off by default (`buddy.enabled`). Unpaired, a port is only opened after the click on "Pair"; paired, only that serial number.
+- `wireless.ts`: without a cable the app listens and the device calls, over TLS with a secret from the pairing key (ECDHE-PSK, private IPv4
+  addresses only). Off by default (`buddy.wireless`), pairing only with the cable. `service.ts` keeps both ways apart (`Line`): only
+  the one that is connected gets content and is listened to, and the cable wins.
+- Wi-Fi passwords only pass through (`buddy.wifiJoin`): not stored, not logged, not in events.
 - `cards.ts` decides what may be answered. It only restricts: plain commands from a fixed list (once or deny) and choice cards that are
   shown unchanged and mention nothing sensitive. New kinds of cards are "confirm on the Mac" without further work.
 - Answers go through `answerDecision`, but only while a run waits (`isWaitedFor`) and the card is still the one shown (fingerprint).

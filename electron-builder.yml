@@ -60,6 +60,7 @@ mac:
   entitlementsInherit: build/entitlements.mac.plist
   extendInfo:
     NSAppleEventsUsageDescription: Alraune controls other apps at your request (Accessibility).
+    NSLocalNetworkUsageDescription: Alraune connects to devices in your local network that you set up yourself, such as your desk buddy or computers you reach over SSH.
     NSMicrophoneUsageDescription: Alraune records your voice while you dictate in order to convert it to text.
     NSSpeechRecognitionUsageDescription: Alraune converts your dictation to text using macOS speech recognition.
   notarize: false

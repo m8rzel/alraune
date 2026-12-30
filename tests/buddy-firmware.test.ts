@@ -24,7 +24,7 @@ async function connectTo(target: string, o: { mic?: boolean; pair?: boolean; key
   const got: FromDevice[] = []
   const reports: FromDevice[] = []
   const raw: string[] = []
-  const session = new BuddySession({ write: (l) => device.write(l), paired: () => paired, savePaired: (b) => (paired = b), onState: () => {}, onMessage: (m) => (m.t === 'settings' || m.t === 'power' ? reports : got).push(m) })
+  const session = new BuddySession({ write: (l) => device.write(l), paired: () => paired, savePaired: (b) => (paired = b), onState: () => {}, onMessage: (m) => (m.t === 'settings' || m.t === 'power' || m.t === 'wifi' ? reports : got).push(m) })
   device.onLine = (l: string) => (raw.push(l), session.receive(l))
   session.hello()
   await until(() => session.state === 'unpaired')
@@ -94,7 +94,7 @@ describe.for(['sim', 'sim240'])('Device core, %s', (target) => {
     it('reports them after connecting; both sides change them and the last one counts', async () => {
       const s = await connect()
       await wait()
-      expect(settings(s.reports)).toEqual([{ vol: 40, mute: false, tq: true, td: false, te: true, quiet: true, qf: 44, qt: 16, bright: 85, off: 10, cable: true, lang: 'mac' }])
+      expect(settings(s.reports)).toEqual([{ vol: 40, mute: false, tq: true, td: false, te: true, quiet: true, qf: 44, qt: 16, bright: 85, off: 10, cable: true, wifi: false, lang: 'mac' }])
       await s.device.tap(220, 18)
       await row(s, 0)
       await row(s, 0, PLUS)
@@ -271,6 +271,105 @@ describe.for(['sim', 'sim240'])('Device core, %s', (target) => {
       s.device.power(300, true)
       await wait()
       expect(power().at(-1)).toEqual({ usb: true, battery: false, millivolts: null, percent: null })
+    })
+  })
+
+  describe('Wi-Fi', () => {
+    const wifi = (s: { reports: FromDevice[] }) => s.reports.flatMap((m) => (m.t === 'wifi' ? [m.wifi] : [])).at(-1)
+    const ADDRESS = { t: 'net', host: 'Testrechner', port: 23456, ips: ['192.168.0.2'] } as ToDevice
+
+    it('is off by default and then does nothing', async () => {
+      const s = await connect()
+      await s.send(ADDRESS)
+      await s.send({ t: 'wifi_scan' })
+      await s.send({ t: 'wifi_add', n: 'Heimnetz', p: 'geheim123' })
+      await wait()
+      expect(wifi(s)?.radio ?? 'off').toBe('off')
+      s.device.power(4100, true)
+      s.device.power(3900, false)
+      expect((await s.device.tls()).wanted).toBe(false)
+    })
+
+    it('keeps a network only once it worked, and says why it does not', async () => {
+      const s = await connect()
+      await s.send({ t: 'set', wifi: true })
+      await until(() => !!wifi(s)?.networks.length)
+      await s.send({ t: 'wifi_add', n: 'Heimnetz', p: 'falsches1' })
+      await until(() => wifi(s)?.problem === 'password')
+      expect(wifi(s)!.networks.find((n) => n.name === 'Heimnetz')).toMatchObject({ kept: false })
+      await s.send({ t: 'wifi_add', n: 'Heimnetz', p: 'geheim123' })
+      await until(() => wifi(s)?.radio === 'online')
+      expect(wifi(s)!.networks.find((n) => n.name === 'Heimnetz')).toMatchObject({ kept: true })
+      await s.send({ t: 'wifi_forget', n: 'Heimnetz' })
+      await until(() => wifi(s)?.radio === 'idle')
+      expect(wifi(s)!.networks.find((n) => n.name === 'Heimnetz')).toMatchObject({ kept: false })
+      expect(s.raw.join('')).not.toContain('geheim123')
+    })
+
+    it('calls nobody whose address is not usable, and stops when the Mac takes it back', async () => {
+      const s = await connect()
+      await s.send({ t: 'set', wifi: true })
+      s.device.power(4100, true)
+      for (const bad of [{ host: 'a.b', port: 23456 }, { host: 'Testrechner', port: 80 }, { host: 'x"\n', port: 23456 }]) {
+        await s.send({ t: 'net', ...bad, ips: [] })
+        expect((await s.device.tls()).address).toBeNull()
+      }
+      await s.send(ADDRESS)
+      expect((await s.device.tls()).address).toEqual({ host: 'Testrechner', port: 23456, ips: ['192.168.0.2'] })
+      await s.send({ t: 'net' })
+      s.device.power(3900, false)
+      expect(await s.device.tls()).toMatchObject({ wanted: false, address: null })
+    })
+
+    it('says what stands in the way, and greets the Mac again when the cable is back', async () => {
+      const s = await connect()
+      await s.send({ t: 'set', wifi: true })
+      s.device.problem('apart')
+      await until(() => wifi(s)?.problem === 'apart')
+      s.device.power(4100, true)
+      s.device.power(3900, false)
+      s.device.power(4100, true)
+      await until(() => s.raw.filter((l) => l.includes('"boot"')).length === 2 && s.session.state === 'connected')
+    })
+
+    it('is not paired over the air, and a paired one only again after a reset', async () => {
+      const s = await connect()
+      const air: string[] = []
+      s.device.onAirLine = (l: string) => air.push(l)
+      const hello = JSON.stringify({ t: 'hello', v: 1, nh: 'ab'.repeat(16), lang: 'de' })
+      s.device.writeAir(hello)
+      await until(() => air.length === 1)
+      s.device.writeAir(JSON.stringify({ t: 'pair' }))
+      await wait()
+      expect(air).toHaveLength(1)
+      // The conversation over the cable goes on
+      await s.send(CARD)
+      expect((await s.device.light()).r).toBeGreaterThan(0)
+      // Another Mac on the cable asks for a code
+      s.device.write(hello)
+      s.device.write(JSON.stringify({ t: 'pair' }))
+      await until(() => s.raw.some((l) => l.includes('pair_no')))
+      expect(s.raw.filter((l) => l.includes('pair_code'))).toHaveLength(1)
+    })
+
+    it('an unpaired one does not even greet over the air', async () => {
+      const s = await connect({ pair: false })
+      const air: string[] = []
+      s.device.onAirLine = (l: string) => air.push(l)
+      s.device.writeAir(JSON.stringify({ t: 'hello', v: 1, nh: 'ab'.repeat(16), lang: 'de' }))
+      await wait()
+      expect(air).toEqual([])
+    })
+
+    it('cable out: the card is gone at once and a tap answers nothing', async () => {
+      const s = await connect()
+      s.device.power(4100, true)
+      await s.send(CARD)
+      s.device.power(3900, false)
+      expect((await s.device.light()).r).toBe(0)
+      await s.device.tap(...ALLOW)
+      await wait()
+      expect(s.got).toEqual([])
     })
   })
 

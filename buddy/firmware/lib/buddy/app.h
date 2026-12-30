@@ -16,11 +16,23 @@ struct Light {
   uint8_t r = 0, g = 0, b = 0;
 };
 
+/** Name of the app as it is written on the display. */
+constexpr const char* kProduct = "Alraune";
+
 class App {
  public:
   App(Platform& platform, Canvas& canvas);
   void begin(uint32_t now);
-  void feed(const char* data, size_t n, uint32_t now) { session_.feed(data, n, now); }
+  void feed(const char* data, size_t n, uint32_t now, Way way = Way::Cable) { now_ = now, (way == Way::Air ? air_ : cable_).feed(data, n, now); }
+  void airClosed(uint32_t now) { now_ = now, air_.lost(); }
+  /** New state of the Wi-Fi. */
+  void wifi(const Wifi& w, uint32_t now);
+  /** Should there be a connection without a cable right now? */
+  bool wantsAir() const { return settings_.wifi && !key_.empty() && address_.known() && cable_.link() != Link::Connected && cable_.link() != Link::Code && !restartAt_; }
+  bool connected(Way way) const { return (way == Way::Air ? air_ : cable_).link() == Link::Connected; }
+  std::string tlsIdentity() const { return air_.tlsIdentity(); }
+  std::string tlsKey() const { return air_.tlsKey(); }
+  const MacAddress& address() const { return address_; }
   void tick(uint32_t now);
   void touch(Touch kind, int x, int y, uint32_t now);
   /** Samples from the microphone while platform.record(true) applies. */
@@ -73,19 +85,25 @@ class App {
   enum Id { kNone, kTab, kLater = 10, kMic, kVoiceSend, kVoiceCancel, kVoiceOk, kOpenCards, kGear, kProject = 40, kOption = 100, kSetting = 1000 };
   /** Below this the battery is called low. */
   static constexpr int kLow = 15, kPad = 14;
-  enum class Page { None, Menu, Sound, Display, Device, Reset };
+  enum class Page { None, Menu, Sound, Display, Device, Reset, Wifi, Network, Keys };
   /** Things in the settings that can be tapped. */
-  enum What { kBack, kPageSound, kPageDisplay, kPageDevice, kPageReset, kResetNow, kRestart, kTest, kVolume, kMute, kToneQuestion, kToneDone, kToneError, kQuiet, kQuietFrom, kQuietTo, kBright, kOff, kCable, kLanguage };
+  enum What { kBack, kPageSound, kPageDisplay, kPageDevice, kPageReset, kResetNow, kRestart, kTest, kVolume, kMute, kToneQuestion, kToneDone, kToneError, kQuiet, kQuietFrom, kQuietTo, kBright, kOff, kCable, kLanguage, kPageWifi, kWifi, kScan, kJoin, kForgetNetwork, kNetwork = 100, kKey = 200 };
+  /** Ways to tap a row: itself, minus, plus. */
+  static constexpr int kDown = 1, kUp = 2, kParts = 4;
   /** One row: opens a page, switch, minus and plus, next choice, does something, only shows. */
   struct Item {
-    enum Kind { Go, Toggle, Step, Pick, Act, Info } kind;
+    enum Kind { Go, Toggle, Step, Pick, Act, Info, Note, Net } kind;
     int id;
     std::string label, value;
     bool on = false;
+    int bars = 0;
   };
 
   void message(JsonDocument& m);
-  void link(Link l);
+  void link();
+  /** The one that is shown: the cable first. */
+  const Session& session() const { return !connected(Way::Cable) && cable_.link() != Link::Code && connected(Way::Air) ? air_ : cable_; }
+  Session& session() { return const_cast<Session&>(static_cast<const App*>(this)->session()); }
   void forget();
   void release(int id);
   void simple(const char* type, const char* field = nullptr, const std::string& value = "");
@@ -119,6 +137,15 @@ class App {
   void reset();
   void toast(const std::string& text, bool ok);
   void drawSettings();
+  std::vector<Item> wifiItems() const;
+  std::string problemText() const;
+  std::string wifiText() const;
+  void reportWifi();
+  void wipeTyped();
+  void tapWifi(int what);
+  void tapKey(int key);
+  void drawBars(float right, float mid, int bars);
+  void drawKeys();
   void drawGear();
   /** Returns where the next thing to the left may end. */
   int drawBattery(int right, int y);
@@ -143,7 +170,8 @@ class App {
 
   Platform& platform_;
   Canvas& c_;
-  Session session_;
+  std::string key_;
+  Session cable_, air_;
   bool german_ = true, dirty_ = true, recording_ = false, starting_ = false, latched_ = false, moved_ = false;
   Tab tab_ = Tab::Home;
   std::string clock_, mood_ = "sleep", voice_, voiceKey_, voiceText_, voiceName_, toast_;
@@ -171,8 +199,16 @@ class App {
   Battery battery_;
   Page page_ = Page::None;
   std::string mac_;
+  Wifi wifi_;
+  MacAddress address_;
+  /** Network the page is about, password as far as typed, keys shown. */
+  std::string chosen_, typed_, wifiSent_;
+  int layer_ = 0;
   Sound lastSound_ = Sound::Test;
   bool unsaved_ = false, played_ = false, lowTold_ = false;
+  Link linkShown_ = Link::Waiting;
+  const Session* sessionShown_ = nullptr;
+  uint32_t sentAt_ = 0;
   uint32_t pageAt_ = 0, savedAt_ = 0, playedAt_ = 0, restartAt_ = 0;
 };
 }  // namespace buddy

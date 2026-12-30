@@ -1,7 +1,7 @@
 // Line protocol between Alraune and the desk buddy (buddy/PROTOCOL.md). One JSON object per line over USB serial.
 // Without Electron and database, so that it can be tested; the device side is buddy/firmware/lib/buddy/session.cpp;
 // tests/buddy-firmware.test.ts runs both against each other, tests/buddy-vectors.json pins the calculations.
-import type { BuddyPower, BuddySettings } from '@shared/api/buddy'
+import type { BuddyNetwork, BuddyPower, BuddySettings, BuddyWifi } from '@shared/api/buddy'
 import { ICON_MAX, ICON_MIN } from './look'
 import { readSettings } from './settings'
 import { createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
@@ -33,6 +33,12 @@ export type ToDevice =
   | { t: 'event'; e: 'question' | 'done' | 'fail' }
   /** Change some settings; the answer is `settings` with all of them. */
   | ({ t: 'set' } & Partial<BuddySettings>)
+  /** Where the device finds this Mac without a cable (wireless.ts); without values: nowhere. */
+  | { t: 'net'; host?: string; port?: number; ips?: string[] }
+  | { t: 'wifi_scan' }
+  /** Join a network, without p with the kept password or none. Only ever sent on the user's click, never kept on the Mac. */
+  | { t: 'wifi_add'; n: string; p?: string }
+  | { t: 'wifi_forget'; n: string }
   /** Test tone. */
   | { t: 'beep' }
   | { t: 'ping' }
@@ -55,6 +61,7 @@ export type FromDevice =
   /** All settings, after connecting and after every change. */
   | { t: 'settings'; settings: BuddySettings }
   | { t: 'power'; power: BuddyPower }
+  | { t: 'wifi'; wifi: BuddyWifi }
   /** Reset on the display: it gives up its key. */
   | { t: 'forget' }
 
@@ -63,6 +70,8 @@ export type Handshake =
   | { t: 'boot' }
   | { t: 'hello'; v: number; id: string; fw: string; board: string; paired: boolean; nh: string; nd: string; p: string; mic: boolean; /** Edge length in pixels; missing = this device shows no icons (firmware before 1.1). */ icons?: number }
   | { t: 'pair_code'; c: string }
+  /** It already belongs to a Mac. */
+  | { t: 'pair_no' }
   | { t: 'paired'; p: string }
 
 export interface Envelope {
@@ -152,11 +161,32 @@ export function parseLine(line: string): Envelope | Handshake | null {
       return { t: 'hello', v: o.v, id: o.id, fw: o.fw, board: o.board, paired: o.paired === true, nh: o.nh, nd: o.nd, p: isStr(o.p, HEX(64)) ? o.p : '', mic: o.mic === true, ...(Number.isInteger(o.icons) && Number(o.icons) >= ICON_MIN && Number(o.icons) <= ICON_MAX ? { icons: Number(o.icons) } : {}) }
     case 'pair_code':
       return isStr(o.c, HEX(64)) ? { t: 'pair_code', c: o.c } : null
+    case 'pair_no':
+      return { t: 'pair_no' }
     case 'paired':
       return isStr(o.p, HEX(64)) ? { t: 'paired', p: o.p } : null
     default:
       return null
   }
+}
+
+/** Name of a network: at most 32 bytes, no control characters. */
+export const isNetworkName = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && Buffer.byteLength(v) <= 32 && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}\ufffd]/u.test(v)
+/** WPA passwords as the keyboard of the display can type them, too. */
+export const isNetworkPassword = (v: unknown): v is string => typeof v === 'string' && /^[ -~]{8,63}$/.test(v)
+const MAX_NETWORKS = 20
+const PROBLEMS = ['password', 'missing', 'address', 'failed', 'mac', 'closed', 'apart', 'key'] as const
+const RADIO = ['off', 'idle', 'joining', 'online'] as const
+
+function readWifi(o: Record<string, unknown>): BuddyWifi | null {
+  const radio = RADIO.find((x) => x === o.st)
+  if (!radio || !Array.isArray(o.list)) return null
+  const bars = (v: unknown): number => (Number.isInteger(v) && Number(v) >= 0 && Number(v) <= 4 ? Number(v) : 0)
+  const networks = o.list.slice(0, MAX_NETWORKS).flatMap((v: unknown): BuddyNetwork[] => {
+    const n = (v ?? {}) as Record<string, unknown>
+    return isNetworkName(n.n) ? [{ name: n.n, bars: bars(n.q), open: n.open === true, kept: n.kept === true }] : []
+  })
+  return { radio, name: isNetworkName(o.n) ? o.n : null, bars: bars(o.q), problem: PROBLEMS.find((x) => x === o.why) ?? null, scanning: o.scan === true, networks }
 }
 
 /** Signed content from the device. Still untrusted: only known shapes with short, plain values get through. */
@@ -182,6 +212,10 @@ export function parseBody(v: unknown): FromDevice | null {
     case 'settings': {
       const settings = readSettings(o)
       return settings && { t: 'settings', settings }
+    }
+    case 'wifi': {
+      const wifi = readWifi(o)
+      return wifi && { t: 'wifi', wifi }
     }
     case 'power': {
       const whole = (v: unknown, max: number): number | null => (Number.isInteger(v) && Number(v) >= 0 && Number(v) <= max ? Number(v) : null)

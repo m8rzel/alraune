@@ -67,6 +67,21 @@ Object.assign(SCENES, {
   sound2: async () => (await settings(0), await scroll()),
   display: () => settings(1),
   device: () => (device.power(4120, true), settings(2)),
+  wifi: async () => (host.send({ t: 'net', host: 'Mac', port: 23456, ips: [] }), host.send({ t: 'set', wifi: true }), await settings(3)),
+  password: async () => {
+    await SCENES.wifi()
+    await row(1)
+    for (const x of [12, 60, 108]) await device.tap(x, 335 + more - 175)
+    device.touch('down', 132, 335 + more - 175)
+  },
+  network: async () => {
+    device.touch('up', 0, 0)
+    host.send({ t: 'wifi_add', n: 'Heimnetz', p: 'geheim123' })
+    await wait(150)
+    await settings(3)
+    await row(1)
+  },
+  joined: () => settings(3),
   reset: async () => (await settings(2), await device.tap(120, 284))
 })
 const frames = []

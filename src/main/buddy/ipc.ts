@@ -1,4 +1,5 @@
 // IPC of the desk buddy and what its service needs from Electron: lock screen, dictation, coordinator.
+import { execFile } from 'node:child_process'
 import { hostname } from 'node:os'
 import { app, nativeImage, powerMonitor } from 'electron'
 import { sendChat } from '../coordinator/coordinator'
@@ -11,6 +12,7 @@ import { listMandates } from '../runa/store'
 import { registerStarter } from '../services/startup'
 import { listPorts, openPort } from './port'
 import { BuddyService } from './service'
+import { homeAddresses } from './wireless'
 
 let service: BuddyService | null = null
 let locked = false
@@ -22,6 +24,9 @@ function tooLarge(url: string): boolean {
 }
 const MAX_PIXELS = 4096 * 4096
 
+/** Name under which this Mac answers in the home network (Bonjour), without ".local". */
+const localName = (): Promise<string> => new Promise((resolve) => execFile('/usr/sbin/scutil', ['--get', 'LocalHostName'], { timeout: 3000 }, (err, out) => resolve(err ? '' : out.trim())))
+
 export function registerBuddyIpc(): void {
   // Test instance: a simulator behind a Unix socket instead of USB (buddy/sim/viewer.mjs --socket)
   const socket = process.env.LEITSTAND_TEST === '1' ? process.env.LEITSTAND_BUDDY_SOCKET : undefined
@@ -31,6 +36,7 @@ export function registerBuddyIpc(): void {
     openPort,
     locked: () => locked,
     hostName: () => process.env.LEITSTAND_DEVICE_NAME || hostname().replace(/\.local$/, ''),
+    network: async () => ({ host: await localName(), ips: homeAddresses().slice(0, 3) }),
     startVoice: startVoiceInput,
     sendToCoordinator: (projectId, text) => {
       noteUserMessage(projectId)
@@ -59,6 +65,10 @@ export function registerBuddyIpc(): void {
   handle('buddy.unpair', () => s.unpair())
   handle('buddy.set', (change) => s.changeSettings(change))
   handle('buddy.testTone', () => s.testTone())
+  handle('buddy.setWireless', (on) => s.setWireless(on === true))
+  handle('buddy.wifiScan', () => s.wifiScan())
+  handle('buddy.wifiJoin', (name, password) => s.wifiJoin(name, password))
+  handle('buddy.wifiForget', (name) => s.wifiForget(name))
   app.on('will-quit', () => service?.stop())
 }
 

@@ -14,6 +14,8 @@ export class SimDevice {
   /** Protocol lines of the device, with line break. */
   onLine = () => {}
   onExit = () => {}
+  /** The same over the connection without a cable. */
+  onAirLine = () => {}
   #waiting = []
 
   constructor({ keyFile, mic = true, target = 'sim' } = {}) {
@@ -24,13 +26,25 @@ export class SimDevice {
     this.child.stdin.on('error', () => {})
     createInterface({ input: this.child.stdout }).on('line', (l) => {
       if (l.startsWith('#')) this.#waiting.shift()?.(l)
+      else if (l.startsWith('~')) this.onAirLine(l.slice(1) + '\n')
       else this.onLine(l + '\n')
     })
   }
 
   write(lines) {
     // Only the simulator itself may use its control lines
-    for (const l of String(lines).split('\n')) if (l && !l.startsWith('#')) this.child.stdin.write(l + '\n')
+    for (const l of String(lines).split('\n')) if (l && !l.startsWith('#') && !l.startsWith('~')) this.child.stdin.write(l + '\n')
+  }
+  writeAir(lines) {
+    for (const l of String(lines).split('\n')) if (l) this.child.stdin.write(`~${l}\n`)
+  }
+  airClosed() {
+    this.child.stdin.write('#air 0\n')
+  }
+  /** What the board would do now without a cable: does it want a connection, as whom, with which secret, where to. */
+  async tls() {
+    const [, wanted, identity, key, ...rest] = (await this.#ask('#tls')).split(' ')
+    return { wanted: wanted === '1', identity, key, address: rest.join(' ') ? JSON.parse(rest.join(' ')) : null }
   }
   touch(kind, x, y) {
     this.child.stdin.write(`#touch ${kind} ${Math.round(x)} ${Math.round(y)}\n`)
@@ -45,6 +59,10 @@ export class SimDevice {
     this.child.stdin.write(`#skip ${ms}\n`)
   }
   /** Reading of the battery; usb = cable to a computer. */
+  /** What stands in the way of a connection without a cable (wlan.h). */
+  problem(code) {
+    this.child.stdin.write(`#problem ${code}\n`)
+  }
   power(mv, usb) {
     this.child.stdin.write(`#power ${mv} ${usb ? 1 : 0}\n`)
   }

@@ -31,6 +31,7 @@ bool Settings::apply(JsonObjectConst o) {
   changed |= take(o["bright"], bright, 10, 100);
   if (std::find(std::begin(kOffChoices), std::end(kOffChoices), o["off"] | -1) != std::end(kOffChoices)) changed |= take(o["off"], off, 0, 30);
   changed |= take(o["cable"], cable);
+  changed |= take(o["wifi"], wifi);
   for (int i = 0; i < 3; i++)
     if (o["lang"] == kLanguages[i] && int(language) != i) {
       language = Language(i);
@@ -51,6 +52,7 @@ void Settings::write(JsonDocument& o) const {
   o["bright"] = bright;
   o["off"] = off;
   o["cable"] = cable;
+  o["wifi"] = wifi;
   o["lang"] = kLanguages[int(language)];
 }
 

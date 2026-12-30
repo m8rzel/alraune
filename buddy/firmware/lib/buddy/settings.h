@@ -25,6 +25,8 @@ struct Settings {
   int off = 10;
   /** Stays on (dimmed) while the cable to the Mac is in. */
   bool cable = true;
+  /** Wi-Fi of the device, for use without a cable. */
+  bool wifi = false;
   Language language = Language::Mac;
 
   /** Takes over the valid values among them, ignores the rest. false = nothing changed. */

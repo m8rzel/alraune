@@ -5,8 +5,6 @@
 
 namespace buddy {
 namespace {
-/** Name of the app as it is written on the display. */
-constexpr const char* kProduct = "Alraune";
 /** Room below what fits on the small display (320 units high). */
 constexpr int kMore = H - 320;
 constexpr int kTabs = H - 50, kHead = 34;
@@ -61,19 +59,31 @@ std::string initials(const std::string& name) {
 Color markColor(char m) { return m == 'w' ? kAmber : m == 'r' ? kGreen : m == 'f' ? kRed : kAccentText; }
 }  // namespace
 
-App::App(Platform& p, Canvas& c) : platform_(p), c_(c), session_(p) {
-  session_.onMessage = [this](JsonDocument& m) { message(m); };
-  session_.onLink = [this](Link l) { link(l); };
-  session_.onLanguage = [this](bool de) {
-    german_ = de;
-    dirty_ = true;
-  };
+App::App(Platform& p, Canvas& c) : platform_(p), c_(c), cable_(p, Way::Cable, key_), air_(p, Way::Air, key_) {
+  for (Session* s : {&cable_, &air_}) {
+    // Only the one that is shown counts; the other may be on its way in or out
+    s->onMessage = [this, s](JsonDocument& m) {
+      if (s == &session()) message(m);
+    };
+    s->onLink = [this](Link) { link(); };
+    s->onLanguage = [this](bool de) {
+      german_ = de;
+      dirty_ = true;
+    };
+  }
 }
 
 void App::begin(uint32_t now) {
   now_ = start_ = touchedAt_ = wokenAt_ = now;
   if (platform_.loadSettings) settings_ = Settings::from(platform_.loadSettings());
-  session_.begin();
+  if (platform_.loadAddress) {
+    JsonDocument o;
+    if (deserializeJson(o, platform_.loadAddress()) == DeserializationError::Ok) address_.read(o.as<JsonObjectConst>());
+  }
+  if (platform_.wifiOn) platform_.wifiOn(settings_.wifi);
+  key_ = platform_.loadKey();
+  if (key_.size() != 64 || unhex(key_).empty()) key_.clear();
+  cable_.begin();
 }
 
 void App::forget() {
@@ -96,13 +106,21 @@ void App::forget() {
   scroll_ = 0;
 }
 
-void App::link(Link l) {
+void App::link() {
+  const Session* s = &session();
+  const Link l = s->link();
+  if (l == linkShown_ && s == sessionShown_) return;
+  linkShown_ = l;
+  sessionShown_ = s;
+  // Also between cable and Wi-Fi: cards and handles belong to one connection
+  if (l == Link::Connected) forget();
   // Titles and questions do not stay on the display without a connection
   if (l != Link::Connected) forget();
   if (l == Link::Code) page_ = Page::None;
   if (l == Link::Connected) {
     report();
     reportPower();
+    reportWifi();
   }
   // A connection that comes and goes does not light up a dark display
   if (l == Link::Code || !asleep(now_)) wokenAt_ = now_;
@@ -186,6 +204,17 @@ void App::message(JsonDocument& m) {
     if (e == "question") wokenAt_ = now_, play(Sound::Question);
     if (e == "done") play(Sound::Done);
     if (e == "fail") play(Sound::Error);
+  } else if (t == "net") {
+    address_.read(m.as<JsonObjectConst>());
+    if (platform_.saveAddress) platform_.saveAddress(address_.text());
+  } else if (t == "wifi_scan") {
+    if (platform_.wifiScan && settings_.wifi) platform_.wifiScan();
+  } else if (t == "wifi_add") {
+    const std::string name = str(m["n"], 32), password = str(m["p"], 64);
+    if (platform_.wifiJoin && settings_.wifi && readableName(name) && (password.empty() || (password.size() >= 8 && password.size() < 64))) platform_.wifiJoin(name, password);
+  } else if (t == "wifi_forget") {
+    const std::string name = str(m["n"], 32);
+    if (platform_.wifiForget && !name.empty()) platform_.wifiForget(name);
   } else if (t == "host") {
     mac_ = str(m["n"], 60);
   } else if (t == "result") {
@@ -198,7 +227,7 @@ void App::simple(const char* type, const char* field, const std::string& value) 
   JsonDocument m;
   m["t"] = type;
   if (field) m[field] = value;
-  session_.send(m);
+  session().send(m);
 }
 
 // ---------- Projects ----------
@@ -244,7 +273,7 @@ const uint16_t* App::pixelsOf(const std::string& icon) {
 
 /** One at a time, and only while nothing more important goes on: a question, a recording, a finger on the display. */
 void App::askForIcon() {
-  if (session_.link() != Link::Connected || cardOpen() || talking() || !voice_.empty() || pressed_ != kNone || sliding_) return;
+  if (session().link() != Link::Connected || cardOpen() || talking() || !voice_.empty() || pressed_ != kNone || sliding_) return;
   if (!asked_.empty()) {
     // No answer: initials do as well
     if (now_ - askedAt_ > 4000) asked_.clear();
@@ -313,7 +342,7 @@ void App::stopTalking() {
 }
 
 void App::audio(const int16_t* samples, size_t n) {
-  if (recording_) session_.audio(samples, n);
+  if (recording_) session().audio(samples, n);
 }
 
 // ---------- Touch ----------
@@ -345,6 +374,12 @@ void App::touch(Touch kind, int x, int y, uint32_t now) {
     return;
   }
   if (kind == Touch::Move) {
+    // On the keyboard the finger may slide to the key it meant
+    if (page_ == Page::Keys && pressed_ >= kSetting + kKey * kParts) {
+      const int over = hitAt(x, y);
+      if (over >= kSetting + kKey * kParts) pressed_ = over;
+      return;
+    }
     if (pressed_ >= kProject && pressed_ < kOption && stripMax_ > 0 && std::abs(x - downX_) > 8) {
       sliding_ = true;
       pressed_ = kNone;
@@ -378,11 +413,12 @@ void App::release(int id) {
     const size_t i = id - kOption;
     if (i >= card_.options.size() || !sentCard_.empty()) return;
     sentCard_ = card_.key;
+    sentAt_ = now_;
     JsonDocument m;
     m["t"] = "answer";
     m["k"] = card_.key;
     m["o"] = card_.options[i].key;
-    return session_.send(m);
+    return session().send(m);
   }
   if (id >= kTab && id < kTab + 4) {
     tab_ = Tab(id - kTab);
@@ -419,8 +455,14 @@ void App::release(int id) {
 
 void App::tick(uint32_t now) {
   now_ = now;
-  session_.tick(now);
+  cable_.tick(now);
+  air_.tick(now);
   askForIcon();
+  // The Mac says what became of an answer; nothing heard means nothing certain
+  if (!sentCard_.empty() && now - sentAt_ > 5000) {
+    sentCard_.clear();
+    toast(tr("Keine Rückmeldung vom Mac", "No reply from the Mac"), false);
+  }
   if (page_ != Page::None && dimmed(now)) open(Page::None);
   // Not with every tap on plus: the memory only bears so many writes
   const bool restart = restartAt_ && now >= restartAt_;
@@ -448,7 +490,7 @@ void App::tick(uint32_t now) {
 }
 
 Mood App::mood() const {
-  if (session_.link() != Link::Connected) return session_.link() == Link::Waiting ? Mood::Sleep : Mood::Wave;
+  if (session().link() != Link::Connected) return session().link() == Link::Waiting ? Mood::Sleep : Mood::Wave;
   if (voice_ == "sent") return Mood::Cheer;
   if (mood_ == "wave") return Mood::Wave;
   if (mood_ == "cheer") return Mood::Cheer;
@@ -457,13 +499,13 @@ Mood App::mood() const {
 }
 
 bool App::asleep(uint32_t now) const {
-  if (!settings_.off || (settings_.cable && battery_.usb()) || session_.link() == Link::Code || !voice_.empty() || starting_) return false;
+  if (!settings_.off || (settings_.cable && battery_.usb()) || session().link() == Link::Code || !voice_.empty() || starting_) return false;
   return std::min(now - touchedAt_, now - wokenAt_) >= uint32_t(settings_.off) * 60000;
 }
 
 bool App::dimmed(uint32_t now) const {
   if (asleep(now)) return true;
-  if (cardOpen() || session_.link() == Link::Code || !voice_.empty() || starting_) return false;
+  if (cardOpen() || session().link() == Link::Code || !voice_.empty() || starting_) return false;
   return std::min(now - touchedAt_, now - wokenAt_) >= kDimMs;
 }
 
@@ -472,7 +514,7 @@ int App::brightness(uint32_t now) const {
   if (asleep(now)) return 0;
   if (dimmed(now)) return std::max(4, full * (mood() == Mood::Sleep ? 12 : 35) / 85);
   // A question may stand out a little, but not blind anyone who set the display dark
-  return cardOpen() || session_.link() == Link::Code || !voice_.empty() || starting_ ? std::min(100, full + 15) : full;
+  return cardOpen() || session().link() == Link::Code || !voice_.empty() || starting_ ? std::min(100, full + 15) : full;
 }
 
 Light App::light(uint32_t now) const {
@@ -486,7 +528,7 @@ Light App::light(uint32_t now) const {
 bool App::draw(uint32_t now) {
   now_ = now;
   // Mascot and recording move, everything else only changes with a message or a tap
-  const bool moves = cardOpen() || talking() || voice_ == "think" || voice_ == "sent" || (page_ == Page::None && (session_.link() != Link::Connected || tab_ == Tab::Home));
+  const bool moves = cardOpen() || talking() || voice_ == "think" || voice_ == "sent" || (page_ == Page::None && (session().link() != Link::Connected || tab_ == Tab::Home));
   // Nothing to see: whatever changed is painted when the display lights up again
   if (asleep(now)) return false;
   if (!dirty_ && !(moves && now - drawnAt_ >= 66)) return false;
@@ -497,7 +539,7 @@ bool App::draw(uint32_t now) {
   const float t = (now - start_) / 1000.0f;
   c_.clip();
   c_.clear(kBg);
-  if (session_.link() != Link::Connected) {
+  if (session().link() != Link::Connected) {
     if (page_ != Page::None) drawSettings();
     else drawLink(t);
     drawToast(now);
@@ -590,11 +632,11 @@ void App::drawToast(uint32_t now) {
 }
 
 void App::drawLink(float t) {
-  const Link l = session_.link();
+  const Link l = session().link();
   std::string title, text;
   if (l == Link::Code) {
     c_.centered(font_title, W / 2, 34, tr("Koppeln", "Pair"), kText);
-    const std::string code = session_.code();
+    const std::string code = session().code();
     c_.roundRect(14, 82, W - 28, 78, 14, kSurface);
     const int w = Canvas::width(font_code, code.substr(0, 3)), gap = 14, x = (W - 2 * w - gap) / 2;
     c_.text(font_code, x, 121 - Canvas::lineHeight(font_code) / 2, code.substr(0, 3), kText);
@@ -610,13 +652,20 @@ void App::drawLink(float t) {
   } else {
     title = tr("Nicht verbunden", "Not connected");
     text = std::string(tr("USB-Kabel an den Mac stecken und ", "Plug the USB cable into the Mac and open ")) + kProduct + tr(" öffnen.", ".");
+    if (settings_.wifi && address_.known()) {
+      if (!wifi_.problem.empty()) text = problemText();
+      else if (wifi_.radio == Wifi::Online) text = tr("Ich suche deinen Mac im WLAN …", "Looking for your Mac in the Wi-Fi …");
+      else if (wifi_.radio == Wifi::Joining || wifi_.scanning) text = tr("Ich verbinde mich mit dem WLAN …", "Connecting to the Wi-Fi …");
+      else text = tr("Kein bekanntes WLAN in der Nähe. Nimm das Kabel oder wähle ein Netz am Zahnrad.", "No known Wi-Fi around. Use the cable or choose a network behind the gear.");
+    }
   }
   drawBattery(W - 42, 11);
   drawGear();
   drawMascot(c_, W / 2, 122 + kMore * 0.5f, 1.1f + kMore * 0.004f, mood(), t, kBg);
   c_.centered(font_title, W / 2, 214 + kMore * 9 / 10, title, kText);
-  int y = 246 + kMore * 9 / 10;
-  for (const auto& line : Canvas::wrap(font_body, text, W - 40, 3)) c_.centered(font_body, W / 2, y, line, kMuted), y += 19;
+  const auto lines = Canvas::wrap(font_body, text, W - 32, 4);
+  int y = (lines.size() > 3 ? 240 : 246) + kMore * 9 / 10;
+  for (const auto& line : lines) c_.centered(font_body, W / 2, y, line, kMuted), y += 19;
 }
 
 void App::drawHome(float t) {

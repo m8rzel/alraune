@@ -1,5 +1,7 @@
 // The device as a program on the Mac: same core as on the board, protocol lines over stdin/stdout. Lines with # control it:
 //   #touch down|move|up x y (units, 240 wide)    #frame (answers "#frame <base64 RGB565>")    #light (r g b brightness)    #skip ms (moves the clock)
+//   #air 0 (the encrypted connection is gone)    #tls (answers "#tls <wanted 0|1> <identity> <key> <address>")    ~line (over that connection)
+//   #problem code (what stands in the way of a connection, wlan.h)
 //   #power mV 0|1 (battery, cable to a computer)    #state (answers "#state <times restarted> <tones since the last question>")
 // Used by buddy/sim/viewer.mjs and tests/buddy-firmware.test.ts.
 #include <app.h>
@@ -13,6 +15,7 @@
 #include <random>
 #include <sstream>
 #include <thread>
+#include <utility>
 #include <vector>
 
 using namespace buddy;
@@ -24,7 +27,7 @@ int main() {
   if (keyFile) std::ifstream(keyFile) >> key;
 
   Platform p;
-  p.write = [](const std::string& l) { std::cout << l << std::flush; };
+  p.write = [](const std::string& l, Way way) { std::cout << (way == Way::Air ? "~" : "") << l << std::flush; };
   p.random = [&](uint8_t* out, size_t n) {
     for (size_t i = 0; i < n; i++) out[i] = uint8_t(rd());
   };
@@ -51,6 +54,46 @@ int main() {
   std::string played;
   p.play = [&](Sound s, int volume) { played += std::string(" ") + "qdet"[int(s)] + std::to_string(volume); };
   p.restart = [&] { restarts++; };
+  std::string address;
+  if (keyFile) std::getline(std::ifstream(std::string(keyFile) + ".address"), address);
+  p.loadAddress = [&] { return address; };
+  p.saveAddress = [&](const std::string& s) {
+    address = s;
+    if (keyFile) std::ofstream(std::string(keyFile) + ".address") << s;
+  };
+  // Made-up networks: "geheim123" is the password of all of them
+  Wifi wifi;
+  bool wifiChanged = false;
+  const std::vector<Network> around = {{"Heimnetz", 4, false}, {"Werkstatt 2,4 GHz", 3, false}, {"Café am Markt", 2, true}, {"Nachbar mit sehr langem Namen", 1, false}};
+  const auto find = [&](const std::string& n) { return std::find_if(wifi.networks.begin(), wifi.networks.end(), [&](const Network& w) { return w.name == n; }); };
+  p.wifiOn = [&](bool on) {
+    if (on == (wifi.radio != Wifi::Off)) return;
+    wifi = Wifi();
+    wifi.radio = on ? Wifi::Idle : Wifi::Off;
+    if (on) wifi.networks = around;
+    wifiChanged = true;
+  };
+  p.wifiScan = [&] { wifiChanged = true; };
+  p.wifiJoin = [&](const std::string& n, const std::string& password) {
+    const auto at = find(n);
+    const bool there = at != wifi.networks.end(), ok = there && (at->open || at->kept || password == "geheim123");
+    wifi.radio = ok ? Wifi::Online : Wifi::Idle;
+    wifi.name = ok ? n : "";
+    wifi.bars = ok ? at->bars : 0;
+    wifi.problem = ok ? "" : there ? "password" : "missing";
+    if (ok) at->kept = true;
+    wifiChanged = true;
+  };
+  p.wifiForget = [&](const std::string& n) {
+    if (const auto at = find(n); at != wifi.networks.end()) at->kept = false;
+    if (wifi.name == n) wifi.radio = Wifi::Idle, wifi.name.clear(), wifi.bars = 0;
+    wifiChanged = true;
+  };
+  p.erase = [&] {
+    key.clear(), settings.clear(), address.clear();
+    if (keyFile)
+      for (const char* end : {"", ".settings", ".address"}) std::ofstream(std::string(keyFile) + end) << "";
+  };
   bool recording = false;
   p.record = [&](bool on) { recording = on; };
 
@@ -62,6 +105,10 @@ int main() {
   const auto now = [&] { return skipped + uint32_t(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count()); };
   std::mutex lock;
   app.begin(now());
+  const auto tick = [&] {
+    app.tick(now());
+    if (std::exchange(wifiChanged, false)) app.wifi(wifi, now());
+  };
 
   std::thread([&] {
     // A quiet tone instead of a microphone: enough to test the way of the samples
@@ -69,7 +116,7 @@ int main() {
     for (int n = 0;;) {
       std::this_thread::sleep_for(std::chrono::milliseconds(50));
       const std::lock_guard<std::mutex> g(lock);
-      app.tick(now());
+      tick();
       if (!recording) continue;
       for (auto& s : samples) s = int16_t(600 * std::sin(n++ * 0.17f));
       app.audio(samples.data(), samples.size());
@@ -80,7 +127,8 @@ int main() {
     const std::lock_guard<std::mutex> g(lock);
     if (line[0] != '#') {
       line += "\n";
-      app.feed(line.data(), line.size(), now());
+      const bool air = line[0] == '~';
+      app.feed(line.data() + air, line.size() - air, now(), air ? Way::Air : Way::Cable);
       continue;
     }
     std::istringstream in(line);
@@ -94,7 +142,14 @@ int main() {
       uint32_t ms = 0;
       in >> ms;
       skipped += ms;
-      app.tick(now());
+      tick();
+    } else if (what == "#air") {
+      app.airClosed(now());
+    } else if (what == "#problem") {
+      in >> wifi.problem;
+      app.wifi(wifi, now());
+    } else if (what == "#tls") {
+      std::cout << "#tls " << app.wantsAir() << " " << app.tlsIdentity() << " " << app.tlsKey() << " " << address << std::endl;
     } else if (what == "#power") {
       int mv = 0, usb = 0;
       in >> mv >> usb;
