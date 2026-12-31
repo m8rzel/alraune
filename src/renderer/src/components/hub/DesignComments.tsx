@@ -41,8 +41,9 @@ async function deleteComment(c: ArtifactComment): Promise<boolean> {
 }
 
 /** Comments of a design; reloads when something changes in the project (e.g. a harness resolves one). */
-export function useDesignComments(artifactId: string) {
-  const res = useApi('hub.artifacts.comments', [artifactId], (e) => e.type === 'project.updated')
+/** null: artifact on another computer, comments stay over there */
+export function useDesignComments(artifactId: string | null) {
+  const res = useApi('hub.artifacts.comments', artifactId === null ? null : [artifactId], (e) => e.type === 'project.updated')
   // Page pins of an old draft belong to its single page (also after converting)
   const all = useMemo(() => (res.data ?? []).map((c) => (c.pin?.board === PAGE_PIN_BOARD ? { ...c, pin: { ...c.pin, board: DRAFT_BOARD_ID } } : c)), [res.data])
   // Numbers as in Claude Design: in order of creation, only comments with a pin (not replies)

@@ -7,6 +7,7 @@ import { basename, dirname, extname, join, normalize, relative, resolve, sep } f
 import { getCtx, getRepo } from './context'
 import { withEditor } from './hub/design-editor'
 import { withPagePins, withPageScroll } from './hub/page-pins'
+import { withPageZoom } from './hub/page-zoom'
 import { isBoardPath, withPlayLinks } from './hub/design-play'
 import { printPageHtml } from './hub/design-print'
 import { parseManifest } from './hub/design'
@@ -175,12 +176,20 @@ export async function readArtifactForRemote(artifactId: string, rel: string, run
  * Artifact of another computer (handoff/peers.ts): the same preview the phone gets, with its CSP. Only the ban on embedding
  * goes, because there the app is the page's own origin and here it isn't; the sandbox of the frame stays.
  */
-async function artifactFromPeer(url: string): Promise<Response | null> {
+export async function artifactFromPeer(url: string): Promise<Response | null> {
   const u = new URL(url)
   const res = await peers()?.artifact(u.hostname, u.pathname.replace(/^\/+/, ''))?.catch((err: Error) => new Response(err.message, { status: 502 }))
   if (!res) return null
   const csp = (res.headers.get('content-security-policy') ?? CSP).replace(/;\s*frame-ancestors[^;]*/i, '')
-  return new Response(res.body, {
+  // Zoom and playback belong to the view here, the other computer delivers the bare page
+  const zoom = u.searchParams.get('ls-zoom') === '1'
+  const play = u.searchParams.get('ls-play') === '1' && isBoardPath(u.pathname)
+  let body: ReadableStream | string | null = res.body
+  if (res.ok && (zoom || play) && /^text\/html\b/i.test(res.headers.get('content-type') ?? '')) {
+    const html = await res.text()
+    body = play ? withPlayLinks(html) : withPageZoom(html)
+  }
+  return new Response(body, {
     status: res.status,
     headers: { 'Content-Type': res.headers.get('content-type') ?? 'text/plain; charset=utf-8', 'Content-Security-Policy': csp, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' }
   })
@@ -212,6 +221,8 @@ export function handleArtifactProtocol(): void {
     else if (u.searchParams.get('ls-pins') === '1' && /\.html?$/i.test(file) && !isEditableBoard(u.pathname, file) && !existsSync(join(dirname(file), 'design.json'))) body = withPagePins(body.toString('utf8'))
     // Page view: keep the scroll position when switching to in-place editing and back
     if (u.searchParams.get('ls-scroll') === '1' && /\.html?$/i.test(file)) body = withPageScroll(body.toString('utf8'))
+    // Zoom in the content area
+    if (u.searchParams.get('ls-zoom') === '1' && /\.html?$/i.test(file)) body = withPageZoom(body.toString('utf8'))
     // Live artifact: bridge to the UI (not in the board editor and not on the print page)
     const editing = u.searchParams.get('ls-edit') === '1' || u.searchParams.get('ls-print') === '1'
     const live = urlHasRuntimeManifest(req.url)

@@ -3,7 +3,7 @@ import { convertToWhiteboard } from '../../lib/htmlToWhiteboard'
 import { downloadMenuEntry } from './downloadMenu'
 import { overlayOpen } from '../../lib/keys'
 import { ArrowDown, ArrowUp, CheckCheck, ChevronDown, Copy, CopyPlus, Expand, FileImage, FileText, FolderInput, LayoutGrid, Maximize2, MessagesSquare, MoreHorizontal, MousePointerClick, PanelLeft, Pencil, Play, Plus, Presentation, Shapes, Trash2, ClipboardCopy, ClipboardPaste, Lock, Group, Image as ImageIcon } from 'lucide-react'
-import { designGroups, designLayout, designOpensAsPage, type DesignBoard, type DesignChange, type DesignMergeInfo, type DesignNote, type DesignView } from '@shared/api/hub'
+import { designGroups, designLayout, designOpensAsPage, designOverviewLayout, type DesignBoard, type DesignChange, type DesignMergeInfo, type DesignNote, type DesignView } from '@shared/api/hub'
 import { friendlyError, invoke } from '../../lib/api'
 import { toast } from '../../lib/toast'
 import { chatAboutDesign, type ChatContext } from '../../lib/chatContext'
@@ -18,6 +18,7 @@ import { DesignPlayer } from './DesignPlayer'
 import { BoardCode, BoardTweaks, LayerSearch, layerName, matches, NoteLayers, ShapeProps, SideTabs, type SideTab } from './DesignSidePanel'
 import { DraftsBar, sendPinComment, useDesignComments, type SendTo } from './DesignComments'
 import { PageWithPins } from './PageComments'
+import { ZoomFrame } from '../ZoomFrame'
 import { CollabPresence } from './CollabPresence'
 import { ArtifactLockChip, useArtifactLock } from '../share/ArtifactRights'
 import { getLocale, t } from '@shared/i18n'
@@ -62,6 +63,7 @@ export function DesignViewer({
   atVersion,
   hasThread,
   asDraft,
+  remote = false,
   showBoard: showRequest
 }: {
   artifactId: string
@@ -70,6 +72,8 @@ export function DesignViewer({
   hasThread?: boolean
   /** Old HTML draft: show it as one page, the first change converts it */
   asDraft?: boolean
+  /** Design on another computer (give atVersion): look, zoom and play; editing, comments and export stay over there */
+  remote?: boolean
   /** Jump to a board (reference from the history); n counts up so the same reference jumps again. */
   showBoard?: { id: string; n: number }
 }) {
@@ -101,7 +105,9 @@ export function DesignViewer({
   const [page, setPage] = useState<string | null>(null)
   const [sel, setSel] = useState<CanvasSel>(null)
   const [current, setCurrent] = useState<string | null>(null)
-  const [open, setOpen] = useState<string | null>(null)
+  const [open, setOpenState] = useState<string | null>(null)
+  /** There is no editor for a design on another computer: a board opens large, with Back and Next */
+  const setOpen = (id: string | null) => (remote && id ? setPlaying(Math.max(0, flat.findIndex((b) => b.id === id))) : setOpenState(id))
   /** Position of the double click in the board: the editor selects the element there right away */
   const openRef = useRef(open)
   openRef.current = open
@@ -123,13 +129,13 @@ export function DesignViewer({
   // Layers and sidebar are missing while the sidebar is closed: then they land here invisibly
   const spare = useMemo(() => ({ layers: document.createElement('div'), panel: document.createElement('div') }), [])
   const [focus, setFocus] = useState<{ id: string; n: number } | null>(null)
-  const [sidebar, setSidebar] = useState(true)
+  const [sidebar, setSidebar] = useState(!remote)
   const [sideTab, setSideTab] = useState<SideTab>('layers')
   const [query, setQuery] = useState('')
   const [renaming, setRenaming] = useState<string | null>(null)
   const [dialog, setDialog] = useState<null | { kind: 'add' } | { kind: 'group'; board: DesignBoard }>(null)
   const [busy, setBusy] = useState(false)
-  const comments = useDesignComments(artifactId)
+  const comments = useDesignComments(remote ? null : artifactId)
   const [showResolved, setShowResolved] = useState(false)
   const store = useStore()
   const SEND_TO: SendTo = hasThread ? 'designThread' : 'chat'
@@ -206,7 +212,7 @@ export function DesignViewer({
   const [findRequest, setFindRequest] = useState(0)
   const groups = useMemo(() => designGroups(boards), [boards])
   const flat = groups.flatMap((g) => g.boards)
-  const layout = useMemo(() => designLayout(boards), [boards])
+  const layout = useMemo(() => (remote ? designOverviewLayout(boards, view?.manifest.notes) : designLayout(boards)), [boards, remote]) // eslint-disable-line react-hooks/exhaustive-deps
   const groupNames = [...new Set(boards.map((b) => b.group).filter((g): g is string => !!g))]
   const pageGroup = groups.find((g) => pageKey(g.group) === page) ?? groups[0] ?? null
   const pageBoards = pageGroup?.boards ?? []
@@ -443,7 +449,7 @@ export function DesignViewer({
 
   /** Older versions: only view, discuss, export */
   const boardMenuFor = (b: DesignBoard): MenuEntry[] =>
-    view?.current ? boardMenu(b) : boardMenu(b).filter((e) => 'id' in e && (e.id === 'open' || e.id === 'chat' || e.id === 'png'))
+    view?.current ? boardMenu(b) : boardMenu(b).filter((e) => 'id' in e && (e.id === 'open' || (!remote && (e.id === 'chat' || e.id === 'png'))))
   const boardMenu = (b: DesignBoard): MenuEntry[] => [
     { id: 'open', label: t('Open'), icon: <Maximize2 size={14} />, onSelect: () => leaveEditor(() => setOpen(b.id)) },
     { id: 'chat', label: t('Discuss in chat'), icon: <MessagesSquare size={14} />, onSelect: () => askBoard(b) },
@@ -556,6 +562,8 @@ export function DesignViewer({
       </div>
     )
   const pageLike = designOpensAsPage(view)
+  if (remote && pageLike && flat[0])
+    return <ZoomFrame id={artifactId} title={view.title} src={`leitstand-artifact://${artifactId}/@v${view.version}/boards/${flat[0].id}.html?v=${view.version}`} />
   if (pageLike && (choice ?? 'page') === 'page' && flat[0]) {
     const b = flat[0]
     // Draft: the page itself (with comment pins); design with one page: its board
@@ -730,7 +738,7 @@ export function DesignViewer({
         <Play size={15} />
       </IconButton>
     )}
-    <MenuButton
+    {!remote && <MenuButton
       label={t('View', undefined, 'display')}
       placement="bottom-end"
       width={230}
@@ -774,7 +782,7 @@ export function DesignViewer({
       }
     >
       <MoreHorizontal size={15} />
-    </MenuButton>
+    </MenuButton>}
     </>
   )
   const pagePicker = slides || whiteboard ? (
@@ -878,7 +886,7 @@ export function DesignViewer({
           onSaved={saved}
         />
       ) : slides ? (
-        <DesignSlides boards={flat} srcOf={srcOf} current={currentBoard?.id ?? null} onCurrent={setCurrent} onOpen={(id, at) => { setOpenAt(at ?? null); setOpen(id) }} leading={<>{sidebarToggle}{pagePicker}</>} trailing={trailing} />
+        <DesignSlides artifactId={artifactId} viewOnly={remote} boards={flat} srcOf={srcOf} current={currentBoard?.id ?? null} onCurrent={setCurrent} onOpen={(id, at) => { setOpenAt(at ?? null); setOpen(id) }} leading={<>{sidebarToggle}{pagePicker}</>} trailing={trailing} />
       ) : (
         <DesignCanvas
           key={pageKey(pageGroup?.group ?? null)}
@@ -893,6 +901,7 @@ export function DesignViewer({
           focus={focus}
           whiteboard={whiteboard}
           findRequest={findRequest}
+          viewOnly={remote}
           onAddBoard={view.current && !whiteboard ? () => setDialog({ kind: 'add' }) : undefined}
           onDrawBoard={view.current && !whiteboard ? drawBoard : undefined}
           onCluster={view.current ? cluster : undefined}
@@ -906,7 +915,8 @@ export function DesignViewer({
             leaveEditor(() => {
               setOpenAt(at ?? null)
               setOpen(id)
-            // zoom onto the board for editing
+              if (remote) return
+              // zoom onto the board for editing
               setFocus((f) => ({ id, n: (f?.n ?? 0) + 1 }))
             })
           }
@@ -967,6 +977,7 @@ export function DesignViewer({
           boards={flat}
           start={playing}
           srcOf={srcOf}
+          bar={remote}
           onClose={(i) => {
             setPlaying(null)
             const b = flat[i]

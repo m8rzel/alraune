@@ -18,7 +18,7 @@ import { publishArtifact, changeDesignForTool, createDesignForTool, designCommen
 import { isEditableBoard, resolveArtifactFile } from '../src/main/artifact-protocol'
 import { EDITOR_MARK, withEditor } from '../src/main/hub/design-editor'
 import { withPagePins } from '../src/main/hub/page-pins'
-import { designLayout } from '../src/shared/api/hub'
+import { designLayout, designOverviewLayout, type DesignBoard } from '../src/shared/api/hub'
 
 const sent: string[] = []
 let projectId: string
@@ -584,5 +584,23 @@ describe('Designs', () => {
       expect(() => new Function(src)).not.toThrow()
       expect(src).toContain('function drawPins')
     }
+  })
+})
+
+describe('layout of a design on another computer', () => {
+  const board = (i: number, more: Partial<DesignBoard> = {}): DesignBoard => ({ id: `s${i}`, name: `S${i}`, group: null, width: 1440, height: 900, ...more })
+  it('wraps many boards into rows instead of one endless row', () => {
+    const boards = Array.from({ length: 23 }, (_, i) => board(i))
+    const at = [...designOverviewLayout(boards).values()]
+    expect(Math.max(...at.map((p) => p.x)) + 1440).toBeLessThan(10_000)
+    expect(new Set(at.map((p) => `${p.x}/${p.y}`)).size).toBe(23)
+    expect(at[1].x).toBeGreaterThan(at[0].x)
+    // room for the titles between the rows
+    const rows = [...new Set(at.map((p) => p.y))]
+    expect(rows[1] - rows[0] - 900).toBeGreaterThan(300)
+  })
+  it('leaves arranged canvases as they are', () => {
+    const boards = [board(1, { x: 5, y: 7 }), board(2)]
+    expect(designOverviewLayout(boards)).toEqual(designLayout(boards))
   })
 })

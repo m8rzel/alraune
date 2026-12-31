@@ -1,6 +1,6 @@
 // Content panel like on claude.ai: artifacts, attachments and changes of a thread open as tabs to the right of the
 // conversation instead of as a dialog. Header with tab pills (icon, title, ×), on the right "Expand" and "Hide panel".
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ExternalLink, FileText, GitCompare, History, LayoutTemplate, Maximize2, Minimize2, MoreHorizontal, PanelRightClose, Paperclip, RotateCw, Smartphone, X } from 'lucide-react'
 import type { HubArtifact } from '@shared/api/hub'
 import { AttachmentContent } from '../../components/Attachments'
@@ -8,7 +8,7 @@ import { ErrorBoundary } from '../../components/ErrorBoundary'
 import { SimulatorPane } from '../../components/simulator/SimulatorPane'
 import { ArtifactDetail } from '../../components/hub/ArtifactDetail'
 import { useModelSizes } from '../../components/hub/useModelSizes'
-import { PeerArtifactFrame } from '../../components/ArtifactPreview'
+import { PeerArtifactFrame, artifactFileView } from '../../components/ArtifactPreview'
 import { DesignViewer } from '../../components/hub/DesignViewer'
 import { CurrentMarkdown } from '../../components/hub/DocPins'
 import { IconButton, Spinner } from '../../components/ui'
@@ -154,7 +154,7 @@ function ArtifactContent({ scope, tabId, title, artifactId, board }: { scope: st
       )}
       {/* Markdown rendered like in the chat (with comment pins) instead of the preview page in the iframe */}
       {url && a.kind === 'markdown' && <CurrentMarkdown key={`${a.id}#${nonce}`} artifact={a} />}
-      {url && a.kind !== 'link' && a.kind !== 'html' && a.kind !== 'markdown' && design === false && <iframe key={nonce} title={a.title} src={url} sandbox="allow-scripts" className="min-h-0 w-full flex-1 border-0 bg-white" />}
+      {url && a.kind !== 'link' && a.kind !== 'html' && a.kind !== 'markdown' && design === false && <Fragment key={nonce}>{artifactFileView(a) ?? <iframe title={a.title} src={url} sandbox="allow-scripts" className="min-h-0 w-full flex-1 border-0 bg-white" />}</Fragment>}
       {detail && <ArtifactDetail artifact={detail} onClose={() => setDetail(null)} onChanged={() => setNonce((n) => n + 1)} />}
     </div>
   )

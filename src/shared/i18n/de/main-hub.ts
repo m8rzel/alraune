@@ -320,6 +320,7 @@ export default {
   '“{title}” is a design with several boards. Change it with design_set_board, design_add_board or design_update': '„{title}“ ist ein Design mit mehreren Boards – ändern mit design_set_board, design_add_board oder design_update',
   'Invalid file name “{name}”': 'Ungültiger Dateiname „{name}“',
   'Not a PDF': 'Kein PDF',
+  'File is too large': 'Datei ist zu groß',
   'PDF is too large for the comment view (at most 64 MB)': 'PDF ist zu groß für die Kommentar-Ansicht (höchstens 64 MB)',
   'This source cannot be chosen for imports': 'Diese Quelle ist für Importe nicht wählbar',
   'That is not a valid address': 'Das ist keine gültige Adresse',

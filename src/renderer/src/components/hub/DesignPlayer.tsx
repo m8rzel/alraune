@@ -12,7 +12,7 @@ import { t } from '@shared/i18n'
 
 const withPlay = (src: string) => `${src}${src.includes('?') ? '&' : '?'}ls-play=1`
 
-export function DesignPlayer({ boards, start, srcOf, onClose }: { boards: DesignBoard[]; start: number; srcOf: (b: DesignBoard) => string; onClose: (i: number) => void }) {
+export function DesignPlayer({ boards, start, srcOf, onClose, bar = false }: { boards: DesignBoard[]; start: number; srcOf: (b: DesignBoard) => string; onClose: (i: number) => void; /** Keep the bar with Back and Next in view */ bar?: boolean }) {
   const [i, setI] = useState(Math.min(Math.max(0, start), boards.length - 1))
   const [reload, setReload] = useState(0)
   const [ref, size] = useSize<HTMLDivElement>()
@@ -108,7 +108,7 @@ export function DesignPlayer({ boards, start, srcOf, onClose }: { boards: Design
           </div>
         ))}
       <div className="group absolute right-0 bottom-0 left-0 flex h-20 items-end justify-center pb-4">
-        <div className="flex items-center gap-1 rounded-full bg-black/60 px-2 py-1 text-[12.5px] text-white/85 opacity-0 backdrop-blur transition-opacity group-hover:opacity-100" onClick={(e) => e.stopPropagation()}>
+        <div className={cx('flex items-center gap-1 rounded-full bg-black/60 px-2 py-1 text-[12.5px] text-white/85 backdrop-blur transition-opacity group-hover:opacity-100', bar ? 'opacity-90' : 'opacity-0')} onClick={(e) => e.stopPropagation()}>
           <button type="button" aria-label={t('Back')} disabled={i === 0} className="flex h-7 w-7 items-center justify-center rounded-full hover:bg-white/15 disabled:opacity-40" onClick={() => go(-1)}>
             <ChevronLeft size={15} />
           </button>

@@ -5,6 +5,7 @@ import { LayoutGrid, MessageSquarePlus, Pencil } from 'lucide-react'
 import { DRAFT_BOARD_ID, PAGE_PIN_BOARD, type HubArtifact } from '@shared/api/hub'
 import { CommentCard, CommentComposer, DraftsBar, sendPinComment, useDesignComments, type SendTo } from './DesignComments'
 import { useArtifactRuntime } from './ArtifactRuntime'
+import { ZoomFrame } from '../ZoomFrame'
 import { t, tn } from '@shared/i18n'
 
 type PageMsg =
@@ -55,6 +56,8 @@ export function PageWithPins({
   canvasComments?: number
 }) {
   const frame = useRef<HTMLIFrameElement>(null)
+  /** Pins sit in the page and grow with it; only positions on screen need the scale */
+  const zoom = useRef(1)
   const comments = useDesignComments(artifact.id)
   // Live page (manifest): bridge to the broker, consent, "Live" indicator
   const runtime = useArtifactRuntime(frame, artifact)
@@ -91,10 +94,10 @@ export function PageWithPins({
       } else if (d.type === 'pin') {
         if (!state.current.on) return // only in comment mode (otherwise a page script could open the input)
         setCard(null)
-        setComposer({ x: d.x, y: d.y, sx: r.left + d.cx, sy: r.top + d.cy, target: d.target })
+        setComposer({ x: d.x, y: d.y, sx: r.left + d.cx * zoom.current, sy: r.top + d.cy * zoom.current, target: d.target })
       } else if (d.type === 'pinClick') {
         setComposer(null)
-        setCard((c) => (c?.id === d.id || d.id === 'neu' ? null : { id: d.id, sx: r.left + d.cx, sy: r.top + d.cy }))
+        setCard((c) => (c?.id === d.id || d.id === 'neu' ? null : { id: d.id, sx: r.left + d.cx * zoom.current, sy: r.top + d.cy * zoom.current }))
       } else if (d.type === 'key' && d.key === 'Escape') {
         setComposer(null)
         setCard(null)
@@ -107,13 +110,13 @@ export function PageWithPins({
   const current = card ? comments.all.find((c) => c.id === card.id) : undefined
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
-      <iframe
-        ref={frame}
+      <ZoomFrame
+        id={artifact.id}
+        frameRef={frame}
+        zoomRef={zoom}
         key={artifact.version}
         title={artifact.title}
         src={`${url}?v=${artifact.version}${pinsOn ? '&ls-pins=1' : ''}${scroll ? '&ls-scroll=1' : ''}`}
-        sandbox="allow-scripts"
-        className="h-full w-full flex-1 border-0 bg-white"
       />
       <div className="absolute top-3 right-3 flex gap-2">
       {runtime.badge}

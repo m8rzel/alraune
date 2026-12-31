@@ -5,13 +5,15 @@ import type { DesignBoard } from '@shared/api/hub'
 import { Button } from '../ui'
 import { DesignPlayer } from './DesignPlayer'
 import { useSize } from '../../lib/useSize'
+import { useScrollZoom } from '../ScrollZoom'
 import { t } from '@shared/i18n'
 
-function Slide({ board, src, w, h, pad = 0, onOpenAt }: { board: DesignBoard; src: string; w: number; h: number; pad?: number; onOpenAt?: (at: { x: number; y: number }) => void }) {
-  const scale = Math.max(0.02, Math.min((w - pad * 2) / board.width, (h - pad * 2) / board.height))
+const fitSlide = (board: DesignBoard, w: number, h: number, pad = 0) => Math.max(0.02, Math.min((w - pad * 2) / board.width, (h - pad * 2) / board.height))
+
+function Slide({ board, src, scale, onOpenAt }: { board: DesignBoard; src: string; scale: number; onOpenAt?: (at: { x: number; y: number }) => void }) {
   return (
     <div
-      className="overflow-hidden bg-white shadow-[0_1px_6px_rgba(0,0,0,0.14)]"
+      className="m-auto flex-none overflow-hidden bg-white shadow-[0_1px_6px_rgba(0,0,0,0.14)]"
       style={{ width: board.width * scale, height: board.height * scale }}
       onDoubleClick={
         onOpenAt &&
@@ -32,6 +34,8 @@ function Slide({ board, src, w, h, pad = 0, onOpenAt }: { board: DesignBoard; sr
  * Order = order of the page list.
  */
 export function DesignSlides({
+  artifactId,
+  viewOnly = false,
   boards,
   srcOf,
   current,
@@ -40,6 +44,9 @@ export function DesignSlides({
   leading,
   trailing
 }: {
+  artifactId: string
+  /** Design on another computer: opens large instead of the editor */
+  viewOnly?: boolean
   boards: DesignBoard[]
   srcOf: (b: DesignBoard) => string
   current: string | null
@@ -53,6 +60,8 @@ export function DesignSlides({
   const board = boards[idx]
   const [presenting, setPresenting] = useState(false)
   const [stage, size] = useSize<HTMLDivElement>()
+  const root = useRef<HTMLDivElement>(null)
+  const { z, bar } = useScrollZoom(artifactId, root, stage, { fit: board && size.w ? fitSlide(board, size.w, size.h, 28) : 1, initial: 'fit', enabled: !presenting })
   const strip = useRef<HTMLDivElement>(null)
   const go = (d: number) => {
     const n = boards[Math.min(boards.length - 1, Math.max(0, idx + d))]
@@ -104,15 +113,18 @@ export function DesignSlides({
         </button>
         <span className="ml-auto" />
         <button type="button" className={btn} onClick={() => onOpen(board.id)}>
-          <Maximize2 size={13} /> {t('Edit', undefined, 'open editor')}
+          <Maximize2 size={13} /> {viewOnly ? t('Open') : t('Edit', undefined, 'open editor')}
         </button>
         <Button size="sm" variant="primary" onClick={() => setPresenting(true)}>
           <Play size={13} /> {t('Present')}
         </Button>
         {trailing}
       </div>
-      <div ref={stage} className="flex min-h-0 flex-1 items-center justify-center bg-raised" onDoubleClick={() => onOpen(board.id)}>
-        {size.w > 0 && <Slide board={board} src={srcOf(board)} w={size.w} h={size.h} pad={28} onOpenAt={(at) => onOpen(board.id, at)} />}
+      <div ref={root} className="relative flex min-h-0 flex-1 flex-col">
+        <div ref={stage} className="flex min-h-0 flex-1 overflow-auto bg-raised" onDoubleClick={() => onOpen(board.id)}>
+          {size.w > 0 && <Slide board={board} src={srcOf(board)} scale={z} onOpenAt={(at) => onOpen(board.id, at)} />}
+        </div>
+        {bar}
       </div>
       <div ref={strip} className="flex h-[104px] flex-none gap-2.5 overflow-x-auto border-t border-line-soft bg-surface px-3 py-2.5" role="listbox" aria-label={t('Slides')}>
         {boards.map((b, i) => (
@@ -127,7 +139,7 @@ export function DesignSlides({
             onDoubleClick={() => onOpen(b.id)}
             className={`flex flex-none flex-col items-start gap-1 rounded-md p-0.5 ${i === idx ? 'outline-2 outline-info' : 'hover:outline-1 hover:outline-line3'}`}
           >
-            <Slide board={b} src={srcOf(b)} w={128} h={64} />
+            <Slide board={b} src={srcOf(b)} scale={fitSlide(b, 128, 64)} />
             <span className="max-w-[128px] truncate text-[11px] text-muted">
               {i + 1}. {b.name}
             </span>

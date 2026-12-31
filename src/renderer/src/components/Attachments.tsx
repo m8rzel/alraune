@@ -11,6 +11,7 @@ import type { SelectionAnswer } from '../lib/quote'
 import { toast } from '../lib/toast'
 import { Markdown } from './Markdown'
 import { MenuButton } from './Menu'
+import { ZoomImage } from './ScrollZoom'
 import { Modal, Spinner } from './ui'
 
 export function formatBytes(n: number | null | undefined): string {
@@ -151,9 +152,7 @@ export function AttachmentContent({ a }: { a: MessageAttachment }) {
       ) : p?.type === 'pdf' ? (
         <iframe src={p.url} title={name} className="min-h-0 w-full flex-1 border-0 bg-white" />
       ) : p?.type === 'image' ? (
-        <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-6">
-          <img src={p.dataUrl} alt={name} className="max-h-full max-w-full rounded-lg object-contain" />
-        </div>
+        <ZoomImage id={a.kind === 'doc' ? name : `attachment:${a.path}`} src={p.dataUrl} alt={name} />
       ) : p?.type === 'text' ? (
         <div className="min-h-0 flex-1 overflow-auto px-8 py-6">
           {/\.md$/i.test(name) || a.kind === 'doc' ? (

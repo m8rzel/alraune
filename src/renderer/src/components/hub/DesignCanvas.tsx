@@ -4,11 +4,13 @@ import { ArrowUpRight, Circle, Frame, Hand, Lock, Heading, Maximize2, MessageSqu
 import { NOTE_COLORS, WHITEBOARD_PIN_BOARD, type ArtifactComment, type DesignBoard, type DesignNote, type DesignShape, type NoteColor } from '@shared/api/hub'
 import { FRAME_DEFAULT, NOTE_PALETTE, connectorLine, cullNotes, insideFrame, noteRect, searchNotes, whiteboardPinPosition, type Rect } from '@shared/whiteboard'
 import { CommentCard, CommentComposer, PinDot, type SendTo } from './DesignComments'
+import { ZoomBar } from '../ZoomBar'
 import { MenuButton, useContextMenu, type MenuEntry } from '../Menu'
+import { useZoomKeys } from '../../lib/useZoom'
+import { camOf, keepCam, wheelFactor, type Cam } from '../../lib/zoom'
 import { t } from '@shared/i18n'
 
 export type CanvasSel = { kind: 'board' | 'note'; id: string } | null
-type Cam = { x: number; y: number; z: number }
 type Tool = 'select' | 'hand' | 'note' | 'heading' | 'comment' | 'shape' | 'pen' | 'board' | 'frame' | 'connect'
 /** Shape or pen line currently being drawn (world coordinates), not yet saved */
 type Sketch = { kind: 'shape' | 'pen' | 'board'; shape: DesignShape; pts: number[] }
@@ -57,6 +59,7 @@ export function DesignCanvas({
   onStopEdit,
   whiteboard = false,
   findRequest = 0,
+  viewOnly = false,
   commentable
 }: {
   artifactId: string
@@ -106,10 +109,15 @@ export function DesignCanvas({
   commentable?: boolean
   /** ⌘F in the design (counts up): open the search field on the canvas */
   findRequest?: number
+  /** Design on another computer: no tools, dragging pans, a click opens the board */
+  viewOnly?: boolean
 }) {
   const host = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ w: 0, h: 0 })
-  const [cam, setCam] = useState<Cam>({ x: 40, y: 60, z: 0.25 })
+  const canvasId = boards[0]?.group ?? ''
+  // Same place as before when the tab was only in the background
+  const kept = useRef(camOf(artifactId, canvasId))
+  const [cam, setCam] = useState<Cam>(kept.current ?? { x: 40, y: 60, z: 0.25 })
   const [tool, setTool] = useState<Tool>('select')
   const [space, setSpace] = useState(false)
   /** Drag in progress: all parts moved along (b:<id> or n:<id>), offset and snapped guides */
@@ -239,6 +247,7 @@ export function DesignCanvas({
       }
     }
     const items = boardMenu(b)
+    if (viewOnly) return items
     const at = items.findIndex((e) => 'id' in e && e.id === 'chat')
     return at < 0 ? [...items, { kind: 'separator' }, comment] : [...items.slice(0, at + 1), comment, ...items.slice(at + 1)]
   }, 220)
@@ -332,10 +341,14 @@ export function DesignCanvas({
   useEffect(() => {
     if (fitted.current || !size.w) return
     fitted.current = true
+    if (kept.current) return void (kept.current = undefined)
     // Empty whiteboard: 100 %, so new notes come out at a readable size
     if (whiteboard && !boxes().length) return setCam({ x: 80, y: 80, z: 1 })
     fitAll()
   }, [size.w, fitAll])
+  useEffect(() => {
+    if (fitted.current && !kept.current) keepCam(artifactId, canvasId, cam)
+  }, [cam, artifactId, canvasId])
   useEffect(() => {
     if (!focus) return
     const b = boards.find((x) => x.id === focus.id)
@@ -403,7 +416,7 @@ export function DesignCanvas({
       e.preventDefault()
       if (e.ctrlKey || e.metaKey) {
         const r = el.getBoundingClientRect()
-        zoomAt(Math.exp(-e.deltaY * 0.01), e.clientX - r.left, e.clientY - r.top)
+        zoomAt(wheelFactor(e.deltaY), e.clientX - r.left, e.clientY - r.top)
       } else setCam((c) => ({ ...c, x: c.x - e.deltaX, y: c.y - e.deltaY }))
     }
     el.addEventListener('wheel', onWheel, { passive: false })
@@ -416,12 +429,18 @@ export function DesignCanvas({
   }
 
   const panning = tool === 'hand' || space
-  const startPan = (e: React.PointerEvent) => {
+  const startPan = (e: React.PointerEvent, onClick?: () => void) => {
+    let moved = false
     const start = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y }
     const el = e.currentTarget as HTMLElement
     el.setPointerCapture(e.pointerId)
-    const move = (ev: PointerEvent) => setCam((c) => ({ ...c, x: start.cx + ev.clientX - start.x, y: start.cy + ev.clientY - start.y }))
+    const move = (ev: PointerEvent) => {
+      if (!moved && onClick && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 3) return
+      moved = true
+      setCam((c) => ({ ...c, x: start.cx + ev.clientX - start.x, y: start.cy + ev.clientY - start.y }))
+    }
     const up = () => {
+      if (!moved) onClick?.()
       el.removeEventListener('pointermove', move)
       el.removeEventListener('pointerup', up)
     }
@@ -444,6 +463,7 @@ export function DesignCanvas({
     host.current?.focus()
     if (e.button === 1 || panning) return startPan(e)
     if (e.button !== 0) return
+    if (viewOnly) return startPan(e, () => applySel([]))
     if ((tool === 'shape' || tool === 'pen' || tool === 'board') && !readOnly) return startSketch(e)
     if (tool === 'comment' && whiteboard) {
       e.preventDefault()
@@ -592,6 +612,10 @@ export function DesignCanvas({
     e.stopPropagation()
     host.current?.focus()
     const key = keyOf(kind, id)
+    if (viewOnly) {
+      pick(kind, id, false)
+      return startPan(e, () => kind === 'board' && onOpen(id))
+    }
     if (e.shiftKey) return pick(kind, id, true)
     // Already selected: the whole selection moves along; otherwise only the part (with its group)
     const keys = selSet.has(key) ? [...selSet] : withCluster(key)
@@ -732,6 +756,8 @@ export function DesignCanvas({
     return () => window.removeEventListener('keydown', onWin)
   })
 
+  useZoomKeys(host, (k) => zoomAt(k === 'in' ? 1.25 : k === 'out' ? 0.8 : 1 / cam.z), !editBoard && !editing)
+
   const onKey = (e: React.KeyboardEvent) => {
     if (editBoard) {
       if (e.key === 'Escape') {
@@ -754,18 +780,8 @@ export function DesignCanvas({
       e.preventDefault()
       setSpace(true)
     } else if (e.shiftKey && (e.key === '!' || e.code === 'Digit1')) fitAll()
-    else if (e.metaKey || e.ctrlKey) {
-      if (k === '=' || k === '+') {
-        e.preventDefault()
-        zoomAt(1.25)
-      } else if (k === '-') {
-        e.preventDefault()
-        zoomAt(0.8)
-      } else if (k === '0') {
-        e.preventDefault()
-        zoomAt(1 / cam.z)
-      }
-    } else if (k === 'v') setTool('select')
+    else if (e.metaKey || e.ctrlKey) return // ⌘+ ⌘− ⌘0: useZoomKeys
+    else if (k === 'v') setTool('select')
     else if (k === 'h') setTool('hand')
     else if (k === 'n' && !readOnly) setTool('note')
     else if (k === 't' && !readOnly) setTool('heading')
@@ -813,7 +829,7 @@ export function DesignCanvas({
     </button>
   )
   const zoomBtn = 'flex h-7 flex-none items-center gap-1 rounded-md px-2 text-[12.5px] whitespace-nowrap text-muted tabular-nums hover:bg-hover hover:text-ink'
-  const cursor = panning ? 'cursor-grab active:cursor-grabbing' : tool !== 'select' ? 'cursor-crosshair' : 'cursor-default'
+  const cursor = panning || viewOnly ? 'cursor-grab active:cursor-grabbing' : tool !== 'select' ? 'cursor-crosshair' : 'cursor-default'
   const nextNumber = numbers.size + 1
 
   // Only draw what lies in the viewport (plus margin) – keeps large whiteboards smooth. Selected, dragged
@@ -854,9 +870,9 @@ export function DesignCanvas({
     <div className="flex min-w-0 flex-1 flex-col">
       <div className="flex h-9 flex-none items-center gap-1 border-b border-line-soft px-2">
         {leading}
-        <div className="mx-1 h-4 w-px bg-line-soft" />
+        {!viewOnly && <div className="mx-1 h-4 w-px bg-line-soft" />}
         {editBoard && <div ref={toolbarSlot} className="flex min-w-0 items-center" />}
-        <div className={editBoard ? 'hidden' : 'contents'}>
+        <div className={editBoard || viewOnly ? 'hidden' : 'contents'}>
         {toolBtn('select', t('Select'), <MousePointer2 size={14} />, 'V')}
         {toolBtn('hand', t('Pan'), <Hand size={14} />, 'H')}
         <div className="mx-1 h-4 w-px bg-line-soft" />
@@ -890,7 +906,7 @@ export function DesignCanvas({
         {toolBtn('comment', t('Comment', undefined, 'noun'), <MessageSquarePlus size={14} />, 'C')}
         </div>
         <span className="ml-auto" />
-        <MenuButton
+        {!viewOnly && <MenuButton
           label={t('Zoom')}
           placement="bottom-end"
           width={200}
@@ -912,9 +928,12 @@ export function DesignCanvas({
           ]}
         >
           {Math.round(cam.z * 100)} % <ChevronDown size={12} />
-        </MenuButton>
+        </MenuButton>}
         {trailing}
       </div>
+      <div className="relative flex min-h-0 flex-1 flex-col">
+      {/* Beside the canvas, not in it: otherwise a press on the buttons would pan */}
+      {viewOnly && <ZoomBar z={cam.z} fit={false} onIn={() => zoomAt(1.25)} onOut={() => zoomAt(0.8)} onReset={() => zoomAt(1 / cam.z)} onFit={fitAll} />}
       <div
         ref={host}
         tabIndex={0}
@@ -1321,6 +1340,7 @@ export function DesignCanvas({
             onClose={() => { setCard(null); host.current?.focus() }}
           />
         )}
+      </div>
       </div>
     </div>
   )

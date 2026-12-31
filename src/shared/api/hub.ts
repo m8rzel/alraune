@@ -183,6 +183,25 @@ export function designLayout(boards: DesignBoard[]): Map<string, { x: number; y:
   return out
 }
 
+/**
+ * For looking only (design on another computer): canvases nobody has arranged yet wrap into rows, so that many boards stay
+ * recognizable at a glance. Arranged ones and those with notes stay as they are.
+ */
+export function designOverviewLayout(boards: DesignBoard[], notes: DesignNote[] = []): Map<string, { x: number; y: number }> {
+  const out = designLayout(boards)
+  for (const g of designGroups(boards)) {
+    if (g.boards.some((b) => b.x !== undefined && b.y !== undefined) || notes.some((n) => (n.group ?? null) === g.group)) continue
+    const width = Math.max(...g.boards.map((b) => b.width)) + DESIGN_BOARD_GAP
+    const height = Math.max(...g.boards.map((b) => b.height)) + DESIGN_BOARD_GAP
+    // Overall a little wider than high, like the area it is shown in
+    const columns = Math.max(1, Math.ceil(Math.sqrt((g.boards.length * height * 1.2) / width)))
+    // Titles keep their size on screen: the wider the overview, the more room they need between the rows
+    const row = height - DESIGN_BOARD_GAP + Math.max(DESIGN_BOARD_GAP, (columns * width) / 16)
+    g.boards.forEach((b, i) => out.set(b.id, { x: (i % columns) * width, y: Math.floor(i / columns) * row }))
+  }
+  return out
+}
+
 /** Boards by group in manifest order, ungrouped first – same order in overview and page list. */
 export function designGroups(boards: DesignBoard[]): { group: string | null; boards: DesignBoard[] }[] {
   const out: { group: string | null; boards: DesignBoard[] }[] = []

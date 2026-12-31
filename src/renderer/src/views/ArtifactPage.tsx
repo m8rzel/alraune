@@ -13,6 +13,7 @@ import { confirmDialog } from '../components/controls'
 import { Button, IconButton, textareaCls } from '../components/ui'
 import { act, onUiEvent, useApi } from '../lib/api'
 import { chatWithArtifact } from '../lib/chatContext'
+import { forgetArtifactZoom } from '../lib/contentTabs'
 import { agoShort, cx } from '../lib/format'
 import { useStore } from '../lib/store'
 import { toast } from '../lib/toast'
@@ -177,6 +178,8 @@ export function ArtifactPage({
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [onBack, details, s.dialog])
+  // Zoom level only while the artifact is open, here or as a tab in its project
+  useEffect(() => () => forgetArtifactZoom(artifact.projectId, artifact.id), [artifact.id, artifact.projectId])
   // ⌘W (menu command): back to the library, unless a dialog is open (App.tsx closes that one)
   useEffect(() => onUiEvent((e) => e.type === 'app.closeTab' && !document.querySelector('[role="dialog"], [data-popover-layer]') && onBack()), [onBack])
 

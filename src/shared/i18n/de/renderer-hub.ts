@@ -416,6 +416,7 @@ export default {
   'Zoom to selection': 'Auswahl einpassen',
   'Zoom in': 'Vergrößern',
   'Zoom out': 'Verkleinern',
+  'Original size': 'Originalgröße',
   'Rename section': 'Bereich umbenennen',
   Resize: 'Größe ändern',
   Locked: 'Gesperrt',

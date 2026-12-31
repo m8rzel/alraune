@@ -4,6 +4,8 @@ import { DesignViewer } from './DesignViewer'
 import { CurrentMarkdown, PdfWithPins } from './DocPins'
 import { CsvTable, PdfFrame, isCsvPath, isPdfPath } from './FilePreviews'
 import { Markdown } from '../Markdown'
+import { ZoomFrame } from '../ZoomFrame'
+import { ZoomImage, useScrollZoom } from '../ScrollZoom'
 import { useModelSizes } from './useModelSizes'
 import { useArtifactRuntime } from './ArtifactRuntime'
 import { useEffect, useRef, useState } from 'react'
@@ -39,12 +41,18 @@ export function continueArtifactPrompt(a: Pick<HubArtifact, 'id' | 'title' | 've
 }
 
 /** Markdown artifacts rendered as in the chat instead of as raw text in the iframe. */
-function MarkdownPreview({ text }: { text: string }) {
+function MarkdownPreview({ id, text }: { id: string; text: string }) {
+  const root = useRef<HTMLDivElement>(null)
+  const scroller = useRef<HTMLDivElement>(null)
+  const { z, bar } = useScrollZoom(id, root, scroller)
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto bg-surface">
-      <div className="mx-auto max-w-[48rem] px-8 py-6">
-        <Markdown text={text} />
+    <div ref={root} className="relative flex min-h-0 flex-1 flex-col">
+      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto bg-surface">
+        <div className="mx-auto max-w-[48rem] px-8 py-6" style={{ zoom: z }}>
+          <Markdown text={text} />
+        </div>
       </div>
+      {bar}
     </div>
   )
 }
@@ -57,7 +65,7 @@ export function CurrentPreview({ artifact, onChanged }: { artifact: HubArtifact;
   // Old HTML draft: straight into the editing surface, without a convert button – the first change converts it
   if (artifact.kind === 'html') return <DesignViewer artifactId={artifact.id} version={artifact.version} hasThread={!!artifact.threadId} asDraft />
   // Uploaded CSV: empty in the sandboxed iframe (would be a download); PDF via pdf.js with comment pins
-  if (artifact.kind === 'file' && isCsvPath(artifact.path)) return <OldPreview key={artifact.version} artifactId={artifact.id} version={artifact.version} />
+  if (artifact.kind === 'image' || (artifact.kind === 'file' && isCsvPath(artifact.path))) return <OldPreview key={artifact.version} artifactId={artifact.id} version={artifact.version} />
   if (artifact.kind === 'file' && isPdfPath(artifact.path)) return <PdfWithPins key={artifact.id} artifact={artifact} />
   return <CurrentFramePreview artifact={artifact} />
 }
@@ -109,14 +117,14 @@ export function OldPreview({ artifactId, version }: { artifactId: string; versio
         <Spinner />
       </div>
     )
-  if (p.kind === 'markdown' && p.markdown !== undefined) return <MarkdownPreview text={p.markdown} />
+  if (p.kind === 'markdown' && p.markdown !== undefined) return <MarkdownPreview id={artifactId} text={p.markdown} />
   // Design: overview of this version via the sandboxed scheme (boards are relative to it)
   if (p.designUrl) return <DesignViewer artifactId={artifactId} version={version} atVersion={version} />
   if (p.modelUrl) return <iframe key={version} title={t('Version {version}', { version })} src={`${p.modelUrl}#lang=${getLocale()}`} sandbox="allow-scripts" className="h-full w-full flex-1 border-0 bg-white" />
   if (p.csv !== undefined) return <CsvTable text={p.csv} fileTruncated={p.csvTruncated} />
   if (p.kind === 'file' && isPdfPath(p.fileName)) return <PdfFrame artifactId={artifactId} atVersion={version} version={version} title={t('Version {version}', { version })} />
-  if (p.html !== undefined) return <iframe title={t('Version {version}', { version })} srcDoc={p.html} sandbox="" className="h-full w-full flex-1 border-0 bg-white" />
-  if (p.dataUrl) return <img src={p.dataUrl} alt={t('Version {version}', { version })} className="m-auto max-h-full max-w-full object-contain" />
+  if (p.html !== undefined) return <ZoomFrame id={artifactId} title={t('Version {version}', { version })} srcDoc={p.html} sandbox="" />
+  if (p.dataUrl) return <ZoomImage id={artifactId} src={p.dataUrl} alt={t('Version {version}', { version })} />
   if (p.url)
     return (
       <a href={p.url} target="_blank" rel="noreferrer" className="m-auto flex items-center gap-2 underline">

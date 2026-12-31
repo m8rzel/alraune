@@ -14,6 +14,7 @@ import { INBOX_PROJECT_ID, type Device, type Message, type PeerDevice, type Proj
 import { NOT_THERE } from '../ipc/handle'
 import { fetchLock } from './transfer'
 import type { PeerPin, PeerPins } from './peer-pins'
+import { PEER_VIEWS, peerView } from './peer-artifacts'
 import { ARTIFACT_PREVIEW_PREFIX, ATTACHMENT_CHUNK_BYTES, type EventsResponse, type PeerChannel } from './remote'
 
 /** This computer's own row of a project */
@@ -530,6 +531,9 @@ export function createPeerHub(deps: PeerDeps): PeerHub {
     return result.path
   }
 
+  const artifactFile = (s: Session, id: string, rel: string): Promise<Response> =>
+    address(s, 'artifact', id).then((base) => http(s, (base.startsWith(ARTIFACT_PREVIEW_PREFIX) ? base : ARTIFACT_PREVIEW_PREFIX) + rel, {}, CALL_MS))
+
   const nameOf = (deviceId: string): string => sessions.get(deviceId)?.device.name ?? [...known.values(), ...deps.pins.all().map((x) => x.device)].find((d) => d.id === deviceId)?.name ?? t('The other computer')
 
   function route(channel: string, args: unknown[]): Promise<unknown> | null {
@@ -549,6 +553,7 @@ export function createPeerHub(deps: PeerDeps): PeerHub {
     const onlyThere = (): Promise<never> => Promise.reject(new Error(t('This only works on {device} itself.', { device: s.device.name })))
     const out = args.map(inboxOut)
     if (channel === 'artifacts.url') return Promise.resolve(`leitstand-artifact://${String(args[0])}/`)
+    if (PEER_VIEWS.has(channel)) return peerView(channel, args, (rel) => artifactFile(s, String(args[0]), rel))
     if (channel === 'attachments.import') return Promise.all((Array.isArray(args[0]) ? args[0].slice(0, 20) : []).map((p) => upload(s, p, String(out[1]))))
     if (channel === 'attachments.dataAppend') return args[1] instanceof Uint8Array ? append(s, String(args[0]), args[1]) : Promise.resolve(false)
     if (!forward) return onlyThere()
@@ -622,7 +627,7 @@ export function createPeerHub(deps: PeerDeps): PeerHub {
       const owner = ownerOf(id)
       const s = owner ? sessions.get(owner) : undefined
       if (!s) return owner ? Promise.reject(unreachable(nameOf(owner))) : null
-      return address(s, 'artifact', id).then((base) => http(s, (base.startsWith(ARTIFACT_PREVIEW_PREFIX) ? base : ARTIFACT_PREVIEW_PREFIX) + rel, {}, CALL_MS))
+      return artifactFile(s, id, rel)
     },
     media(path, range) {
       const owner = pathOwner(path)

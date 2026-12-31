@@ -8,6 +8,7 @@ import { DRAFT_BOARD_ID, PAGE_PIN_BOARD, type ArtifactComment, type HubArtifact 
 import { friendlyError, invoke, useApi } from '../../lib/api'
 import { Markdown } from '../Markdown'
 import { Spinner } from '../ui'
+import { useScrollZoom } from '../ScrollZoom'
 import { CommentCard, CommentComposer, DraftsBar, PinDot, sendPinComment, useDesignComments, type SendTo } from './DesignComments'
 import { useArtifactLock } from '../share/ArtifactRights'
 import { t } from '@shared/i18n'
@@ -16,10 +17,10 @@ type PinPick = { x: number; y: number; anchor: string | null; target: string | n
 type Art = Pick<HubArtifact, 'id' | 'version' | 'title' | 'threadId'> & { projectId?: string }
 
 /** Shared state: comments, mode, input and card. Provides the pins and the floating parts. */
-function usePagePins(artifact: Art) {
-  const comments = useDesignComments(artifact.id)
+function usePagePins(artifact: Art, remote = false) {
+  const comments = useDesignComments(remote ? null : artifact.id)
   // "Read only" (permissions per artifact in a shared project): see pins, but don't comment
-  const canComment = useArtifactLock(artifact.projectId, `design:${artifact.id}`) !== 'viewer'
+  const canComment = useArtifactLock(remote ? null : artifact.projectId, `design:${artifact.id}`) !== 'viewer' && !remote
   const [on, setOn] = useState(false)
   const [composer, setComposer] = useState<PinPick | null>(null)
   const [card, setCard] = useState<{ id: string; sx: number; sy: number } | null>(null)
@@ -150,19 +151,23 @@ const blockIndex = (anchor: string | null | undefined) => {
 export function MarkdownWithPins({ artifact, text }: { artifact: Art; text: string }) {
   const pins = usePagePins(artifact)
   const box = useRef<HTMLDivElement>(null)
+  const root = useRef<HTMLDivElement>(null)
+  const scroller = useRef<HTMLDivElement>(null)
+  // The column grows with the zoom and wraps to the area; positions on screen are divided by it
+  const { z, bar } = useScrollZoom(artifact.id, root, scroller)
   const [tops, setTops] = useState<{ blocks: number[]; width: number }>({ blocks: [], width: 0 })
   useLayoutEffect(() => {
     const el = box.current
     if (!el) return
     const measure = () => {
       const r = el.getBoundingClientRect()
-      setTops({ blocks: blocksIn(el).map((b) => b.getBoundingClientRect().top - r.top), width: el.clientWidth })
+      setTops({ blocks: blocksIn(el).map((b) => (b.getBoundingClientRect().top - r.top) / z), width: el.clientWidth })
     }
     measure()
     const ro = new ResizeObserver(measure)
     ro.observe(el)
     return () => ro.disconnect()
-  }, [text])
+  }, [text, z])
   // Spot → px in the column (pins without a block anchor as before: px)
   const at = (anchor: string | null | undefined, x: number, y: number): [number, number] => {
     const i = blockIndex(anchor)
@@ -170,10 +175,11 @@ export function MarkdownWithPins({ artifact, text }: { artifact: Art; text: stri
     return [(x / 1000) * tops.width, (tops.blocks[i] ?? 0) + y]
   }
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
-      <div className="min-h-0 flex-1 overflow-y-auto bg-surface">
+    <div ref={root} className="relative flex min-h-0 flex-1 flex-col">
+      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto bg-surface">
         <div
           ref={box}
+          style={{ zoom: z }}
           className={`relative mx-auto max-w-[48rem] px-8 py-6 ${pins.on ? 'cursor-crosshair [&_*]:cursor-crosshair' : ''}`}
           onClickCapture={(e) => {
             if (!pins.on || !box.current) return
@@ -185,8 +191,8 @@ export function MarkdownWithPins({ artifact, text }: { artifact: Art; text: stri
             const inside = el && box.current.contains(el) ? el : null
             const label = inside ? blockLabel(inside.tagName, inside.tagName === 'IMG' ? (inside.getAttribute('alt') ?? '') : (inside.textContent ?? '')) : null
             const i = inside ? blocksIn(box.current).indexOf(inside) : -1
-            const x = Math.round(((e.clientX - r.left) / Math.max(1, box.current.clientWidth)) * 1000)
-            if (i >= 0) pins.pick({ x, y: e.clientY - inside!.getBoundingClientRect().top, anchor: `block:${i}`, target: label, sx: e.clientX, sy: e.clientY })
+            const x = Math.round(((e.clientX - r.left) / Math.max(1, r.width)) * 1000)
+            if (i >= 0) pins.pick({ x, y: (e.clientY - inside!.getBoundingClientRect().top) / z, anchor: `block:${i}`, target: label, sx: e.clientX, sy: e.clientY })
             // between blocks: attach to the previous block (or to the start)
             else {
               const all = blocksIn(box.current)
@@ -196,7 +202,7 @@ export function MarkdownWithPins({ artifact, text }: { artifact: Art; text: stri
               })
               const top = k >= 0 ? all[k].getBoundingClientRect().top : r.top
               const prev = k >= 0 ? blockLabel(all[k].tagName, all[k].textContent ?? '') : null
-              pins.pick({ x, y: e.clientY - top, anchor: k >= 0 ? `block:${k}` : null, target: prev ? t('after {block}', { block: prev }) : t('Beginning'), sx: e.clientX, sy: e.clientY })
+              pins.pick({ x, y: (e.clientY - top) / z, anchor: k >= 0 ? `block:${k}` : null, target: prev ? t('after {block}', { block: prev }) : t('Beginning'), sx: e.clientX, sy: e.clientY })
             }
           }}
         >
@@ -205,6 +211,7 @@ export function MarkdownWithPins({ artifact, text }: { artifact: Art; text: stri
           {pins.composer && pins.dot('neu', ...at(pins.composer.anchor, pins.composer.x, pins.composer.y))}
         </div>
       </div>
+      {bar}
       {pins.floating}
     </div>
   )
@@ -212,15 +219,19 @@ export function MarkdownWithPins({ artifact, text }: { artifact: Art; text: stri
 
 const PAGE_GAP = 16
 const MAX_PAGE_WIDTH = 900
+const MAX_PAGE_PIXELS = 24_000_000
 
 /** One PDF page: canvas at the column's width (crisp with devicePixelRatio). */
 function PdfPage({ doc, n, width, root, children, onPick }: { doc: PDFDocumentProxy; n: number; width: number; root: HTMLElement | null; children: React.ReactNode; onPick?: (x: number, y: number, e: React.MouseEvent) => void }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const wrap = useRef<HTMLDivElement>(null)
-  const [size, setSize] = useState<{ w: number; h: number; scale: number } | null>(null)
+  const [base, setBase] = useState<{ w: number; h: number } | null>(null)
+  // From the page's own dimensions, so that a new width applies at once and nothing jumps while zooming
+  const size = base && { h: (base.h * width) / base.w, scale: width / base.w }
   // Only draw once the page comes near the visible area (large PDFs would otherwise mean hundreds of MB of canvas);
   // pages scrolled far away release their canvas again
   const [near, setNear] = useState(false)
+  const drawn = useRef(false)
   useEffect(() => {
     const el = wrap.current
     if (!el) return
@@ -236,15 +247,14 @@ function PdfPage({ doc, n, width, root, children, onPick }: { doc: PDFDocumentPr
       .getPage(n)
       .then((page) => {
         if (cancelled) return
-        const base = page.getViewport({ scale: 1 })
-        const scale = width / base.width
-        setSize({ w: width, h: base.height * scale, scale })
+        const own = page.getViewport({ scale: 1 })
+        setBase({ w: own.width, h: own.height })
       })
       .catch(() => undefined)
     return () => {
       cancelled = true
     }
-  }, [doc, n, width])
+  }, [doc, n])
   useEffect(() => {
     const c = canvas.current
     if (!near) {
@@ -252,27 +262,37 @@ function PdfPage({ doc, n, width, root, children, onPick }: { doc: PDFDocumentPr
         c.width = 0
         c.height = 0
       }
+      drawn.current = false
       return
     }
     let cancelled = false
     let task: { cancel: () => void } | null = null
-    doc
-      .getPage(n)
-      .then((page) => {
-      if (cancelled || !canvas.current) return
-      const base = page.getViewport({ scale: 1 })
-      const scale = width / base.width
-      const ratio = window.devicePixelRatio || 1
-      const vp = page.getViewport({ scale: scale * ratio })
-      canvas.current.width = Math.floor(vp.width)
-      canvas.current.height = Math.floor(vp.height)
-      const t = page.render({ canvas: canvas.current, viewport: vp })
-      task = t
-      t.promise.catch(() => undefined)
-      })
-      .catch(() => undefined)
+    const draw = async () => {
+      const page = await doc.getPage(n)
+      if (cancelled) return
+      const own = page.getViewport({ scale: 1 })
+      const scale = (width / own.width) * (window.devicePixelRatio || 1)
+      // Very large pages: at most this many pixels per page, otherwise the memory runs out
+      const vp = page.getViewport({ scale: Math.min(scale, Math.sqrt(MAX_PAGE_PIXELS / (own.width * own.height))) })
+      // Draw aside and swap when done: until then the previous picture stays, stretched
+      const next = document.createElement('canvas')
+      next.width = Math.floor(vp.width)
+      next.height = Math.floor(vp.height)
+      const running = page.render({ canvas: next, viewport: vp })
+      task = running
+      await running.promise
+      const shown = canvas.current
+      if (cancelled || !shown) return
+      shown.width = next.width
+      shown.height = next.height
+      shown.getContext('2d')?.drawImage(next, 0, 0)
+      drawn.current = true
+    }
+    // While zooming not on every step
+    const timer = setTimeout(() => void draw().catch(() => undefined), drawn.current ? 120 : 0)
     return () => {
       cancelled = true
+      clearTimeout(timer)
       task?.cancel()
     }
   }, [doc, n, width, near])
@@ -304,12 +324,15 @@ function ScaledDot({ x, y, render }: { x: number; y: number; render: (left: numb
 const pageOf = (anchor: string | null | undefined) => Number(/^page:(\d{1,5})$/.exec(anchor ?? '')?.[1] ?? 0)
 
 /** PDF with comment pins: pages via pdf.js (worker from our own package, no scripts from the document). */
-export function PdfWithPins({ artifact }: { artifact: Art }) {
-  const pins = usePagePins(artifact)
+export function PdfWithPins({ artifact, remote = false }: { artifact: Art; /** On another computer: without comments */ remote?: boolean }) {
+  const pins = usePagePins(artifact, remote)
+  const root = useRef<HTMLDivElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null)
   const [err, setErr] = useState<string | null>(null)
-  const [width, setWidth] = useState(0)
+  const [column, setColumn] = useState({ page: 0, area: 0 })
+  const { z, bar } = useScrollZoom(artifact.id, root, scroller, { fit: column.page ? column.area / column.page : 1 })
+  const width = column.page * z
 
   useEffect(() => {
     let alive = true
@@ -318,7 +341,7 @@ export function PdfWithPins({ artifact }: { artifact: Art }) {
     setErr(null)
     void (async () => {
       try {
-        const [pdfjs, worker, data] = await Promise.all([import('pdfjs-dist'), import('pdfjs-dist/build/pdf.worker.min.mjs?url'), invoke('hub.artifacts.pdfData', artifact.id)])
+        const [pdfjs, worker, data] = await Promise.all([import('pdfjs-dist'), import('pdfjs-dist/build/pdf.worker.min.mjs?url'), invoke('hub.artifacts.pdfData', artifact.id, artifact.version)])
         pdfjs.GlobalWorkerOptions.workerSrc = worker.default
         if (!alive) return
         // Helper files from our own build (electron.vite.config.ts): fonts, CMaps, color profiles, image decoders
@@ -350,7 +373,10 @@ export function PdfWithPins({ artifact }: { artifact: Art }) {
     if (!el) return
     let timer: ReturnType<typeof setTimeout> | undefined
     // rounded to 20 px and briefly debounced: dragging the column doesn't redraw every page on every pixel
-    const apply = () => setWidth(Math.min(MAX_PAGE_WIDTH, Math.max(200, Math.floor((el.clientWidth - 48) / 20) * 20)))
+    const apply = () => {
+      const area = Math.max(200, Math.floor((el.clientWidth - 48) / 20) * 20)
+      setColumn({ page: Math.min(MAX_PAGE_WIDTH, area), area })
+    }
     const ro = new ResizeObserver(() => {
       clearTimeout(timer)
       timer = setTimeout(apply, 120)
@@ -364,8 +390,8 @@ export function PdfWithPins({ artifact }: { artifact: Art }) {
   }, [])
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
-      <div ref={scroller} className={`min-h-0 flex-1 overflow-y-auto bg-raised2 py-6 ${pins.on ? '[&_canvas]:cursor-crosshair' : ''}`}>
+    <div ref={root} className="relative flex min-h-0 flex-1 flex-col">
+      <div ref={scroller} className={`min-h-0 flex-1 overflow-auto bg-raised2 py-6 ${pins.on ? '[&_canvas]:cursor-crosshair' : ''}`}>
         {err && <div className="m-auto p-6 text-center text-[13px] text-muted">{err}</div>}
         {!err && !doc && (
           <div className="flex justify-center p-6">
@@ -388,6 +414,7 @@ export function PdfWithPins({ artifact }: { artifact: Art }) {
             </PdfPage>
           ))}
       </div>
+      {bar}
       {pins.floating}
     </div>
   )

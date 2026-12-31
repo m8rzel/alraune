@@ -19,6 +19,14 @@ const thread = (id: string, projectId: string): Thread => ({ id, projectId, titl
 const message = (id: string, projectId: string, threadId: string | null, more: Partial<Message> = {}): Message =>
   ({ id, projectId, threadId, role: 'assistant', kind: 'text', content: 'Hi', meta: {}, createdAt: '2026-01-01T00:00:00Z', ...more }) as Message
 
+const ARTIFACT_FILES: Record<string, [string, string]> = {
+  '': ['text/html', '<p>page</p>'],
+  '@v2/': ['application/pdf', '%PDF-1.4'],
+  '@v3/': ['image/svg+xml', '<svg/>'],
+  '@v4/design.json': ['application/json', JSON.stringify({ format: 'leitstand-design', title: 'Storyboard', boards: [{ id: 'seite-1', name: 'Seite 1', width: 1280, height: 860 }, { id: 'seite-2', name: 'Seite 2' }] })],
+  '@v4/boards/seite-1.html': ['text/html', '<h1>Seite 1</h1>']
+}
+
 const cleanup: (() => unknown)[] = []
 afterEach(async () => {
   while (cleanup.length) await cleanup.pop()!()
@@ -64,7 +72,10 @@ async function setup(over: Record<string, (...a: unknown[]) => unknown> = {}) {
     subscribe: (s) => (sinks.add(s), () => sinks.delete(s)),
     status: () => status,
     enabled: () => state.on,
-    artifactFile: async (id, rel) => (id === 'art_1' && rel === '' ? { body: Buffer.from('<p>page</p>'), contentType: 'text/html', csp: "default-src 'self'" } : null)
+    artifactFile: async (id, rel) => {
+      const file = id === 'art_1' ? ARTIFACT_FILES[rel] : undefined
+      return file ? { body: Buffer.from(file[1]), contentType: file[0], csp: "default-src 'self'" } : null
+    }
   })
   const verifier = async () => ({ loginName: 'test@example.com', nodeId: 'n-mini', nodeName: 'mini' })
   const server: PeerServer = await startPeerServer({ host: '127.0.0.1', port: 0, repo: dev.repo, dataDir: dev.dataDir, home: dev.home, deviceName: 'MacBook', verifier, remote: bridge })
@@ -101,6 +112,8 @@ describe('projects of other computers (peers.ts)', () => {
     const x = await setup()
     x.here.projects.set('p-both', { lockedByDevice: null })
     await x.connect()
+    // Projects and chats load side by side, reported once both are there
+    await until(() => x.seen.some((e) => e.type === 'peers.updated'))
     expect(x.hub.projects().map((p) => [p.id, p.device.name])).toEqual([['p-book', 'MacBook']])
     expect(x.hub.icons()).toEqual({ 'p-book': 'data:image/png;base64,AA' })
     expect(x.hub.chats().map((c) => [c.id, c.projectId, c.device.id])).toEqual([['t-loose', INBOX, 'n-book']])
@@ -141,6 +154,22 @@ describe('projects of other computers (peers.ts)', () => {
     const d = (await x.hub.route('threads.get', ['t-book'])) as { thread: Thread }
     expect(d.thread.projectId).toBe('p-book')
     expect(await x.hub.route('threads.costs', ['t-none'])).toBe(NOT_THERE)
+  })
+
+  it('shows designs, PDFs and images from there read-only, editing stays over there', async () => {
+    const x = await setup()
+    await x.connect()
+    await x.hub.route('threads.get', ['t-book']) // the artifact is known from a message
+    const design = (await x.hub.route('hub.design.get', ['art_1', 4])) as { title: string; version: number; current: boolean; manifest: { boards: { id: string }[] } }
+    expect(design).toMatchObject({ title: 'Storyboard', version: 4, current: false })
+    expect(design.manifest.boards.map((b) => b.id)).toEqual(['seite-1', 'seite-2'])
+    expect(await x.hub.route('hub.design.boardHtml', ['art_1', 'seite-1', 4])).toBe('<h1>Seite 1</h1>')
+    await expect(x.hub.route('hub.design.boardHtml', ['art_1', '../design', 4])).rejects.toThrow()
+    expect(await x.hub.route('hub.design.get', ['art_1', 2])).toBeNull()
+    expect(Buffer.from((await x.hub.route('hub.artifacts.pdfData', ['art_1', 2])) as Uint8Array).toString()).toBe('%PDF-1.4')
+    await expect(x.hub.route('hub.artifacts.pdfData', ['art_1', 3])).rejects.toThrow()
+    expect(await x.hub.route('hub.artifacts.versionPreview', ['art_1', 3])).toEqual({ kind: 'image', dataUrl: `data:image/svg+xml;base64,${Buffer.from('<svg/>').toString('base64')}` })
+    await expect(x.hub.route('hub.design.change', ['art_1', {}])).rejects.toThrow(/MacBook/)
   })
 
   it('keeps its chats without a project apart from the own ones', async () => {

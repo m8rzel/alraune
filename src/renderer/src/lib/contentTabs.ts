@@ -2,6 +2,7 @@
 // (localStorage), like claude.ai: chat narrow on the left, content large on the right.
 import { createContext, useContext } from 'react'
 import type { MessageAttachment } from '@shared/attachments'
+import { forgetZoom } from './zoom'
 import { getPref, setPref, usePref } from './prefs'
 
 export type ContentTab =
@@ -61,7 +62,17 @@ export function setContentHidden(scope: string, hidden: boolean): void {
 /** Panel visible? (at least one tab and not hidden) */
 export const contentVisible = (s: ContentState) => s.tabs.length > 0 && !s.hidden
 
+/** ID the zoom level of a tab is kept under */
+export const zoomIdOf = (t: ContentTab): string => (t.kind === 'artifact' ? t.artifactId : t.id)
+
+/** Page or dialog of an artifact closed: its zoom goes too, unless it is still open as a tab */
+export function forgetArtifactZoom(scope: string, artifactId: string): void {
+  if (!getContent(scope).tabs.some((t) => t.kind === 'artifact' && t.artifactId === artifactId)) forgetZoom(artifactId)
+}
+
 export function closeContent(scope: string, id: string): void {
+  const closing = getContent(scope).tabs.find((t) => t.id === id)
+  if (closing) forgetZoom(zoomIdOf(closing))
   update(scope, (s) => {
     const i = s.tabs.findIndex((t) => t.id === id)
     if (i < 0) return s
@@ -73,6 +84,7 @@ export function closeContent(scope: string, id: string): void {
 }
 
 export function closeAllContent(scope: string): void {
+  for (const t of getContent(scope).tabs) forgetZoom(zoomIdOf(t))
   setPref(key(scope), EMPTY)
 }
 
