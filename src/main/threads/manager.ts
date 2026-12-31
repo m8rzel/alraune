@@ -39,6 +39,7 @@ import { DEFAULT_ORDER } from '../routing/router'
 import { assertProjectUnlocked, assertThreadUnlocked } from '../services/locks'
 import { recordHarnessSwitch, recordRoutingDecision, resolveRouting } from '../routing/service'
 import { cancelOpenThreadDecisions, onDecisionAnswered } from '../services/decisions'
+import { DECISION_CARD_RULES } from '../mcp/decision-tool'
 import { buildProjectContext } from '../services/memory'
 import { emitThreadAttention } from './events'
 import { rememberInterruption, takeInterruption, wasInterrupted } from './interruption'
@@ -301,12 +302,16 @@ const MID_RUN_RULE = `- If a message arrives while you are working, it usually c
   adjust the checklist and what you have already done if it no longer fits, and finish the rest of the task as well. Drop the previous
   task only if the message says so. Your final summary covers the task including the change.`
 
+/** Everything the user reads from a thread, in passing: updates in between and the result at the end. */
+const SUMMARY_RULE = `- Write updates in between only when there is something the user should know, in one or two short sentences. In every message the most important sentence comes first, in plain words; bold only what is decisive (the result, something the user has to do), at most one or two spots.
+- End your work with a short summary. Its first paragraph is shown to the user in the project chat: one or two short sentences in plain words with the result first and, if there is anything, what they need to do – no paths, commands, file or branch names and no intermediate steps. Details, only if they matter, go in a second paragraph (at most 5 short sentences); that one is only shown in the thread.`
+
 /** Rules for a thread with the leitstand tools. A function: the language rule depends on the app language at the time of the run. */
 function threadRules(projectId: string): string {
   return `# Rules for this thread (${PRODUCT_NAME})
 - You are working as a thread in ${PRODUCT_NAME}. The user sees your progress in an overview.
 - At the start, create a short checklist with the tool mcp__leitstand__checklist_set and keep it up to date (todo/doing/done).
-- If you need a decision or information from the user, use mcp__leitstand__decision_request instead of asking in the text.
+- If you need a decision or information from the user, use mcp__leitstand__decision_request instead of asking in the text. ${DECISION_CARD_RULES}
 - You can record important, lasting insights about the project with mcp__leitstand__memory_write.
 - Artifacts (results to look at: HTML page, report, draft) belong to the project, not to a harness: new ones with
   artifact_publish, find existing ones with artifact_list, read them with artifact_read and save them as a new version with
@@ -363,7 +368,7 @@ ${MID_RUN_RULE}
   Change or end them with schedule_list and schedule_delete.
 ${OWN_BROWSER_TEST_RULE}
 ${KILL_RULE}
-${simulatorRule(projectId)}- End your work with a short summary. Its first paragraph is shown to the user in the project chat: one or two short sentences in plain words with the result and, if there is anything, what they need to do – no paths, commands, file or branch names and no intermediate steps. Details, if they matter, go in a second paragraph (at most 5 sentences); that one is only shown in the thread.
+${simulatorRule(projectId)}${SUMMARY_RULE}
 - ${userLanguageRule()}`
 }
 
@@ -377,7 +382,7 @@ ${MID_RUN_RULE}
 - Notes in the <notes> block come from ${PRODUCT_NAME} (e.g. the user's reactions to your replies), not as a new task.
 ${OWN_BROWSER_TEST_RULE}
 ${KILL_RULE}
-- End your work with a short summary. Its first paragraph is shown to the user in the project chat: one or two short sentences in plain words with the result and, if there is anything, what they need to do – no paths, commands, file or branch names and no intermediate steps. Details, if they matter, go in a second paragraph (at most 5 sentences); that one is only shown in the thread.
+${SUMMARY_RULE}
 - ${userLanguageRule()}`
 }
 

@@ -4,6 +4,7 @@ import { Check } from 'lucide-react'
 import type { Decision } from '@shared/types'
 import { run } from '../lib/api'
 import { cx } from '../lib/format'
+import { DecisionText } from './DecisionText'
 import { PermissionCard } from './PermissionCard'
 
 /** Started free texts per decision: survive unmounting the card in virtualized lists. */
@@ -28,7 +29,7 @@ export function DecisionCard({ decision, compact, onAnswered }: { decision: Deci
   }
 
   if (compact) {
-    return (
+    const buttons = (
       <div className="flex flex-wrap gap-1.5">
         {decision.options.map((o) => (
           <button
@@ -50,6 +51,13 @@ export function DecisionCard({ decision, compact, onAnswered }: { decision: Deci
         ))}
       </div>
     )
+    if (decision.kind === 'permission') return buttons
+    return (
+      <div className="flex flex-col gap-2">
+        <DecisionText decision={decision} compact />
+        {buttons}
+      </div>
+    )
   }
 
   if (decision.kind === 'permission') return <PermissionCard decision={decision} sending={sending} free={free} setFree={setFree} answer={answer} />
@@ -58,11 +66,10 @@ export function DecisionCard({ decision, compact, onAnswered }: { decision: Deci
   const chosenIdx = decision.options.findIndex((o) => o.id === decision.answer)
   return (
     <div className="flex flex-col gap-2.5 rounded-[14px] border border-line2 bg-surface p-3.5">
-      <div className="flex items-start gap-2 read-[14px] font-medium">
-        <span className="flex-1">{decision.question}</span>
-        {!open && <span className="flex-none read-[12px] leading-[1.35] font-normal text-muted">{decision.status === 'cancelled' ? t('Cancelled') : t('Answered')}</span>}
+      <div className="flex items-start gap-2">
+        <DecisionText decision={decision} />
+        {!open && <span className="flex-none read-[12px] leading-[1.35] text-muted">{decision.status === 'cancelled' ? t('Cancelled') : t('Answered')}</span>}
       </div>
-      {decision.recommendation && open && <span className="read-[13px] leading-normal text-muted">{decision.recommendation}</span>}
       {decision.options.map((o, i) => {
         const isChosen = !open && i === chosenIdx
         return (
@@ -83,7 +90,7 @@ export function DecisionCard({ decision, compact, onAnswered }: { decision: Deci
             </span>
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span className="flex w-full items-center">
-                <b className="font-medium">{o.label}</b>
+                <span className={cx(isChosen && 'font-medium')}>{o.label}</span>
                 {o.recommended && open && <span className="ml-auto read-[11px] text-muted">{t('Recommended')}</span>}
                 {sending === o.id && <span className="ml-auto read-[11px] text-muted">{t('Sending …')}</span>}
                 {isChosen && <span className="ml-auto read-[11px] text-muted">{t('Chosen')}</span>}

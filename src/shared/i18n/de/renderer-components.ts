@@ -103,6 +103,8 @@ export default {
   'Sensitive: {item}': 'Heikel: {item}',
   'can be turned off in Settings': 'in den Einstellungen abschaltbar',
   'Recommended': 'Empfohlen',
+  'Recommendation: {text}': 'Empfehlung: {text}',
+  'Less': 'Weniger',
   'Sending …': 'Sende …',
   'Chosen': 'Gewählt',
   'Your own answer': 'Eigene Antwort',

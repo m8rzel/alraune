@@ -156,6 +156,8 @@ describe('ThreadManager', () => {
     // System context contains project and thread rules
     expect(claude.inputs[0].systemContext).toContain('# Project: Demo')
     expect(claude.inputs[0].systemContext).toContain('Rules for this thread')
+    // In every message the most important sentence first
+    expect(claude.inputs[0].systemContext).toMatch(/most important sentence comes first[^\n]*bold only what is decisive/)
     expect(claude.inputs[0].location.cwd).toBe(t.worktreePath)
     expect(claude.inputs[0].resumeSessionId).toBeNull()
   })
@@ -450,6 +452,7 @@ describe('prewarming a new chat', () => {
       const { prompt: _a, ...run } = claude.inputs.at(-1)!
       const { prompt: _b, ...warm } = warmed[0]
       expect(run).toEqual(warm)
+      expect(run.systemContext).toMatch(/One question per card[^\n]*Consequences, costs/)
       expect(reservedMcpThreadProject(id)).toBeNull()
 
       // Reserved with the default model, sent with another → new ID, prewarmed process discarded

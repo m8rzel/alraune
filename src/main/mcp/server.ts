@@ -14,6 +14,7 @@ import { getRepo } from '../context'
 import { addAgentReaction, removeAgentReaction } from '../messages/reactions'
 import { HARNESS_LABELS } from '@shared/types'
 import { coordinatorToolDefs } from '../coordinator/tools'
+import { DECISION_CARD_RULES, DECISION_FIELDS, runDecisionRequest } from './decision-tool'
 import { designToolDefs } from './design-tools'
 import { modelToolDefs } from './model-tools'
 import { connectorSetupToolDefs } from '../hub/connector-setup'
@@ -32,7 +33,6 @@ import {
   updateArtifactForTool,
   exportArtifactForTool,
   readMemory,
-  requestDecisionAndWait,
   requestPermission,
   setThreadChecklist,
   ToolError,
@@ -182,24 +182,16 @@ export function buildThreadMcpServer(scope: McpScope): McpServer {
     MCP_TOOL_NAMES.decisionRequest,
     {
       description:
-        'Asks the user for a decision (a card in the app) and waits for the answer. Use it when you cannot reasonably continue without their choice.',
-      inputSchema: {
-        question: z.string().min(1),
-        options: z.array(z.string().min(1)).min(1).describe('Answer options'),
-        recommendation: z.string().optional().describe('Your recommendation (text of one option)')
-      }
+        `Asks the user for a decision (a card in the app) and waits for the answer. Use it when you cannot reasonably continue without their choice. ${DECISION_CARD_RULES}`,
+      inputSchema: DECISION_FIELDS
     },
-    async ({ question, options, recommendation }, extra) =>
-      run(async () => {
-        const r = await requestDecisionAndWait({ projectId: scope.projectId, threadId: scope.threadId, question, options, recommendation }, extra.signal)
-        return text(`User's answer: ${r.label}`)
-      })
+    async (args, extra) => run(async () => text(await runDecisionRequest(scope, args, extra.signal)))
   )
 
   server.registerTool(
     MCP_TOOL_NAMES.messageCoordinator,
     {
-      description: 'Sends a short message to the coordinator in the project chat (e.g. progress, a question for other threads, a result).',
+      description: 'Sends a short message to the coordinator in the project chat (e.g. progress, a question for other threads, a result). The most important sentence first, at most two or three sentences.',
       inputSchema: { text: z.string().min(1) }
     },
     async ({ text: t }) =>

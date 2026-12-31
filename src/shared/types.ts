@@ -200,6 +200,7 @@ export interface Decision {
   projectId: string
   threadId: string | null
   kind: DecisionKind
+  /** The whole text. Question cards keep their parts in meta.ask (decision-card.ts), permission cards in meta.card. */
   question: string
   options: DecisionOption[]
   /** Free text of the recommendation, optional. */

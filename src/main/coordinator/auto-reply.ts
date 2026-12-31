@@ -22,6 +22,7 @@ import { HARNESS_EFFORTS } from '@shared/api/phase2'
 import { PRODUCT_NAME } from '@shared/brand'
 import { harnessPickability } from '@shared/harness-pick'
 import { plainInline, plainTitle } from '@shared/notice-text'
+import { shortQuestion } from '@shared/decision-card'
 import { stripArtifactLinks } from '@shared/artifact-links'
 import { composeDigest, parseDigestWords, type DigestItem, type DigestWords } from '@shared/thread-digest'
 import { briefResult, latestThreadNotices, threadResultState } from '@shared/thread-result'
@@ -352,7 +353,11 @@ export async function buildDigest(projectId: string, events: AutoEvent[], words:
   const waiting = others.filter((x) => x.status === 'needs_you').slice(0, 5)
   const working = others.filter((x) => x.status === 'running' || x.status === 'queued').slice(0, 5)
   const open = repo.listDecisions(projectId, true)
-  for (const x of waiting) items.push({ id: x.id, group: 'needs_you', title: plainTitle(x.title), text: plainInline(open.find((d) => d.threadId === x.id)?.question ?? '') })
+  const questionOf = (threadId: string) => {
+    const d = open.find((x) => x.threadId === threadId)
+    return d ? shortQuestion(d) : ''
+  }
+  for (const x of waiting) items.push({ id: x.id, group: 'needs_you', title: plainTitle(x.title), text: questionOf(x.id) })
   for (const x of working) items.push({ id: x.id, group: 'working', title: plainTitle(x.title), text: stepWords(x.stepText) })
   return { content: composeDigest(words, items), meta: { digest: true, covers, threadIds: items.map((x) => x.id), threadTitles: items.map((x) => x.title) } }
 }

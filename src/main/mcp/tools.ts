@@ -11,6 +11,7 @@ import { isQueuedOrigin } from '../coordinator/turn-origin'
 import { newId } from '../db/db'
 import { slugify } from '../db/repo'
 import type { PermissionCardView } from '@shared/permission-card'
+import { fullQuestion, sameAnswer, type DecisionAsk } from '@shared/decision-card'
 import { answerDecision, createDecision, waitForDecision } from '../services/decisions'
 import { buildProjectContext, saveMemoryDoc } from '../services/memory'
 import type { PermissionCheck } from '@shared/api/phase2'
@@ -88,6 +89,9 @@ export interface DecisionInput {
   projectId: string
   threadId?: string | null
   question: string
+  /** Question cards: what the user has to know, and what is folded away (shared/decision-card.ts). */
+  explanation?: string
+  background?: string
   options: Array<string | { label: string; description?: string }>
   recommendation?: string | null
   kind?: DecisionKind
@@ -98,24 +102,32 @@ export function openDecision(input: DecisionInput): Decision {
   const options: DecisionOption[] = input.options.map((o, i) => {
     const label = typeof o === 'string' ? o : o.label
     const description = typeof o === 'string' ? undefined : o.description
-    const recommended = !!input.recommendation && label.trim().toLowerCase() === input.recommendation.trim().toLowerCase()
+    const recommended = !!input.recommendation?.trim() && sameAnswer(label, input.recommendation)
     return { id: `o${i + 1}`, label, ...(description ? { description } : {}), ...(recommended ? { recommended: true } : {}) }
   })
+  // The recommended answer is marked itself. Any other recommendation belongs to the text: the phone app would send the
+  // field `recommendation` as the answer.
+  const advice = input.recommendation?.trim() && !options.some((o) => o.recommended) ? t('Recommendation: {text}', { text: input.recommendation.trim() }) : ''
+  const add = (s: string | undefined) => [s?.trim(), advice].filter(Boolean).join('\n\n')
+  const ask: DecisionAsk | null =
+    input.explanation?.trim() || input.background?.trim()
+      ? { question: input.question.trim(), ...(add(input.explanation) ? { explanation: add(input.explanation) } : {}), ...(input.background?.trim() ? { background: input.background.trim() } : {}) }
+      : null
   const d = createDecision({
     projectId: input.projectId,
     threadId: input.threadId ?? null,
     kind: input.kind ?? 'choice',
-    question: input.question,
+    question: ask ? fullQuestion(ask) : advice ? add(input.question) : input.question,
     options,
-    recommendation: input.recommendation ?? null,
-    meta: input.meta
+    recommendation: null,
+    meta: ask ? { ...input.meta, ask } : input.meta
   })
   postMessage({
     projectId: input.projectId,
     threadId: input.threadId ?? null,
     role: input.threadId ? 'thread' : 'coordinator',
     kind: 'decision_card',
-    content: input.question,
+    content: d.question,
     meta: { decisionId: d.id }
   })
   return d

@@ -1,6 +1,7 @@
 // Which cards the desk buddy may answer, and with which options. Everything here is a restriction: the device can only pick
 // an option this file put on its list, for the card as it was shown, once, while the card is still open in the database.
 import type { PermissionCheck } from '@shared/api/phase2'
+import { decisionAsk, plainBlock } from '@shared/decision-card'
 import { permissionCardView } from '@shared/permission-card'
 import type { Decision } from '@shared/types'
 import { createHash } from 'node:crypto'
@@ -39,7 +40,7 @@ const SENSITIVE_WORDS = [
   /bestell|\border|\bbuch(?:en|e|t|ung)|gebucht|\bbook|tarif|upgrade|\bpreis|\bpric|guthaben|credit|vertrag|contract|spende|donat|\btrial\b|checkout|kredit|registrier|\bregister|reservier|\breserve/i,
   /freigeb|freigab|freizugeb|zugriff|\baccess|erlaub|\ballow|genehmig|approv|berechtig|\brechte\b|freischalt|permission|(?:nicht|nie) (?:mehr|wieder|erneut|nochmal) (?:nach)?frag|ask (?:me )?again|autom?atisch zu/i,
   LASTING,
-  /lösch|\bleer(?:e|en|t)\b|\bempty\b|\bclear\b|entfern|delete|remove|\bdrop\b|\bwipe|überschreib|overwrite|zurücksetz|\breset\b|\brm\b|verwerf|discard/i,
+  /lösch|\bleer(?:e|en|t)\b|\bempty\b|\bclear\b|entfern|delete|remove|\bdrop\b|\bwipe|überschreib|overwrite|zurücksetz|\breset\b|\brm\b|verw[eo]rf|discard/i,
   /sende|senden|verschick|abschick|\bsend\b|\bmail\b|e-mail|\bcommit/i
 ]
 
@@ -91,8 +92,12 @@ export function fingerprint(d: Decision): string {
 export function cardView(d: Decision, check: (d: Decision, command: string) => PermissionCheck): CardView {
   const permission = d.kind === 'permission'
   const card = permissionCardView(d)
-  const title = deviceText(permission ? card.title : d.question, permission ? TITLE_MAX : TITLE_MAX + TEXT_MAX)
-  const text = permission ? deviceText([card.target, card.note].filter(Boolean).join(' · '), TEXT_MAX) : { text: '', exact: true }
+  // A question with its own explanation: both are shown, background too, so nothing is answered without having been on the display
+  const ask = permission ? null : decisionAsk(d)
+  const title = deviceText(permission ? card.title : ask ? plainBlock(ask.question) : d.question, permission ? TITLE_MAX : TITLE_MAX + TEXT_MAX)
+  const text = permission
+    ? deviceText([card.target, card.note].filter(Boolean).join(' · '), TEXT_MAX)
+    : deviceText([ask?.explanation, ask?.background].filter((p) => !!p).map((p) => plainBlock(p!)).join('\n'), TEXT_MAX)
   // Only shown: the device does not get the command or address, it could contain anything
   const view = (options: CardView['options']): CardView => ({ permission, title: title.text, text: options.length ? text.text : '', readOnly: options.length === 0, options })
 
@@ -104,7 +109,7 @@ export function cardView(d: Decision, check: (d: Decision, command: string) => P
   if (d.kind !== 'choice') return view([])
 
   if (d.options.length < 1 || d.options.length > MAX_OPTIONS) return view([])
-  if (mentionsSensitive([d.question, d.recommendation ?? '', ...d.options.flatMap((o) => [o.label, o.description ?? ''])].join('\n'))) return view([])
+  if (mentionsSensitive([d.question, ask?.question ?? '', ask?.explanation ?? '', ask?.background ?? '', d.recommendation ?? '', ...d.options.flatMap((o) => [o.label, o.description ?? ''])].join('\n'))) return view([])
   const options = d.options.map((o) => ({ id: o.id, label: deviceText(o.label, OPTION_MAX) }))
   // An explanation the display does not show belongs to the choice too
   if (options.some((o) => !o.label.exact || !o.label.text) || d.options.some((o) => o.description)) return view([])

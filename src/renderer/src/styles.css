@@ -324,6 +324,11 @@ input:focus-visible, textarea:focus-visible { outline: none; }
 .md th { background: var(--c-raised); font-weight: 500; }
 .md hr { border: 0; border-top: 1px solid var(--c-line); margin: 1em 0; }
 .md-sm { font-size: calc(14px * var(--read-scale)); }
+/* Text on question cards: calm, only what the agent marked stands out */
+.md-card { font-size: calc(13.5px * var(--read-scale)); line-height: 1.5; color: var(--c-text2); }
+.md-card p, .md-card ul, .md-card ol { margin-bottom: 0.5em; }
+.md-card strong { color: var(--c-ink); }
+.md-card-only { font-size: calc(14px * var(--read-scale)); color: var(--c-ink); }
 
 .caret::after { content: '▍'; margin-left: 1px; color: var(--c-ink); animation: var(--animate-blink); }
 

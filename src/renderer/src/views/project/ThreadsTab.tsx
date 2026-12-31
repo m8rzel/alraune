@@ -53,6 +53,8 @@ function ThreadRow({ thread: th, decision, rowRef, onAnswered }: { thread: Threa
     { label: t('Delete'), icon: <Trash2 size={15} />, danger: true, onSelect: () => void confirmDeleteThread(th, s) }
   ]
   const ctx = useContextMenu(items, 200)
+  // Questions show their whole text above the answers: nobody should answer a line that was cut off
+  const asks = !!decision && decision.kind !== 'permission'
   // On another computer: threads are deleted there
   const menu = !project.device
   const shown = menuOpen || ctx.open
@@ -83,13 +85,15 @@ function ThreadRow({ thread: th, decision, rowRef, onAnswered }: { thread: Threa
             </span>
           )}
         </span>
-        <span className="truncate text-[13px] text-[#4A4945]">
-          {th.status === 'failed' ? t('Failed') : th.status === 'stopped' ? t('Stopped') : null}
-          {(th.status === 'failed' || th.status === 'stopped') && (decision?.question ?? step) ? ' · ' : ''}
-          {decision?.question ?? step ?? (th.status === 'queued' ? t('Waiting to start') : '')}
-        </span>
+        {!asks && (
+          <span className="truncate text-[13px] text-[#4A4945]">
+            {th.status === 'failed' ? t('Failed') : th.status === 'stopped' ? t('Stopped') : null}
+            {(th.status === 'failed' || th.status === 'stopped') && (decision?.question ?? step) ? ' · ' : ''}
+            {decision?.question ?? step ?? (th.status === 'queued' ? t('Waiting to start') : '')}
+          </span>
+        )}
         {decision && (
-          <span className="pt-1" onClick={(e) => e.stopPropagation()}>
+          <span className="pt-1" onClick={(e) => (e.target as HTMLElement).closest('button, a') && e.stopPropagation()}>
             <DecisionCard decision={decision} compact onAnswered={onAnswered} />
           </span>
         )}

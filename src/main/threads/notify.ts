@@ -12,6 +12,7 @@ import { fireDueReminders } from './reminders'
 import { PRODUCT_NAME } from '@shared/brand'
 import { getNotifyPrefs } from '../projects/notify-prefs'
 import { plainInline, plainTitle } from '@shared/notice-text'
+import { noticeQuestion } from '@shared/decision-card'
 import { t as tr } from '@shared/i18n'
 
 function focusApp(): void {
@@ -40,7 +41,7 @@ registerStarter('notify', () => {
     const t = d.threadId ? repo.getThread(d.threadId) : null
     const p = repo.getProject(d.projectId)
     const title = t ? tr('“{title}” needs you', { title: plainTitle(t.title) }) : tr('{name}: decision pending', { name: p?.id === INBOX_PROJECT_ID ? tr('No project') : (p?.name ?? PRODUCT_NAME) })
-    notify(title, plainInline(d.question))
+    notify(title, noticeQuestion(d))
   })
   onThreadAttention((a) => {
     const prefs = getNotifyPrefs(a.thread.projectId)

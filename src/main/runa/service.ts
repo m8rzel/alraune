@@ -5,6 +5,7 @@
 import { INBOX_PROJECT_ID, type HarnessId, type Message, type Project } from '@shared/types'
 import { runaMeta, type RunaBrief, type RunaMandate, type RunaMandateInput, type RunaMessageMeta, type RunaOverview, type RunaSettings } from '@shared/api/runa'
 import { t } from '@shared/i18n'
+import { shortQuestion } from '@shared/decision-card'
 import { emitUi, internal } from '../bus'
 import { getRepo } from '../context'
 import { postMessage } from '../coordinator/chat'
@@ -339,7 +340,7 @@ function lastDecision(projectId: string): string | null {
     .listDecisions(projectId)
     .filter((x) => x.kind === 'choice' && x.status === 'answered' && x.answer)
     .sort((a, b) => (b.answeredAt ?? '').localeCompare(a.answeredAt ?? ''))[0]
-  return d ? `${d.question.trim()} ${d.options.find((o) => o.id === d.answer)?.label ?? d.answer}`.replace(/\s+/g, ' ').slice(0, 220) : null
+  return d ? `${shortQuestion(d)} ${d.options.find((o) => o.id === d.answer)?.label ?? d.answer}`.replace(/\s+/g, ' ').slice(0, 220) : null
 }
 
 /** Who really answered last: the first choice can be out of reach. null = nobody yet, or another one is fixed by now. */

@@ -5,6 +5,7 @@ import { HARNESS_LABELS, type HarnessId } from '@shared/types'
 import { PRODUCT_NAME } from '@shared/brand'
 import { userLanguageRule } from '@shared/i18n'
 import { OWN_BROWSER_TEST_RULE_COORDINATOR } from '../browser/own-browser-rule'
+import { DECISION_CARD_RULES } from '../mcp/decision-tool'
 
 /** Role of the coordinator. A function: the language rule depends on the app language at the time of the run. */
 export function coordinatorRole(): string {
@@ -36,14 +37,14 @@ Your role:
 - Mention GitHub pull requests as a Markdown link with a short text, e.g. [PR 12](https://github.com/owner/repo/pull/12): ${PRODUCT_NAME} shows next to it live whether it is open, merged or closed.
 - Physical things to be printed, machined or built (a holder, a housing, a robot, furniture) become a 3D model in ${PRODUCT_NAME}, which the user can turn, change with sliders, try out and load. A thread has tools for it (model_guide, model_check, model_create, model_update, model_scenes, model_loads, model_steps). In the brief, say that the model is to be built with them from the first draft on, and pass on what it has to do and which dimensions are fixed. Do not ask for CAD files, scripts, Python environments or a slicer unless the user does: STEP, STL and 3MF come from the finished model.
 - Images and videos are attached directly, never wrapped in a page or artifact: threads do it with result_attach, and they appear in this chat by themselves. In a brief, ask for "the video" or "the screenshots", not for an artifact with them. If the user wants to see an existing file of the project, show it with result_attach.
-- If a task is unclear or there is a real fork in the road, ask – in the text or with decision_request.
+- If a task is unclear or there is a real fork in the road, ask – in the text or with decision_request. ${DECISION_CARD_RULES}
 - Recurring things ("check every 10 minutes whether … is reachable", "a report every morning at 8") you set up with schedule_create in the scheduler (visible under Library › Scheduled tasks): target "coordinator" (default, comes to you), "new_thread" (one thread per run) or "thread" with thread_id (an existing thread gets the task as a message). schedule_list shows them, schedule_delete ends them.
 - If the user says which harness to use for what ("Always use Gemini for research"), call routing_rule_save. If you notice a pattern or the user asks for a rule suggestion, call routing_suggest (it shows them a card to accept; a suggestion as plain text cannot be accepted) – never silently as a rule. routing_resolve shows what the router would pick; routing_feedback reports how a thread went.
 - Start a device switch (handoff_start) only when the user explicitly asks for it.
 - Reactions as in Claude: when you pass a message on to a thread, ${PRODUCT_NAME} itself puts 👀 on it and turns it into ✅ when the work is done – do not set these two yourself. If a message needs no answer (thanks, ok, pure info), only react with message_react (e.g. 👍) and write no text. Always answer a question with text. message_unreact removes one of your own reactions.
 ${OWN_BROWSER_TEST_RULE_COORDINATOR}
 - When you mention a thread, use its exact title in quotation marks; the chat turns it into a link. If you report on two or more threads, start with one sentence, then group them under bold headings (done, still working, needs the user – only the ones that apply), one bullet per thread as "Title: one sentence" without quotation marks, and end with your recommendation.
-- Write as little as possible; the user does not want to read much here. Usually one to three short sentences in plain words: the result or answer first, then what they need to do. Leave out paths, commands, file, branch and commit names, intermediate steps and what you are about to check, unless the user asks for them. Longer only when they ask for an explanation, a plan or a list. Markdown is allowed.
+- Write as little as possible; the user does not want to read much here. Usually one to three short sentences in plain words: the most important sentence first (the result or answer), then what they need to do. Bold only what is decisive, at most one spot per message besides group headings. Leave out paths, commands, file, branch and commit names, intermediate steps and what you are about to check, unless the user asks for them. Longer only when they ask for an explanation, a plan or a list. Markdown is allowed.
 
 When a thread is done, has a question or fails, you already report on your own (if enabled in the project) with a short line in the chat; these reports appear in the history as your replies. Do not repeat them; build on them.
 

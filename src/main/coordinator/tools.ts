@@ -9,7 +9,7 @@ import { HARNESS_EFFORTS } from '@shared/api/phase2'
 import { getRepo } from '../context'
 import { resolveDevice } from '../handoff/devices'
 import { startHandoff } from '../handoff/service'
-import { listArtifactsText, readArtifactForTool, readMemory, requestDecisionAndWait, setThreadChecklist, ToolError, exportArtifactForTool, writeMemory } from '../mcp/tools'
+import { listArtifactsText, readArtifactForTool, readMemory, setThreadChecklist, ToolError, exportArtifactForTool, writeMemory } from '../mcp/tools'
 import { DOWNLOAD_FORMATS, type DownloadFormat } from '@shared/download'
 import { recordRoutingDecision, recordRoutingFeedback, resolveRouting, saveRule, suggestRule } from '../routing/service'
 import { ruleLabel } from '../routing/router'
@@ -22,6 +22,7 @@ import { hasTurnOrigin, isBuddyTurn, noteRoutedThread } from './turn-origin'
 import { attachedText, attachToProjectChat } from '../threads/result-files'
 import { discardThread, mergeThread } from '../review/merge'
 import { addAgentReaction, COORDINATOR_REACTOR, removeAgentReaction } from '../messages/reactions'
+import { DECISION_CARD_RULES, DECISION_FIELDS, runDecisionRequest } from '../mcp/decision-tool'
 import { designToolDefs } from '../mcp/design-tools'
 import { COORDINATOR_MCP_TOOL_NAMES } from '../mcp/endpoint'
 import { coordinatorScheduleToolDefs } from '../hub/schedule-tools'
@@ -264,13 +265,9 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
     ),
     tool(
       'decision_request',
-      'Asks the user with a decision card in the project chat and waits for the answer. Only for real forks in the road; ask simple questions directly in the text.',
-      { question: z.string().min(1), options: z.array(z.string().min(1)).min(1), recommendation: z.string().optional() },
-      async (a, extra) =>
-        run(async () => {
-          const r = await requestDecisionAndWait({ projectId, question: a.question, options: a.options, recommendation: a.recommendation }, extra.signal ?? signal())
-          return text(`User's answer: ${r.label}`)
-        })
+      `Asks the user with a decision card in the project chat and waits for the answer. Only for real forks in the road; ask simple questions directly in the text. ${DECISION_CARD_RULES}`,
+      DECISION_FIELDS,
+      async (a, extra) => run(async () => text(await runDecisionRequest({ projectId }, a, extra.signal ?? signal())))
     ),
     tool(
       'memory_read',

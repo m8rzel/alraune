@@ -60,6 +60,19 @@ mobile/                    iPhone and Android app (Expo, expo-router), its own p
                            contract mobile/src/api/contract.ts, README there
 ```
 
+## Question cards
+
+`Decision.kind: 'choice'` is drawn by `components/DecisionCard.tsx` and `DecisionText.tsx`. The tool `decision_request`
+(`main/mcp/decision-tool.ts`, the same for threads and the coordinator) takes `question`, `explanation` and `background`; they are
+stored in `meta.ask` (`shared/decision-card.ts`). `Decision.question` and the chat message hold the whole text in plain words for the phone,
+older versions, the desk buddy's checks and the history.
+
+- With parts: question in bold, explanation calm, background behind "More". Background that mentions costs or loss is always open.
+- With only one text (older cards and calls): normal type, bold only where the agent marked it.
+- A recommendation that is one of the answers only sets `options[].recommended`; any other text goes to the explanation. The
+  field `recommendation` stays empty, because the phone app preselects it as the answer.
+- Too long: the tool returns a hint once instead of a card, the next call is always shown. Nothing is cut.
+
 ## Permission cards
 
 `Decision.kind: 'permission'` is drawn by `components/PermissionCard.tsx`: short question, exact target, buttons; once
