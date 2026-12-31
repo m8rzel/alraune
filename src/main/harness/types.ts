@@ -27,6 +27,8 @@ export interface HarnessRunInput {
   prompt: string
   /** Additional system context: project instructions, goal, memory, routing reasoning. */
   systemContext: string
+  /** Short rules that also go along when resuming, for harnesses that only get systemContext at the start of a session (Codex, Gemini). */
+  resumeContext?: string
   model?: string | null
   effort?: string | null
   /** Resume the previous session (e.g. claude --resume). */

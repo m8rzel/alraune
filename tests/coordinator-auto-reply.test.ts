@@ -304,9 +304,19 @@ describe('Own feedback in the project chat (stub adapter)', () => {
     expect(autoMessages(p.id)).toHaveLength(1)
   })
 
+  it('a single update keeps the full text of the notice it covers', async () => {
+    const p = project()
+    const long = `Das Logo steht. ${'Es gibt mehrere Varianten zur Auswahl. '.repeat(10)}\n\nTechnik: 3 Dateien.`
+    claude.scripts.push(finishScript(long), finishScript('Das Logo steht in drei Varianten.'))
+    const a = await startThread({ projectId: p.id, title: 'Logo', prompt: 'x', harness: 'claude-code', startedBy: 'coordinator' })
+    await waitForThreadIdle(a.id)
+    await until(() => autoMessages(p.id).length > 0)
+    expect(autoMessages(p.id)[0]).toMatchObject({ content: 'Das Logo steht in drei Varianten.', meta: { details: long } })
+  })
+
   it('several threads → grouped update by real status; the notices it contains are covered, plain titles in the text', async () => {
     const p = project()
-    claude.scripts.push(finishScript('Logo in drei Varianten angelegt. Mehr Details.'), [{ type: 'error', message: 'Modul fehlt' }, { type: 'exit', code: 1 }])
+    claude.scripts.push(finishScript('Logo in drei Varianten angelegt. Mehr Details.\n\nTechnik: 3 Dateien.'), [{ type: 'error', message: 'Modul fehlt' }, { type: 'exit', code: 1 }])
     claude.scripts.push(finishScript('```json\n{"intro":"Das Logo steht, der Build hakt.","updates":[{"event":2,"text":"Es fehlt ein Modul."}],"recommendation":"Ich würde das Modul nachinstallieren."}\n```'))
     const a = await startThread({ projectId: p.id, title: 'Logo', prompt: 'x', harness: 'claude-code', startedBy: 'coordinator' })
     await waitForThreadIdle(a.id)
@@ -324,6 +334,7 @@ describe('Own feedback in the project chat (stub adapter)', () => {
     expect(m.meta).toMatchObject({ digest: true, threadIds: [a.id, b.id, c.id] })
     const all = getRepo().listMessages(p.id, null)
     expect(m.meta.covers).toHaveLength(2)
+    expect(m.meta.details).toMatch(/^\*\*Logo\*\*[\s\S]*Technik: 3 Dateien\.$/)
     expect(withoutCoveredNotices(all).filter((x) => x.role === 'thread')).toHaveLength(0)
     expect(all.filter((x) => x.role === 'thread')).toHaveLength(2)
   })

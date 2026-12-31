@@ -5,7 +5,7 @@ import type { RunaMandate } from '@shared/api/runa'
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { getRepo } from '../context'
-import { buildCoordinatorHistory } from '../coordinator/coordinator'
+import { buildCoordinatorHistory, coordinatorView } from '../coordinator/coordinator'
 import { threadDiff, threadFileDiff } from '../review/diff'
 import { buildProjectContext } from '../services/memory'
 import { readGoal } from './goal'
@@ -82,7 +82,7 @@ export async function lookMaterial(project: Project, mandate: RunaMandate | null
     mandate,
     goal: readGoal(project.id).goal,
     context: buildProjectContext(project.id, { maxChars: 12_000 }),
-    chat: buildCoordinatorHistory(repo.listMessages(project.id, null, 200), 6000),
+    chat: buildCoordinatorHistory(coordinatorView(repo.listMessages(project.id, null, 200)), 6000),
     threads: threads.map((x) => ({ title: x.title, status: x.status, step: x.stepText })),
     work: thread ? { title: thread.title, summary: summary.trim().slice(0, 4000), folder: thread.worktreePath && existsSync(thread.worktreePath) ? thread.worktreePath : null, diff: await changesOf(thread.id) } : null
   }

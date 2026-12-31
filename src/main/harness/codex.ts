@@ -347,7 +347,7 @@ export class CodexAdapter implements HarnessAdapter {
     const names = codexMcpNames(input, perms)
     const parser = new CodexJsonParser(input.account?.id, names)
     // Also when resuming: the chat so far may know the servers under other names (earlier run, other account or location)
-    const context = [input.resumeSessionId ? '' : input.systemContext, codexMcpNamesNote(names)].filter((s) => s.trim()).join('\n\n')
+    const context = [input.resumeSessionId ? (input.resumeContext ?? '') : input.systemContext, codexMcpNamesNote(names)].filter((s) => s.trim()).join('\n\n')
     return spawnJsonlRun({
       label: 'Codex',
       cmd: this.bin() ?? 'codex',

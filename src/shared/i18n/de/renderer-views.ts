@@ -1,5 +1,6 @@
 // German catalog for this area (English source → German). Keep keys unique across catalogs where possible.
 export default {
+  'Technical details': 'Technische Details',
   'Your library': 'Deine Bibliothek',
   'Version {v} already matches the current state – nothing created': 'Version {v} entspricht schon dem aktuellen Stand – nichts angelegt',
   'Version {v} restored – saved as new version {next}': 'Version {v} wiederhergestellt – als neue Version {next} gespeichert',

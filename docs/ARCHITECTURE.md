@@ -73,6 +73,19 @@ older versions, the desk buddy's checks and the history.
   field `recommendation` stays empty, because the phone app preselects it as the answer.
 - Too long: the tool returns a hint once instead of a card, the next call is always shown. Nothing is cut.
 
+## Long thread texts in the project chat
+
+A message shows its short version (`content`, also for the phone and older versions); the rest is in `meta.details`.
+
+- `message_coordinator` takes `summary` (user) and `text` (coordinator). Such a note has no `meta.status`; that tells it from done and error
+  notices. The coordinator always gets both (`coordinatorView`).
+- Once the thread has reported a result, its earlier notes move into one line "Technical details" below it (`foldThreadNotes`,
+  `shared/thread-result.ts`). They stay in the chat if marked `important`, if they ask something, or if the run failed. Display only.
+- Done and error notices: rest behind "More". `foldText` keeps questions and urgent sentences visible.
+- `meta.details` stays on this computer: sync only passes on the fields in `META_KEYS` (`main/sync/records.ts`), other devices and people
+  get the short version.
+- Codex and Gemini get `systemContext` only at the start of a session; the writing rules go along on resume as `resumeContext`.
+
 ## Permission cards
 
 `Decision.kind: 'permission'` is drawn by `components/PermissionCard.tsx`: short question, exact target, buttons; once
@@ -812,7 +825,7 @@ events (`thread.finished`, `onDecisionCreated`), never by `onCoordinatorNote` â€
 - **One result, one message:** a message about a single thread also covers that thread's notice (`meta.covers`) and shows the
   question about its changes itself (`ApplyQuestion`). If it cannot (the user wrote in the meantime, the thread is working
   again), it is dropped and the notice stays.
-- **Short:** notices only carry the first paragraph of the thread's result (`briefResult`); the thread rules ask for one or
+- **Short:** notices show the first paragraph of the thread's result, the rest is folded away (`foldText`); the thread rules ask for one or
   two plain sentences there and details below. The coordinator leaves paths, commands and intermediate steps to the thread.
 - **Thread titles as links** (`shared/thread-links.ts`): stored text contains the plain title; the project chat turns
   titles in coordinator text into links with a symbol. Short one-word titles only in quotation marks or at the start of a line.

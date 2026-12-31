@@ -25,7 +25,7 @@ import { plainInline, plainTitle } from '@shared/notice-text'
 import { shortQuestion } from '@shared/decision-card'
 import { stripArtifactLinks } from '@shared/artifact-links'
 import { composeDigest, parseDigestWords, type DigestItem, type DigestWords } from '@shared/thread-digest'
-import { briefResult, latestThreadNotices, threadResultState } from '@shared/thread-result'
+import { briefResult, detailsOf, latestThreadNotices, threadResultState } from '@shared/thread-result'
 import { firstSentence } from '@shared/thread-routing'
 import { internal } from '../bus'
 import { getCtx, getRepo } from '../context'
@@ -420,11 +420,19 @@ export async function runAutoReply(projectId: string, events: AutoEvent[]): Prom
   // the meantime, the thread is working again), the notice is enough.
   const single = grouped ? null : coverSingle(projectId, events[0], startedAt)
   if (single === 'skip') return false
+  const reply = briefResult(text, 400)
+  // The covered notices disappear from the chat, their details stay one click away
+  const covered = (digest ? (digest.meta.covers as string[]) : single ? [single] : []).flatMap((id) => {
+    const notice = repo.getMessage(id)
+    const rest = notice && detailsOf(notice)
+    return rest ? [grouped ? `**${plainTitle(String(notice.meta.threadTitle ?? ''))}**\n\n${rest}` : rest] : []
+  })
+  const details = [...(grouped || reply === text ? [] : [text]), ...covered].join('\n\n')
   postMessage({
     projectId,
     role: 'coordinator',
-    content: digest ? digest.content : grouped ? clip(text, 1500) : briefResult(text, 400),
-    meta: { auto: true, harness, ...(single ? { covers: [single] } : {}), ...(digest ? digest.meta : { threadIds: threads.map((t) => t.id), threadTitles: threads.map((t) => plainTitle(t.title)) }) }
+    content: digest ? digest.content : grouped ? clip(text, 1500) : reply,
+    meta: { auto: true, harness, ...(details ? { details } : {}), ...(single ? { covers: [single] } : {}), ...(digest ? digest.meta : { threadIds: threads.map((t) => t.id), threadTitles: threads.map((t) => plainTitle(t.title)) }) }
   })
   repo.addEvent('coordinator.auto', { events: events.length, harness, model: input.model, effort: input.effort, costUsd: res?.costUsd, inputTokens: res?.inputTokens, outputTokens: res?.outputTokens }, projectId)
   return true

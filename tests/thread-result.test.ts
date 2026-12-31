@@ -21,7 +21,7 @@ describe('done message in the project chat', () => {
   })
 
   it('only the latest message per thread', () => {
-    const m = (id: string, threadId: string, role = 'thread') => ({ id, role, kind: 'text', threadId: null, meta: { threadId } }) as unknown as Message
+    const m = (id: string, threadId: string, role = 'thread') => ({ id, role, kind: 'text', threadId: null, meta: { threadId, status: 'review' } }) as unknown as Message
     expect([...latestThreadNotices([m('1', 'a'), m('2', 'b'), m('3', 'a'), m('4', 'b', 'coordinator')])].sort()).toEqual(['2', '3'])
   })
 })

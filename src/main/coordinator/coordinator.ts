@@ -4,6 +4,7 @@
 //
 // Harness switch: the project chat stays. If there already was a session with the new harness, it is resumed
 // (with a summary of what has happened since); otherwise a new session starts with the history as handover.
+import { isThreadNote, wholeText } from '@shared/thread-result'
 import { connectorAccountsNote } from '@shared/connector-accounts'
 import { neutralizeForeign } from '../sync/authorship'
 import { createHash } from 'node:crypto'
@@ -392,13 +393,19 @@ interface TurnPlan {
 
 const toolsSigKey = (projectId: string, harness: HarnessId) => `coordinator.toolsSig.${projectId}.${harness}`
 
+/**
+ * Project chat as the coordinator gets it: what threads wrote to it in full (the user only sees the short version).
+ * Expanded before the marking of foreign messages, so that details of other people are marked and cleaned as well.
+ */
+export const coordinatorView = (messages: Message[], me?: string | null): Message[] => neutralizeForeign(messages.map((m) => (isThreadNote(m) ? { ...m, content: wholeText(m) } : m)), me)
+
 /** How does the turn start with this harness: resume the session (possibly with summary) or fresh with handover? */
 function planTurn(projectId: string, harness: HarnessId, pending: string[]): TurnPlan {
   const repo = getRepo()
   const sessions = loadSessions(projectId)
   const last = repo.getSetting<HarnessId | null>(lastHarnessKey(projectId), null)
   // The messages just sent are the task itself, not part of the history (remove the most recent matching ones)
-  const history = neutralizeForeign(repo.listMessages(projectId, null, 100_000))
+  const history = coordinatorView(repo.listMessages(projectId, null, 100_000))
   const open = [...pending]
   for (let i = history.length - 1; i >= 0 && open.length; i--) {
     const m = history[i]

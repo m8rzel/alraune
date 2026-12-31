@@ -44,7 +44,7 @@ import { buildProjectContext } from '../services/memory'
 import { emitThreadAttention } from './events'
 import { rememberInterruption, takeInterruption, wasInterrupted } from './interruption'
 import { clearCrashResumes, dropAutoResume, dropFromNotice, forgetRun, leftoverGone, noteRun, noteRunProcess, noteSpawn } from './run-record'
-import { briefResult } from '@shared/thread-result'
+import { briefResult, foldText } from '@shared/thread-result'
 import { failedHead, finishedHead, plainInline } from '@shared/notice-text'
 import { existsSync, rmdirSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -302,9 +302,10 @@ const MID_RUN_RULE = `- If a message arrives while you are working, it usually c
   adjust the checklist and what you have already done if it no longer fits, and finish the rest of the task as well. Drop the previous
   task only if the message says so. Your final summary covers the task including the change.`
 
-/** Everything the user reads from a thread, in passing: updates in between and the result at the end. */
+/** Everything the user reads from a thread, in passing: updates in between and the result at the end. Also goes along when a session is resumed (resumeContext). */
 const SUMMARY_RULE = `- Write updates in between only when there is something the user should know, in one or two short sentences. In every message the most important sentence comes first, in plain words; bold only what is decisive (the result, something the user has to do), at most one or two spots.
-- End your work with a short summary. Its first paragraph is shown to the user in the project chat: one or two short sentences in plain words with the result first and, if there is anything, what they need to do – no paths, commands, file or branch names and no intermediate steps. Details, only if they matter, go in a second paragraph (at most 5 short sentences); that one is only shown in the thread.`
+- Write for people, not as a log: short paragraphs, no wall of text, no branch names, commit hashes or tool names unless the user needs them to act. This also applies to message_coordinator: summary is for the user, technical details go in text.
+- End your work with a short summary. Its first paragraph is shown to the user in the project chat: one or two short sentences in plain words with the result first and, if there is anything, what they need to do – no paths, commands, file or branch names and no intermediate steps. Details, only if they matter, go in a second paragraph (at most 5 short sentences); in the project chat that one is folded away.`
 
 /** Rules for a thread with the leitstand tools. A function: the language rule depends on the app language at the time of the run. */
 function threadRules(projectId: string): string {
@@ -555,6 +556,7 @@ function runInput(t: Thread, location: WorkLocation, opts: RunOptions, resumeSes
     // Claude Code loads skills itself (--add-dir); the others get the overview with paths
     systemContext: t.harness === 'claude-code' || !skills.length ? base : `${base}\n\n${skillsContextNote(skills)}`,
     skills,
+    resumeContext: SUMMARY_RULE,
     ...(t.harness === 'claude-code' && local ? { plugins: plugins.map((p) => ({ id: p.id, dir: p.dir })), managedPlugins: managedPluginIds() } : {}),
     model: t.model,
     effort: t.effort,
@@ -1242,16 +1244,17 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
     stepText: failed ? (limitHit ? tr('Limit reached') : firstLine(stripArtifactLinks(summary)).slice(0, 160) || tr('Run failed')) : direct ? tr('Done', undefined, 'finished') : untouched ? tr('Done – nothing changed') : tr('Done – ready for review'),
     unread: true
   })
+  const { brief, details } = foldText(summary)
   addMsg({
     projectId: t.projectId,
     threadId: null,
     role: 'thread',
     kind: 'text',
     // Quiet sentence: title as plain text in quotes, no bold in the middle of a sentence (shared/notice-text.ts)
-    content: failed ? `${failedHead(t.title)} ${briefResult(summary)}` : `${finishedHead(t.title)}\n\n${briefResult(summary)}`,
-    meta: { threadId: t.id, threadTitle: t.title, status: done.status, harness: t.harness }
+    content: failed ? `${failedHead(t.title)} ${brief}` : `${finishedHead(t.title)}\n\n${brief}`,
+    meta: { threadId: t.id, threadTitle: t.title, status: done.status, harness: t.harness, ...(details ? { details: failed ? `${failedHead(t.title)} ${details}` : details } : {}) }
   })
-  emitThreadAttention({ kind: failed ? 'failed' : 'finished', thread: done, text: firstLine(stripArtifactLinks(summary)) || (failed ? 'Fehlgeschlagen' : 'Fertig') })
+  emitThreadAttention({ kind: failed ? 'failed' : 'finished', thread: done, text: briefResult(stripArtifactLinks(summary), 200) || (failed ? 'Fehlgeschlagen' : 'Fertig') })
   emitFinished(done, done.status, summary)
 }
 

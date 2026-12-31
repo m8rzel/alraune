@@ -178,12 +178,18 @@ describe('Leitstand MCP server', () => {
     setProjectLevel(projectId, null)
   })
 
-  it('message_coordinator writes into the project chat and informs the coordinator', async () => {
+  it('message_coordinator shows the user the summary and gives the coordinator everything', async () => {
     const c = await connect()
-    await c.callTool({ name: 'message_coordinator', arguments: { text: 'Fix ist drin, Tests grün.' } })
-    const m = getRepo().listMessages(projectId, null).find((x) => x.content === 'Fix ist drin, Tests grün.')!
-    expect(m).toMatchObject({ role: 'thread', threadId: null, meta: { threadId, threadTitle: 'Login reparieren' } })
-    expect(peekCoordinatorNotes(projectId).some((n) => n.includes('Fix ist drin'))).toBe(true)
+    await c.callTool({ name: 'message_coordinator', arguments: { summary: 'Die Anmeldung geht wieder.', text: 'HEAD 6d9dd9c, 68 Tests grün.', important: true } })
+    const m = getRepo().listMessages(projectId, null).find((x) => x.content === 'Die Anmeldung geht wieder.')!
+    expect(m).toMatchObject({ role: 'thread', threadId: null, meta: { threadId, threadTitle: 'Login reparieren', details: 'HEAD 6d9dd9c, 68 Tests grün.', important: true } })
+    expect(peekCoordinatorNotes(projectId).some((n) => n.includes('geht wieder') && n.includes('HEAD 6d9dd9c'))).toBe(true)
+    // Without a short version nothing raw reaches the chat, the agent is told what is missing
+    const count = getRepo().listMessages(projectId, null).length
+    const r = await c.callTool({ name: 'message_coordinator', arguments: { text: 'Nur Technik.' } })
+    expect(r.isError).toBe(true)
+    expect(textOf(r)).toContain('summary')
+    expect(getRepo().listMessages(projectId, null)).toHaveLength(count)
     await c.close()
   })
 

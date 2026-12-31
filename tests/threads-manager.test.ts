@@ -98,6 +98,19 @@ afterEach(() => {
 })
 
 describe('ThreadManager', () => {
+  it('a long result: short in the project chat and in the notification, the whole text in the details', async () => {
+    const p = getRepo().createProject({ name: 'Lang', path: gitProject() })
+    const long = `Die Startseite lädt jetzt doppelt so schnell. ${'Dafür wurde vieles umgebaut und geprüft. '.repeat(12)}\n\nTechnik: 68 Tests.`
+    claude.scripts.push([{ type: 'text', text: long }, { type: 'result', text: long }, { type: 'exit', code: 0 }])
+    const t = await startThread({ projectId: p.id, title: 'Tempo', prompt: 'x', harness: 'claude-code', startedBy: 'user' })
+    await waitForThreadIdle(t.id)
+    const m = getRepo().listMessages(p.id, null).find((x) => x.role === 'thread' && x.meta.threadId === t.id)!
+    expect(m.content.length).toBeLessThan(330)
+    expect(m.meta.details).toBe(long)
+    expect(attention.at(-1)!.text).toMatch(/^Die Startseite lädt jetzt doppelt so schnell\..*geprüft\.$/)
+    expect(attention.at(-1)!.text.length).toBeLessThanOrEqual(200)
+  })
+
   it('starts: routing status line, worktree, events → messages, checklist, status review, summary in the project chat', async () => {
     const repo = getRepo()
     const p = repo.createProject({ name: 'Demo', path: gitProject() })
@@ -199,6 +212,7 @@ describe('ThreadManager', () => {
     await waitForThreadIdle(t.id)
     expect(claude.inputs).toHaveLength(2)
     expect(claude.inputs[1]).toMatchObject({ prompt: 'und weiter', resumeSessionId: 'sess-a' })
+    expect(claude.inputs[1].resumeContext).toMatch(/Write for people[\s\S]*no branch names, commit hashes or tool names/)
     // works directly in the project folder: nothing to apply, so it does not wait for a review
     expect(repo.getThread(t.id)).toMatchObject({ status: 'done', stepText: 'Fertig', unread: true })
     // coordinator start: no thread_card, but summary

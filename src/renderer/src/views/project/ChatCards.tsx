@@ -20,6 +20,8 @@ import { act, invoke, run } from '../../lib/api'
 import { useStore } from '../../lib/store'
 import { toast } from '../../lib/toast'
 import { useProjectData } from './ProjectData'
+import { detailsOf, isThreadNote, wholeText } from '@shared/thread-result'
+import { FoldedText, TechnicalDetails, ThreadNote } from './FoldedText'
 import { ApplyQuestion, ThreadResult } from './ThreadResult'
 import { ArtifactCard } from './ArtifactCard'
 import { ResultFilesBlock } from '../../components/ResultFiles'
@@ -66,6 +68,7 @@ export function ChatMessage({
   streaming,
   locked = false,
   latestNotice = false,
+  notes,
   onEdit,
   onRetry,
   onReply
@@ -75,6 +78,8 @@ export function ChatMessage({
   locked?: boolean
   /** Latest completion message of its thread (only it asks about merging). */
   latestNotice?: boolean
+  /** What the thread wrote to the coordinator before this result, folded away below it. */
+  notes?: Message[]
   onEdit?: (text: string, tags: MessageTag[]) => void
   onRetry?: () => void
   /** Reply: quote into the input field. */
@@ -119,6 +124,9 @@ export function ChatMessage({
   // Completion/error message of a thread in the project chat
   const notice = m.role === 'thread' && m.kind === 'text' && m.threadId === null && !!str(m.meta.threadId)
   const runa = m.role === 'coordinator' && m.kind === 'text' ? runaMeta(m.meta) : null
+  // A coordinator message in place of the thread's notice: the thread's own words and its notes share one folded line
+  const covers = m.role === 'coordinator' && Array.isArray(m.meta.covers)
+  const technical = [covers ? detailsOf(m) : null, ...(notes ?? []).map((n) => (m.meta.digest === true ? `**${displayTitle(str(n.meta.threadTitle) ?? 'Thread')}**\n\n${wholeText(n)}` : wholeText(n)))].filter((x): x is string => !!x)
   let body: React.ReactNode
   switch (m.kind) {
     case 'thread_card':
@@ -173,7 +181,7 @@ export function ChatMessage({
       break
     default:
       // Completion/error notes of older runs had the title in bold mid-sentence – display it plainly
-      body = runa ? <RunaMessage m={m} meta={runa} locked={locked} /> : <Markdown text={notice ? calmNotice(m.content) : m.role === 'coordinator' ? hideInternalIds(m.content) : m.content} className={streaming ? 'caret' : undefined} linkTitles={m.role !== 'user' && !streaming} threads={threadRefs} />
+      body = runa ? <RunaMessage m={m} meta={runa} locked={locked} /> : isThreadNote(m) ? <ThreadNote m={m} /> : !streaming && !covers && detailsOf(m) ? <FoldedText text={notice ? calmNotice(m.content) : m.content} details={detailsOf(m)} threads={threadRefs} /> : <Markdown text={notice ? calmNotice(m.content) : m.role === 'coordinator' ? hideInternalIds(m.content) : m.content} className={streaming ? 'caret' : undefined} linkTitles={m.role !== 'user' && !streaming} threads={threadRefs} />
   }
   // Completion message of a thread (review ready): short summary and question as normal text
   if (m.role === 'thread' && m.kind === 'text' && m.threadId === null && str(m.meta.threadId) && (m.meta.status === 'review' || m.meta.status === 'done')) body = <ThreadResult m={m} latest={latestNotice} />
@@ -188,20 +196,21 @@ export function ChatMessage({
       {m.role === 'coordinator' && m.meta.digest !== true && Array.isArray(m.meta.covers) && Array.isArray(m.meta.threadIds) && (
         <ApplyQuestion threadId={str(m.meta.threadIds[0]) ?? ''} at={m.createdAt} latest={latestNotice} />
       )}
+      {technical.length > 0 && <TechnicalDetails texts={technical} />}
     </div>
   )
   if (m.kind === 'text' && !streaming && m.content)
     return (
       <MessageShell
         m={m}
-        text={m.content}
+        text={wholeText(m)}
         align="start"
         markdown
         locked={locked}
         onRetry={runa ? undefined : onRetry}
         onReply={onReply ? () => onReply(quoteFor(m.content)) : undefined}
         onContinue={async () => {
-          const t = await continueInNewThread(project.id, m.content)
+          const t = await continueInNewThread(project.id, wholeText(m))
           if (t) store.openThread(project.id, t.id, t.title)
         }}
       >

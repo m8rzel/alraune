@@ -191,12 +191,21 @@ export function buildThreadMcpServer(scope: McpScope): McpServer {
   server.registerTool(
     MCP_TOOL_NAMES.messageCoordinator,
     {
-      description: 'Sends a short message to the coordinator in the project chat (e.g. progress, a question for other threads, a result). The most important sentence first, at most two or three sentences.',
-      inputSchema: { text: z.string().min(1) }
+      description:
+        'Tells the coordinator something during your work (e.g. a question for other threads, an obstacle, an interim result). The user sees only summary; text is for the coordinator and stays folded away. Not needed for the final result: your last reply reaches the coordinator anyway. If you need an answer from the user, use decision_request.',
+      inputSchema: {
+        summary: z
+          .string()
+          .trim()
+          .min(1)
+          .describe('For the user: one or two short sentences in plain words, the most important first. No branch, commit, file, command or tool names unless the user needs them to act.'),
+        text: z.string().optional().describe('For the coordinator only: technical details it needs, in short paragraphs. Never a question or request to the user, they do not see it. Leave out if summary says it all.'),
+        important: z.boolean().optional().describe('true only if the user has to act or must not miss this; then it stays visible even after you have finished.')
+      }
     },
-    async ({ text: t }) =>
+    async (note) =>
       run(() => {
-        messageCoordinator(scope.projectId, needThread(), t)
+        messageCoordinator(scope.projectId, needThread(), note)
         return text('Message sent to the coordinator.')
       })
   )

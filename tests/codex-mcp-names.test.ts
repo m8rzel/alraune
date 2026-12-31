@@ -192,6 +192,9 @@ echo '{"type":"turn.completed"}'
     // Without renaming the resumed task stays as it is
     for await (const e of new CodexAdapter({ binary: bin }).start(input({ resumeSessionId: 'sid', extraMcp: [] })).events) void e
     expect(readFileSync(join(root, 'stdin'), 'utf8')).toBe('Auftrag')
+    // Short writing rules also reach a resumed session, the full context does not
+    for await (const e of new CodexAdapter({ binary: bin }).start(input({ resumeSessionId: 'sid', extraMcp: [], resumeContext: 'Kurz schreiben' })).events) void e
+    expect(readFileSync(join(root, 'stdin'), 'utf8')).toMatch(/^<leitstand-context>\nKurz schreiben\n<\/leitstand-context>\n\nAuftrag$/)
   })
 })
 

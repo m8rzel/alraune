@@ -3,24 +3,25 @@
 // replies in the chat, the coordinator merges or discards (thread_merge/thread_discard). File list, costs and
 // buttons are in the thread itself.
 import type { Message } from '@shared/types'
-import { Markdown } from '../../components/Markdown'
 import { useApi } from '../../lib/api'
 import { relTime } from '../../lib/format'
 import { useStore } from '../../lib/store'
 import { useProjectData } from './ProjectData'
+import { FoldedText } from './FoldedText'
 import { requestThreadTab } from './ThreadChanges'
 import { calmNotice, stripFinishedHead } from '@shared/notice-text'
-import { briefResult, threadResultState } from '@shared/thread-result'
+import { detailsOf, foldText, threadResultState } from '@shared/thread-result'
 import { PullRequestLink } from '../../components/PullRequestLink'
 import { parsePullRequestUrl } from '@shared/pull-requests'
 import { t } from '@shared/i18n'
 
 /** Text of a completion message without the head line (the title is already above it); longer older ones are shortened. */
 export function ThreadResult({ m, latest }: { m: Message; latest: boolean }) {
-  const body = briefResult(stripFinishedHead(m.content))
+  const stored = detailsOf(m)
+  const { brief, details } = stored ? { brief: stripFinishedHead(m.content), details: stored } : foldText(stripFinishedHead(m.content))
   return (
     <div className="flex flex-col gap-2.5" data-testid="thread-result">
-      <Markdown text={body || calmNotice(m.content)} linkTitles />
+      <FoldedText text={brief || calmNotice(m.content)} details={details} />
       <ApplyQuestion threadId={typeof m.meta.threadId === 'string' ? m.meta.threadId : ''} at={m.createdAt} latest={latest} />
     </div>
   )

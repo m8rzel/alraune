@@ -4,6 +4,7 @@ import type { DownloadFormat } from '@shared/download'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Artifact, ChecklistItem, ChecklistState, Decision, DecisionKind, DecisionOption, MemoryDoc, Message } from '@shared/types'
+import { foldText } from '@shared/thread-result'
 import { emitUi } from '../bus'
 import { getCtx, getRepo } from '../context'
 import { postMessage, pushCoordinatorNote } from '../coordinator/chat'
@@ -420,13 +421,25 @@ async function askPermissionCard(
 }
 
 // ---------- Message to the coordinator ----------
-export function messageCoordinator(projectId: string, threadId: string, text: string): void {
+export function messageCoordinator(projectId: string, threadId: string, note: { summary: string; text?: string; important?: boolean }): void {
   if (projectId === INBOX_PROJECT_ID) throw new Error('This chat belongs to no project and has no coordinator. Reply directly in the chat.')
   const repo = getRepo()
   const thread = repo.getThread(threadId)
   const title = thread?.title ?? threadId
-  postMessage({ projectId, threadId: null, role: 'thread', kind: 'text', content: text, meta: { threadId, threadTitle: title } })
-  pushCoordinatorNote(projectId, `Message from thread "${title}" (${threadId}): ${text}`)
+  const text = note.text?.trim()
+  const whole = text && text !== note.summary.trim() ? `${note.summary.trim()}\n\n${text}` : note.summary.trim()
+  // The user reads the short version, the coordinator gets everything
+  const { brief, details } = foldText(note.summary)
+  const folded = details ? whole : whole === brief ? null : text
+  postMessage({
+    projectId,
+    threadId: null,
+    role: 'thread',
+    kind: 'text',
+    content: brief,
+    meta: { threadId, threadTitle: title, ...(folded ? { details: folded } : {}), ...(note.important ? { important: true } : {}) }
+  })
+  pushCoordinatorNote(projectId, `Message from thread "${title}" (${threadId}): ${whole}`)
 }
 
 // ---------- Artifacts ----------

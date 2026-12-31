@@ -26,7 +26,7 @@ import { changedFileOf, extractVersion, findBinary, promptWithContext, runQuiet,
 import { t as tr } from '@shared/i18n'
 
 export function buildGeminiArgs(input: HarnessRunInput, perms?: ProjectPermissions | null, policyPath?: string): string[] {
-  const prompt = promptWithContext(input.prompt, input.systemContext, !!input.resumeSessionId)
+  const prompt = promptWithContext(input.prompt, input.resumeSessionId ? (input.resumeContext ?? '') : input.systemContext, false)
   // Coordinator: approval mode "default" – in background mode Gemini then rejects everything that would need
   // confirmation (writing, shell); reading and the trusted Leitstand tools run.
   // Level "Frei": yolo (everything without asking); otherwise auto_edit (file changes automatic, shell only approved)

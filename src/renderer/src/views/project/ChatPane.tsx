@@ -13,7 +13,7 @@ import { reloadsProjectChat } from './chatReload'
 import { useStickToBottom } from '../../lib/stickToBottom'
 import { useStore } from '../../lib/store'
 import { dayLabel } from '../../lib/format'
-import { latestThreadNotices } from '@shared/thread-result'
+import { foldThreadNotes, latestThreadNotices } from '@shared/thread-result'
 import { RunaBadge } from '../../components/runa/RunaFigure'
 import { useRuna } from '../../components/runa/runaState'
 import { ChatMessage } from './ChatCards'
@@ -111,7 +111,10 @@ export function ChatPane() {
   }, [chat.data, pending, live, pid])
 
   // Notices that a grouped update contains are hidden – but they still count as the latest one, so no older one asks again
-  const messages = useMemo(() => withoutCoveredNotices(allMessages), [allMessages])
+  const { messages, notes } = useMemo(() => {
+    const folded = foldThreadNotes(allMessages)
+    return { messages: withoutCoveredNotices(folded.messages), notes: folded.notes }
+  }, [allMessages])
   const latestNotices = useMemo(() => latestThreadNotices(allMessages), [allMessages])
 
   // remember as read
@@ -191,6 +194,7 @@ export function ChatPane() {
                       m={live[m.id] !== undefined ? { ...m, content: live[m.id] } : m}
                       streaming={live[m.id] !== undefined}
                       locked={locked}
+                      notes={notes.get(m.id)}
                       latestNotice={latestNotices.has(m.id) || (Array.isArray(m.meta.covers) && m.meta.covers.some((id) => latestNotices.has(id as string)))}
                       onReply={locked ? undefined : setQuote}
                       onRetry={

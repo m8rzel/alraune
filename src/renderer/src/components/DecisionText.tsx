@@ -1,10 +1,9 @@
 import { useState } from 'react'
-import { ChevronDown } from 'lucide-react'
-import { t } from '@shared/i18n'
 import { decisionAsk, isWeighty, plainBlock, sameAnswer } from '@shared/decision-card'
 import type { Decision } from '@shared/types'
 import { cx } from '../lib/format'
 import { Markdown } from './Markdown'
+import { MoreToggle } from './MoreToggle'
 
 /**
  * Text of a question card: the question in bold, the explanation calm below it, background behind "More" (unless it mentions
@@ -26,12 +25,7 @@ export function DecisionText({ decision, compact }: { decision: Decision; compac
       )}
       {ask?.explanation && <Markdown text={ask.explanation} className="md-card" />}
       {ask?.background && (more || weighty) && <Markdown text={ask.background} className="md-card" />}
-      {ask?.background && !weighty && (
-        <button type="button" aria-expanded={more} onClick={() => setMore(!more)} className="flex items-center gap-1 self-start read-[12px] leading-[1.35] text-muted hover:text-ink">
-          {more ? t('Less') : t('More')}
-          <ChevronDown size={13} className={cx('transition-transform', more && 'rotate-180')} />
-        </button>
-      )}
+      {ask?.background && !weighty && <MoreToggle open={more} onToggle={() => setMore(!more)} />}
       {advice && <span className="read-[13px] leading-normal text-muted">{advice}</span>}
     </div>
   )
