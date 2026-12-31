@@ -19,6 +19,7 @@ import {
   Keyboard,
   Library,
   Monitor,
+  MonitorOff,
   MoreHorizontal,
   Pin,
   PinOff,
@@ -40,7 +41,7 @@ import { chatDot, isNewSince, isWorking, projectDot, type DotKind, type ProjectA
 import { agoShort, cx, initials } from '../lib/format'
 import { PREF, SIDEBAR_WIDTH, setPref, usePref } from '../lib/prefs'
 import { ResizeHandle } from './ResizeHandle'
-import { keysOf, pinnedKey, pinnedOrder } from '../lib/shortcuts'
+import { keysOf, pinnable, pinnedKey, pinnedOrder } from '../lib/shortcuts'
 import { isLooseChat, useStore } from '../lib/store'
 import { toast } from '../lib/toast'
 import { useOnline } from '../lib/online'
@@ -134,12 +135,13 @@ function chatDotTitle(kind: DotKind, th: Thread): string | undefined {
   return kind ? t('Unread') : undefined
 }
 
-/** Small screen next to the name: runs on another computer */
+/** Small screen next to the name: runs on another computer; crossed out with "Offline" while that one can't be reached */
 function DeviceMark({ device }: { device: PeerDevice }) {
-  const label = t('Running on {device}', { device: device.name })
+  const label = device.offline ? t('{device} isn’t reachable right now', { device: device.name }) : t('Running on {device}', { device: device.name })
   return (
-    <span title={label} role="img" aria-label={label} className="flex-none text-faint">
-      <Monitor size={13} />
+    <span title={label} role="img" aria-label={label} className="flex flex-none items-center gap-1 text-faint">
+      {device.offline ? <MonitorOff size={13} /> : <Monitor size={13} />}
+      {device.offline && <span className="side-[11px]">{t('Offline')}</span>}
     </span>
   )
 }
@@ -153,7 +155,7 @@ function ProjectRow({ p, a, hotkey, share, marked = true, leaf }: { p: Project; 
   const unread = !!unreadPrefs[p.id] || fresh
   const dot = projectDot(p, a, unread)
   const active = s.view === 'project' && s.projectId === p.id
-  const items = () => (p.device ? peerProjectMenuItems(p, { setDialog: s.setDialog, threadsUnread: fresh }) : projectMenuItems(p, { setDialog: s.setDialog, reloadProjects: s.reloadProjects, threadsUnread: fresh }))
+  const items = () => (p.device ? peerProjectMenuItems : projectMenuItems)(p, { setDialog: s.setDialog, reloadProjects: s.reloadProjects, threadsUnread: fresh })
   const ctx = useContextMenu(items, 250)
   const [menuOpen, setMenuOpen] = useState(false)
   return (
@@ -167,9 +169,11 @@ function ProjectRow({ p, a, hotkey, share, marked = true, leaf }: { p: Project; 
       onKeyDown={(e) => e.key === 'Enter' && s.openProject(p.id)}
       onContextMenu={ctx.onContextMenu}
     >
-      <ProjectIcon id={p.id} name={p.name} color={p.color} size={18} />
+      <span className={cx('flex flex-none', p.device?.offline && 'opacity-50')}>
+        <ProjectIcon id={p.id} name={p.name} color={p.color} size={18} />
+      </span>
       <span className="flex min-w-0 flex-1 items-center gap-1.5">
-        <span className={cx('min-w-0 truncate', a.needsYou > 0 && 'font-semibold')}>{p.name}</span>
+        <span className={cx('min-w-0 truncate', p.device?.offline && 'text-muted', a.needsYou > 0 && 'font-semibold')}>{p.name}</span>
         <ShareMark badge={share} />
         {p.device && marked && <DeviceMark device={p.device} />}
       </span>
@@ -503,10 +507,10 @@ export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean
   const [, setProjectOrder] = usePref<string[]>(PREF.projectOrder, [])
   usePref<Record<string, boolean>>(PREF.projectUnread, {})
   // Handed off from here and reachable: the row stays in its place and shows the project as it runs over there
-  const peerOf = new Map(s.peerProjects.map((p) => [p.id, p]))
-  const live = s.projects.filter((p) => !p.archived).map((p) => (peerOf.has(p.id) ? { ...peerOf.get(p.id)!, pinned: p.pinned } : p))
-  const liveOwn = new Set(live.map((p) => p.id))
-  const peerGroups = groupByDevice(s.peerProjects.filter((p) => !liveOwn.has(p.id)))
+  // Those of the other computers pinned here stand under "Pinned" instead of in the group of their computer
+  const live = pinnable(s.projects, s.peerProjects)
+  const listed = new Set(live.map((p) => p.id))
+  const peerGroups = groupByDevice(s.peerProjects.filter((p) => !listed.has(p.id)))
   const activity = useProjectActivity([...live, ...peerGroups.flatMap((g) => g.projects)])
   const [width, setWidth] = usePref<number>(PREF.sidebarWidth, SIDEBAR_WIDTH.default)
   const [artPins, setArtPins] = usePins()

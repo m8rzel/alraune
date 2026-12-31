@@ -4,7 +4,7 @@ import { useMemo, useRef, useState } from 'react'
 import { ArrowUpDown, ChevronDown, FolderGit2, FolderOpen, MoreHorizontal, Pin, Plus, Search } from 'lucide-react'
 import type { Project } from '@shared/types'
 import { Menu, MenuButton, useContextMenu, withClose, type MenuEntry } from '../components/Menu'
-import { peerProjectMenuItems, projectMenuItems } from '../components/projectMenu'
+import { peerProjectMenuItems, projectMenuItems, togglePin } from '../components/projectMenu'
 import { Empty, ProjectIcon } from '../components/ui'
 import { act, invoke } from '../lib/api'
 import { activityOf, useProjectActivity } from '../lib/activity'
@@ -43,7 +43,7 @@ function typeOf(p: Project): string {
 
 function ProjectCard({ p, share }: { p: Project; share?: ShareBadge }) {
   const s = useStore()
-  const items = () => (p.device ? peerProjectMenuItems(p, { setDialog: s.setDialog }) : projectMenuItems(p, { setDialog: s.setDialog, reloadProjects: s.reloadProjects }))
+  const items = () => (p.device ? peerProjectMenuItems : projectMenuItems)(p, { setDialog: s.setDialog, reloadProjects: s.reloadProjects })
   const ctx = useContextMenu(items, 250)
   return (
     <div
@@ -62,7 +62,7 @@ function ProjectCard({ p, share }: { p: Project; share?: ShareBadge }) {
             <span className="truncate text-[15px] font-medium">{p.name}</span>
             <ShareMark badge={share} size={14} />
           </span>
-          <span className="truncate text-[13px] text-muted">{p.device || p.lockedByDevice ? t('Running on {device}', { device: p.device?.name ?? p.lockedByDevice }) : t('Updated {time}', { time: ago(p.updatedAt) })}</span>
+          <span className="truncate text-[13px] text-muted">{p.device?.offline ? t('{device} isn’t reachable right now', { device: p.device.name }) : p.device || p.lockedByDevice ? t('Running on {device}', { device: p.device?.name ?? p.lockedByDevice }) : t('Updated {time}', { time: ago(p.updatedAt) })}</span>
         </span>
         <span className="flex items-center gap-0.5" onClick={(e) => e.stopPropagation()}>
           <span className="hidden group-hover:flex">
@@ -70,16 +70,14 @@ function ProjectCard({ p, share }: { p: Project; share?: ShareBadge }) {
               <MoreHorizontal size={15} />
             </MenuButton>
           </span>
-          {!p.device && (
-            <button
-              aria-label={p.pinned ? t('Unpin') : t('Pin')}
-              title={p.pinned ? t('Unpin') : t('Pin')}
-              onClick={() => void act('projects.update', p.id, { pinned: !p.pinned }).then((r) => r && s.reloadProjects())}
-              className={cx('h-7 w-7 items-center justify-center rounded-lg hover:bg-hover hover:text-ink', p.pinned ? 'flex text-ink' : 'hidden text-muted group-hover:flex')}
-            >
-              <Pin size={14} className={p.pinned ? 'fill-current' : undefined} />
-            </button>
-          )}
+          <button
+            aria-label={p.pinned ? t('Unpin') : t('Pin')}
+            title={p.pinned ? t('Unpin') : t('Pin')}
+            onClick={() => void togglePin(p, s.reloadProjects)}
+            className={cx('h-7 w-7 items-center justify-center rounded-lg hover:bg-hover hover:text-ink', p.pinned ? 'flex text-ink' : 'hidden text-muted group-hover:flex')}
+          >
+            <Pin size={14} className={p.pinned ? 'fill-current' : undefined} />
+          </button>
         </span>
       </span>
       {p.instructions.trim() && <span className="line-clamp-2 text-[13px] leading-normal text-text2">{p.instructions.trim()}</span>}

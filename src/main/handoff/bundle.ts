@@ -25,6 +25,7 @@ import { nowIso } from '../db/db'
 import type { Repo } from '../db/repo'
 import { fileMatches, toManifestEntry, volumeSpace, walkTree } from './files'
 import { exportLibrary, importLibrary, libraryRootsToSkip, validateLibrary } from './library'
+import { takePeerPin } from './peer-pins'
 import { isHull } from '../sync/pieces'
 import {
   claudeProjectDirName,
@@ -891,7 +892,10 @@ function importTables(repo: Repo, data: BundleData, plan: ImportPlan): void {
     } else {
       const [projectRow] = data.tables.projects
       if (!projectRow || projectRow.id !== pid) throw new Error(t('Project row missing in the bundle'))
-      upsert('projects', { ...projectRow, path: plan.projectPath, locked_by_device: null, locked_at: null })
+      // Pinning belongs to each device: a pin set here stays, the source's only counts for a project that is new here
+      const here = repo.getProject(pid)
+      const pinned = takePeerPin(repo, pid) || (here && !here.archived ? here.pinned : !!projectRow.pinned)
+      upsert('projects', { ...projectRow, path: plan.projectPath, pinned: pinned ? 1 : 0, locked_by_device: null, locked_at: null })
     }
     for (const t of TABLE_ORDER) {
       if (t === 'projects') continue

@@ -2,7 +2,7 @@
 import { getRepo } from '../context'
 import { handle } from '../ipc/handle'
 import { peers } from './peers'
-import { bringHere, getHandoffStatus, isRemoteEnabled, reclaimProject, reclaimThreads, refreshDeviceList, setRemoteEnabled, startHandoff } from './service'
+import { bringHere, getHandoffStatus, isRemoteEnabled, pinPeerProject, reclaimProject, reclaimThreads, refreshDeviceList, setRemoteEnabled, startHandoff } from './service'
 
 export function registerHandoffIpc(): void {
   handle('devices.list', () => getRepo().listDevices())
@@ -14,6 +14,7 @@ export function registerHandoffIpc(): void {
   handle('peers.projects', () => peers()?.projects() ?? [])
   handle('peers.chats', () => peers()?.chats() ?? [])
   handle('peers.icons', () => peers()?.icons() ?? {})
+  handle('peers.pin', (projectId, pinned) => pinPeerProject(projectId, pinned === true))
   handle('peers.bringHere', (projectId) => bringHere(projectId))
   handle('remote.enabled', () => isRemoteEnabled())
   handle('remote.setEnabled', (on) => setRemoteEnabled(on === true))

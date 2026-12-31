@@ -3,6 +3,7 @@ import { rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { startPeerServer, type PeerServer } from '../src/main/handoff/peer-server'
+import { createPeerPins, type SettingsStore } from '../src/main/handoff/peer-pins'
 import { createPeerHub, type PeerHub } from '../src/main/handoff/peers'
 import { createRemoteBridge, sanitizeArgs, type RemoteBridge, type RemoteStatus } from '../src/main/handoff/remote'
 import { NOT_THERE } from '../src/main/ipc/handle'
@@ -69,9 +70,14 @@ async function setup(over: Record<string, (...a: unknown[]) => unknown> = {}) {
   const server: PeerServer = await startPeerServer({ host: '127.0.0.1', port: 0, repo: dev.repo, dataDir: dev.dataDir, home: dev.home, deviceName: 'MacBook', verifier, remote: bridge })
   cleanup.push(() => server.close(), () => bridge.close())
 
-  const here = { projects: new Map<string, { lockedByDevice: string | null }>(), threads: new Map<string, { lockedByDevice: string | null }>() }
+  const here = { projects: new Map<string, { lockedByDevice: string | null; pinned?: boolean; archived?: boolean }>(), threads: new Map<string, { lockedByDevice: string | null }>() }
   const seen: UiEvent[] = []
-  const hub: PeerHub = createPeerHub({
+  // Settings of the Mac mini: they outlive the hub, like a restart
+  const settings = new Map<string, unknown>()
+  const store = { getSetting: (k: string, fallback: unknown) => settings.get(k) ?? fallback, setSetting: (k: string, v: unknown) => void settings.set(k, structuredClone(v)), deleteSetting: (k: string) => void settings.delete(k) } as SettingsStore
+  const start = (): PeerHub => createPeerHub({
+    pins: createPeerPins(store),
+    pinOwn: (id) => here.projects.set(id, { ...here.projects.get(id)!, pinned: true }),
     localProject: (id) => here.projects.get(id) ?? null,
     localThread: (id) => here.threads.get(id) ?? null,
     emit: (e) => seen.push(e),
@@ -80,13 +86,14 @@ async function setup(over: Record<string, (...a: unknown[]) => unknown> = {}) {
     offMs: 100,
     graceMs: 100
   })
+  const hub = start()
   cleanup.push(() => hub.close())
   const device = { id: 'n-book', name: 'MacBook', isSelf: false, online: true, leitstandRunning: true, tailscaleIp: '127.0.0.1' } as Device
   const connect = async () => {
     hub.sync([device])
     await until(() => hub.projects().length)
   }
-  return { hub, here, seen, calls, state, device, connect, server, root, emit: (e: UiEvent) => sinks.forEach((s) => s(e)) }
+  return { hub, start, settings, dev, here, seen, calls, state, device, connect, server, root, emit: (e: UiEvent) => sinks.forEach((s) => s(e)) }
 }
 
 describe('projects of other computers (peers.ts)', () => {
@@ -230,6 +237,146 @@ describe('projects of other computers (peers.ts)', () => {
     await x.server.close()
     await until(() => (x.hub.sync([{ ...x.device, online: false }]), !x.hub.projects().length))
     await expect(x.hub.route('threads.list', ['p-book'])).rejects.toThrow('MacBook')
+  })
+})
+
+describe('pinning projects of other computers here', () => {
+  const pinned = (hub: PeerHub) => hub.projects().filter((p) => p.pinned).map((p) => [p.id, p.device.name, !!p.device.offline])
+  const inRepo = (x: Awaited<ReturnType<typeof setup>>, id: string) => x.dev.repo.createProject({ id, name: id, path: x.root })
+
+  it('counts only the pin of this computer and changes nothing over there', async () => {
+    const x = await setup()
+    x.state.projects = [project('p-book', 'Shop'), project('p-there', 'Pinned there', { pinned: true })]
+    await x.connect()
+    expect(pinned(x.hub)).toEqual([])
+    const before = x.calls.length
+    x.hub.pin('p-book', true)
+    expect(pinned(x.hub)).toEqual([['p-book', 'MacBook', false]])
+    expect(x.hub.projects()).toHaveLength(2)
+    expect(x.calls.slice(before).filter((c) => !['projects.list', 'projects.icons', 'threads.list'].includes(c.channel))).toEqual([])
+    x.hub.pin('p-book', false)
+    expect(pinned(x.hub)).toEqual([])
+    expect(x.settings.get('peers.pins')).toEqual({})
+    expect(() => x.hub.pin('p-unknown', true)).toThrow()
+  })
+
+  it('stays with name and logo while the other computer is gone, also after a restart', async () => {
+    const x = await setup()
+    await x.connect()
+    x.hub.pin('p-book', true)
+    x.state.on = false
+    x.emit({ type: 'projects.changed' })
+    await until(() => pinned(x.hub)[0]?.[2])
+    // Only the pinned one, once
+    expect(x.hub.projects().map((p) => [p.id, p.name])).toEqual([['p-book', 'Shop']])
+    x.hub.close()
+    const again = x.start()
+    cleanup.push(() => again.close())
+    expect(pinned(again)).toEqual([['p-book', 'MacBook', true]])
+    expect(again.icons()).toEqual({ 'p-book': 'data:image/png;base64,AA' })
+    await expect(again.route('threads.list', ['p-book'])).rejects.toThrow('MacBook')
+    x.state.on = true
+    again.sync([x.device])
+    await until(() => pinned(again)[0]?.[2] === false)
+    expect(again.projects().filter((p) => p.id === 'p-book')).toHaveLength(1)
+  })
+
+  it('disappears when the project is deleted there, hides while it is archived', async () => {
+    const x = await setup()
+    inRepo(x, 'p-book')
+    await x.connect()
+    x.hub.pin('p-book', true)
+    const list = x.state.projects
+    x.state.projects = list.filter((p) => p.id !== 'p-book')
+    x.emit({ type: 'projects.changed' })
+    await until(() => !x.hub.projects().some((p) => p.id === 'p-book'))
+    expect(Object.keys(x.settings.get('peers.pins') as object)).toEqual(['p-book'])
+    x.state.projects = list
+    x.emit({ type: 'projects.changed' })
+    await until(() => pinned(x.hub).length)
+    x.dev.repo.db.prepare('DELETE FROM projects WHERE id = ?').run('p-book')
+    x.state.projects = list.filter((p) => p.id !== 'p-book')
+    x.emit({ type: 'projects.changed' })
+    await until(() => Object.keys(x.settings.get('peers.pins') as object).length === 0)
+    expect(pinned(x.hub)).toEqual([])
+    expect(x.settings.has('peers.pinIcon.p-book')).toBe(false)
+  })
+
+  it('does not bring back a pin removed while asking about another one', async () => {
+    const x = await setup()
+    inRepo(x, 'p-book')
+    await x.connect()
+    x.hub.pin('p-book', true)
+    x.hub.pin('p-both', true)
+    x.state.projects = x.state.projects.filter((p) => p.id !== 'p-book')
+    const getProject = x.dev.repo.getProject.bind(x.dev.repo)
+    // The question about p-book arrives over there: at this moment p-both is unpinned here
+    x.dev.repo.getProject = (id) => (x.hub.pin('p-both', false), getProject(id))
+    x.emit({ type: 'projects.changed' })
+    await until(() => !x.hub.projects().some((p) => p.id === 'p-book') && !(x.settings.get('peers.pins') as Record<string, unknown>)['p-both'])
+    await new Promise((r) => setTimeout(r, 200))
+    expect(Object.keys(x.settings.get('peers.pins') as object)).toEqual(['p-book'])
+  })
+
+  it('keeps the logo when the images could not be loaded after a restart', async () => {
+    let broken = false
+    const x = await setup({
+      'projects.icons': () => {
+        if (broken) throw new Error('broken')
+        return { 'p-book': 'data:image/png;base64,AA' }
+      }
+    })
+    await x.connect()
+    x.hub.pin('p-book', true)
+    x.hub.close()
+    broken = true
+    const again = x.start()
+    cleanup.push(() => again.close())
+    again.sync([x.device])
+    await until(() => pinned(again)[0]?.[2] === false)
+    await new Promise((r) => setTimeout(r, 100))
+    expect(x.settings.get('peers.pinIcon.p-book')).toBe('data:image/png;base64,AA')
+    expect(again.icons()['p-book']).toBe('data:image/png;base64,AA')
+  })
+
+  it('is online again after a gap in which nothing happened over there', async () => {
+    const x = await setup()
+    await x.connect()
+    x.hub.pin('p-book', true)
+    x.state.on = false
+    x.emit({ type: 'harness.updated' } as UiEvent)
+    await until(() => pinned(x.hub)[0]?.[2])
+    x.state.on = true
+    await until(() => pinned(x.hub)[0]?.[2] === false)
+  })
+
+  it('names the next computer when the project has moved on there', async () => {
+    const x = await setup()
+    inRepo(x, 'p-book')
+    x.dev.repo.updateProject('p-book', { lockedByDevice: 'Studio' })
+    await x.connect()
+    x.hub.pin('p-book', true)
+    x.state.projects = [project('p-both', 'Both')]
+    x.emit({ type: 'projects.changed' })
+    await until(() => pinned(x.hub)[0]?.[1] === 'Studio')
+    expect(pinned(x.hub)).toEqual([['p-book', 'Studio', true]])
+  })
+
+  it('hands its pin over to the own row once the project is here', async () => {
+    const x = await setup()
+    await x.connect()
+    x.hub.pin('p-book', true)
+    x.here.projects.set('p-book', { lockedByDevice: null, pinned: false })
+    expect(x.hub.projects().map((p) => p.id)).toEqual(['p-both'])
+    expect(x.here.projects.get('p-book')?.pinned).toBe(true)
+    expect(x.settings.get('peers.pins')).toEqual({})
+  })
+
+  it('goes by the own row for a project handed off from here', async () => {
+    const x = await setup()
+    x.here.projects.set('p-both', { lockedByDevice: 'MacBook', pinned: true })
+    await x.connect()
+    expect(pinned(x.hub)).toEqual([['p-both', 'MacBook', false]])
   })
 })
 

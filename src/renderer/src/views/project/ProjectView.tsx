@@ -94,11 +94,13 @@ function LockedBanner() {
       <div data-testid="peer-banner" className="flex items-center gap-2.5 border-b border-line-soft bg-raised px-4 py-2 text-[13px]">
         <Monitor size={14} className="flex-none text-muted" />
         <span className="min-w-0 flex-1 truncate text-muted">
-          <b className="font-medium text-ink">{t('Runs on {device}.', { device: project.device.name })}</b> {t('You control it from here.')}
+          <b className="font-medium text-ink">{t('Runs on {device}.', { device: project.device.name })}</b> {project.device.offline ? t('That computer isn’t reachable right now.') : t('You control it from here.')}
         </span>
-        <Button size="sm" className="flex-none" title={t('Continue on this computer')} onClick={() => void bringProjectHere(project)}>
-          {t('Bring here')}
-        </Button>
+        {!project.device.offline && (
+          <Button size="sm" className="flex-none" title={t('Continue on this computer')} onClick={() => void bringProjectHere(project)}>
+            {t('Bring here')}
+          </Button>
+        )}
       </div>
     )
   if (!project.lockedByDevice) return null

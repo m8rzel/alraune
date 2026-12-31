@@ -80,6 +80,17 @@ describe('several Macs', () => {
     expect(s.recent).toEqual([])
   })
 
+  it('shows a project of another Mac that is only pinned on this one once and leaves the order of the others alone', () => {
+    // The desktop reports its order including "b", but "b" is not among its own projects
+    const one = mac('one', [project('a', { pinned: true }), project('c', { pinned: true })], view({ order: ['c', 'b', 'a'] }))
+    const alone = buildSidebar([one], none)
+    expect(ids(alone.pinned)).toEqual(['c', 'a'])
+    expect(recentKeys(alone)).toEqual([])
+    const both = buildSidebar([one, mac('two', [project('b')])], none)
+    expect(ids(both.pinned)).toEqual(['c', 'a'])
+    expect(recentKeys(both)).toEqual(['b'])
+  })
+
   it('goes by the order of the Macs, not by who answers first', () => {
     const two = mac('two', [project('z', { pinned: true })])
     expect(ids(buildSidebar([mac('one', [], null), two], none).pinned)).toEqual(['z'])

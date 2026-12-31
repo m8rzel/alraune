@@ -154,7 +154,7 @@ function PeerProjectTitle({ project }: { project: PeerProject }) {
     <span className="flex min-w-0 items-center gap-1.5 pl-1.5">
       <ProjectIcon id={project.id} name={project.name} color={project.color} size={20} />
       <span className="max-w-[260px] min-w-0 truncate px-1 text-[13.5px] font-medium text-ink">{project.name}</span>
-      <MenuButton label={t('Project options')} items={() => peerProjectMenuItems(project, { setDialog: s.setDialog })} width={260} className={btn}>
+      <MenuButton label={t('Project options')} items={() => peerProjectMenuItems(project, { setDialog: s.setDialog, reloadProjects: s.reloadProjects })} width={260} className={btn}>
         <MoreHorizontal size={16} />
       </MenuButton>
     </span>

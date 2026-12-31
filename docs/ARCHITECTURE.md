@@ -1002,7 +1002,12 @@ device handoff's peer server (own Tailscale IP, port 47821, `x-leitstand: 1`, no
 - In the UI `project.device` marks such a project. `s.projects` stays purely local, `s.peerProjects` has the others. Only over there: harness
   or account of a running thread, terminal, Finder, simulator, project settings, sharing, editing artifacts, live data of pages.
 - "Bring here" (`peers.bringHere`) starts the normal device handoff from the receiving side.
-- Tests: `tests/peers.test.ts`; two real instances against each other: `scripts/check-peers.cjs`.
+- **Pinned here** (`peers.pin`, `handoff/peer-pins.ts`, settings `peers.pins` and `peers.pinIcon.<id>`): only on this computer, the other one is not
+  told. Name, color, image and device are kept, so the entry stays in place as `device.offline` while the computer is unreachable. A project
+  with an own row here (handed off from here) uses the pin of that row. Deleted there → the pin goes; archived there → hidden until restored;
+  handed off to this computer → `importTables` moves the pin to the own row, and an existing row that is not archived keeps its pin whatever the source has.
+  The phone app and the desk buddy only know a computer's own projects: such a pin does not show there.
+- Tests: `tests/peers.test.ts`; two real instances against each other: `scripts/check-peers.cjs`, for pinning `scripts/check-pin-peers.cjs` (also runs on a Mac).
 
 ## Scheduled tasks (`src/main/hub/scheduler.ts`, `schedule-tools.ts`)
 

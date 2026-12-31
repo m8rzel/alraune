@@ -3,6 +3,8 @@
 import { getPref, PREF } from './prefs'
 import { IS_MAC } from './platform'
 import { t } from '@shared/i18n'
+import type { PeerProject } from '@shared/api/peers'
+import type { Project } from '@shared/types'
 import { sortPinned } from '@shared/sidebar-order'
 
 export type ShortcutId =
@@ -143,6 +145,17 @@ export function matchShortcut(ev: KeyLike, mac: boolean = IS_MAC): ShortcutHit |
 export function inTerminal(target: unknown): boolean {
   const el = target as { closest?: (selector: string) => unknown } | null
   return !!el && typeof el.closest === 'function' && !!el.closest('.xterm')
+}
+
+/**
+ * Projects that can stand under "Pinned": the own ones and those of other computers pinned here. One handed off from here is in both
+ * lists and counts once, with the pin of its own row; as long as it is reachable it is shown as it runs over there.
+ */
+export function pinnable(projects: Project[], peerProjects: PeerProject[]): Project[] {
+  const there = new Map(peerProjects.map((p) => [p.id, p]))
+  const own = projects.filter((p) => !p.archived)
+  const ids = new Set(own.map((p) => p.id))
+  return [...own.map((p) => (there.has(p.id) ? { ...there.get(p.id)!, pinned: p.pinned } : p)), ...peerProjects.filter((p) => p.pinned && !ids.has(p.id))]
 }
 
 /** Order of the pinned projects as in the sidebar (stored order, otherwise name). */

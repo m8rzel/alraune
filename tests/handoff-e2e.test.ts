@@ -5,6 +5,7 @@ import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { claudeProjectDirName } from '../src/main/handoff/paths'
+import { createPeerPins } from '../src/main/handoff/peer-pins'
 import { startPeerServer, type PeerServer } from '../src/main/handoff/peer-server'
 import { explainNetworkError, performHandoff } from '../src/main/handoff/runner'
 import { peerUrl } from '../src/main/handoff/transfer'
@@ -57,6 +58,8 @@ describe('Device handoff end-to-end', () => {
     const threadsA = threadStub()
     threadsA.setRunning([src.threadId])
     const phases: string[] = []
+    // Pinned on B while it still runs on A, where it is not pinned
+    createPeerPins(B.repo).save({ project: A.repo.getProject(src.projectId)!, device: { id: 'n-a', name: 'MacBook' } }, 'data:image/png;base64,AA')
 
     const out = await performHandoff(
       { repo: A.repo, dataDir: A.dataDir, home: A.home, deviceName: A.name, threads: threadsA.control, onStatus: (s) => phases.push(s.phase) },
@@ -75,6 +78,10 @@ describe('Device handoff end-to-end', () => {
     const projB = join(B.home, 'Projekte', 'demo')
     expect(pB.path).toBe(projB)
     expect(pB.lockedByDevice).toBeNull()
+    // The pin moved to its own row
+    expect(pB.pinned).toBe(true)
+    expect(createPeerPins(B.repo).all()).toEqual([])
+    expect(createPeerPins(B.repo).icon(src.projectId)).toBeNull()
     const tB = B.repo.getThread(src.threadId)!
     const wtB = join(B.dataDir, 'worktrees', src.projectId, src.threadId)
     expect(tB.worktreePath).toBe(wtB)
@@ -138,7 +145,7 @@ describe('Device handoff end-to-end', () => {
     expect(readFileSync(join(src.projectPath, 'src', 'app.ts'), 'utf8')).toContain('auf B geändert')
     expect(existsSync(join(src.projectPath, 'notes.txt'))).toBe(false)
     expect(existsSync(join(src.projectPath, 'node_modules', 'lib', 'index.js'))).toBe(true) // build folder at the target stays
-    expect(A.repo.getProject(src.projectId)).toMatchObject({ lockedByDevice: null, path: src.projectPath })
+    expect(A.repo.getProject(src.projectId)).toMatchObject({ lockedByDevice: null, path: src.projectPath, pinned: false })
     expect(B.repo.getProject(src.projectId)!.lockedByDevice).toBe('MacBook')
     expect(git(src.projectPath, 'status', '--porcelain')).toBe(git(projB, 'status', '--porcelain'))
     expect(git(src.worktreePath, 'rev-parse', '--show-toplevel').trim()).toBe(src.worktreePath)

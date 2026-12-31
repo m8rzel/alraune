@@ -11,8 +11,11 @@ const busy: Record<string, boolean> = {}
 
 export function useProjectActivity(projects: Project[]): Record<string, ProjectActivity> {
   const [map, setMap] = useState<Record<string, ProjectActivity>>({})
+  // Nobody answers for an unreachable computer; once it is back, its project is new in the list and gets loaded
+  const offline = new Set(projects.filter((p) => p.device?.offline).map((p) => p.id))
   const ids = projects
     .map((p) => p.id)
+    .filter((id) => !offline.has(id))
     .sort()
     .join(',') // sorted: a new order alone loads nothing again
 
@@ -43,7 +46,7 @@ export function useProjectActivity(projects: Project[]): Record<string, ProjectA
     }
   }, [ids])
 
-  return map
+  return offline.size ? Object.fromEntries(Object.entries(map).filter(([id]) => !offline.has(id))) : map
 }
 
 export function activityOf(map: Record<string, ProjectActivity>, id: string): ProjectActivity {

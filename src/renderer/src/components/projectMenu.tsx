@@ -37,6 +37,19 @@ export async function setArchived(p: Project, archived: boolean, reload: () => v
   else toast.success(t('“{name}” restored', { name: p.name }))
 }
 
+/** Pin or unpin on this computer, also a project of another one: there it is only remembered here */
+export async function togglePin(p: Project, reload: () => void): Promise<void> {
+  if (p.device) await run('peers.pin', p.id, !p.pinned)
+  else if (await act('projects.update', p.id, { pinned: !p.pinned })) reload()
+}
+
+const pinEntry = (p: Project, reload: () => void): MenuEntry => ({
+  label: p.pinned ? t('Unpin') : t('Pin'),
+  icon: p.pinned ? <PinOff size={15} /> : <Pin size={15} />,
+  shortcut: 'P',
+  onSelect: () => void togglePin(p, reload)
+})
+
 function readEntry(p: Project, ctx: Pick<Ctx, 'threadsUnread'>): MenuEntry {
   const unread = isProjectMarkedUnread(p.id) || !!ctx.threadsUnread
   return {
@@ -54,12 +67,14 @@ function readEntry(p: Project, ctx: Pick<Ctx, 'threadsUnread'>): MenuEntry {
 }
 
 /** Project on another computer: name, folder and settings are changed there */
-export function peerProjectMenuItems(p: Project, ctx: Pick<Ctx, 'setDialog' | 'threadsUnread'>): MenuEntry[] {
+export function peerProjectMenuItems(p: Project, ctx: Ctx): MenuEntry[] {
+  const offline = p.device?.offline ? t('{device} isn’t reachable right now', { device: p.device.name }) : false
   return [
+    pinEntry(p, ctx.reloadProjects),
     readEntry(p, ctx),
-    { label: t('New thread'), icon: <Plus size={15} />, onSelect: () => ctx.setDialog({ kind: 'newThread', projectId: p.id }) },
+    { label: t('New thread'), icon: <Plus size={15} />, disabled: offline, onSelect: () => ctx.setDialog({ kind: 'newThread', projectId: p.id }) },
     { kind: 'separator' },
-    { label: t('Continue on this computer'), description: t('Moves the project here'), icon: <Laptop size={15} />, onSelect: () => void bringProjectHere(p) }
+    { label: t('Continue on this computer'), description: t('Moves the project here'), icon: <Laptop size={15} />, disabled: offline, onSelect: () => void bringProjectHere(p) }
   ]
 }
 
@@ -69,12 +84,7 @@ export async function bringProjectHere(p: Project): Promise<void> {
 
 export function projectMenuItems(p: Project, ctx: Ctx): MenuEntry[] {
   return [
-    {
-      label: p.pinned ? t('Unpin') : t('Pin'),
-      icon: p.pinned ? <PinOff size={15} /> : <Pin size={15} />,
-      shortcut: 'P',
-      onSelect: () => void act('projects.update', p.id, { pinned: !p.pinned }).then((r) => r && ctx.reloadProjects())
-    },
+    pinEntry(p, ctx.reloadProjects),
     readEntry(p, ctx),
     { label: t('Rename'), icon: <Pencil size={15} />, shortcut: 'R', onSelect: () => ctx.setDialog({ kind: 'renameProject', projectId: p.id }) },
     {

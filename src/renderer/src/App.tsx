@@ -11,7 +11,7 @@ import { Sidebar } from './components/Sidebar'
 import { PeekEdge, PlaceBar, TitleBar, usePeek } from './components/TitleBar'
 import { PREF, SIDEBAR_WIDTH, usePref } from './lib/prefs'
 import { Toasts } from './components/Toasts'
-import { inTerminal, matchShortcut, pinnedOrder, SHORTCUTS } from './lib/shortcuts'
+import { inTerminal, matchShortcut, pinnable, pinnedOrder, SHORTCUTS } from './lib/shortcuts'
 import { invoke, onUiEvent } from './lib/api'
 import { closeContent, contentVisible, getContent } from './lib/contentTabs'
 import { setIncomingLink } from './lib/incoming-link'
@@ -87,7 +87,7 @@ function Shortcuts() {
           s.setDialog(s.dialog?.kind === 'shortcuts' ? null : { kind: 'shortcuts' })
           return
         case 'pinnedProject': {
-          const id = pinnedOrder(s.projects)[hit.index ?? 0]
+          const id = pinnedOrder(pinnable(s.projects, s.peerProjects))[hit.index ?? 0]
           if (id) {
             e.preventDefault()
             s.openProject(id)

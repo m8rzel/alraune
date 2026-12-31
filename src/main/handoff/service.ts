@@ -10,7 +10,8 @@ import { getCtx } from '../context'
 import { chosenProjectsDir } from '../projects/default-dir'
 import { discardWarmRuns, resumeThread, runningThreadIds, stopThread } from '../threads/manager'
 import { recheckHarnesses } from '../harness/registry'
-import { createPeerHub, peers, setPeers } from './peers'
+import { createPeerPins } from './peer-pins'
+import { createPeerHub, isListedHere, peers, setPeers } from './peers'
 import { startPeerServer, type PeerServer } from './peer-server'
 import { createRemoteBridge, type RemoteBridge, type RemoteStatus } from './remote'
 import { openMedia, phoneMediaPath } from '../threads/media'
@@ -135,6 +136,23 @@ export async function bringHere(projectId: string): Promise<void> {
   if (!there) throw new Error(t('Project not found'))
   await requestReturn(there.url, projectId, { timeoutMs: 10_000 })
   awaitReturn(projectId, there.device.name)
+}
+
+/** Pin a project of another computer here. Handed off from here, its own row is still in this computer's list and carries the pin. */
+export function pinPeerProject(projectId: string, pinned: boolean): void {
+  const { repo } = getCtx()
+  if (!isListedHere(repo.getProject(projectId))) {
+    const hub = peers()
+    if (!hub) throw new Error(t('Project not found'))
+    return hub.pin(projectId, pinned)
+  }
+  pinOwn(projectId, pinned)
+}
+
+function pinOwn(projectId: string, pinned: boolean): void {
+  getCtx().repo.updateProject(projectId, { pinned })
+  emitUi({ type: 'project.updated', projectId })
+  emitUi({ type: 'projects.changed' })
 }
 
 function awaitReturn(projectId: string, from: string): void {
@@ -331,7 +349,7 @@ async function ensurePeerServer(): Promise<void> {
 export async function startHandoffServices(): Promise<void> {
   if (!peers()) {
     const { repo } = getCtx()
-    const hub = createPeerHub({ localProject: (id) => repo.getProject(id), localThread: (id) => repo.getThread(id), emit: emitToWindows, url: (d) => peerUrl(d.tailscaleIp ?? '', peerPort()) })
+    const hub = createPeerHub({ localProject: (id) => repo.getProject(id), localThread: (id) => repo.getThread(id), pins: createPeerPins(repo), pinOwn: (id) => pinOwn(id, true), emit: emitToWindows, url: (d) => peerUrl(d.tailscaleIp ?? '', peerPort()) })
     setPeers(hub)
     setPeerRoute(hub.route)
   }

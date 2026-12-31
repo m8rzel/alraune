@@ -50,6 +50,8 @@ export const TASK_KIND_LABELS: Record<string, string> = {
 export interface PeerDevice {
   id: string
   name: string
+  /** Only for projects pinned here: the computer can't be reached right now, what is shown is the last known state. */
+  offline?: boolean
 }
 
 export interface Project {

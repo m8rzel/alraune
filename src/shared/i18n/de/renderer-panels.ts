@@ -411,6 +411,7 @@ export default {
   // Projects of the other computers
   'Runs on {device}.': 'Läuft auf {device}.',
   'You control it from here.': 'Du steuerst es von hier.',
+  'That computer isn’t reachable right now.': 'Dieser Computer ist gerade nicht erreichbar.',
   'Continue on this computer': 'Auf diesem Computer weiterarbeiten',
   'Bring here': 'Hierher holen',
   'Moves the project here': 'Überträgt das Projekt hierher',

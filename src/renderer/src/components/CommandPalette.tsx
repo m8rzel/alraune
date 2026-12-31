@@ -33,7 +33,7 @@ import type { SearchHit } from '@shared/api/search'
 import { invoke } from '../lib/api'
 import { agoShort, cx } from '../lib/format'
 import { PREF, setPref } from '../lib/prefs'
-import { keyLabel, keysOf, pinnedKey, pinnedOrder, type ShortcutId } from '../lib/shortcuts'
+import { keyLabel, keysOf, pinnable, pinnedKey, pinnedOrder, type ShortcutId } from '../lib/shortcuts'
 import { useStore } from '../lib/store'
 import { setTheme, useIsDark } from '../lib/theme'
 import { ProjectIcon } from './ui'
@@ -164,6 +164,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
 
   const items = useMemo<Item[]>(() => {
     const out: Item[] = []
+    const pins = pinnable(s.projects, s.peerProjects)
     const all = [...s.projects, ...s.peerProjects.filter((p) => !s.projects.some((x) => x.id === p.id))]
     const projectName = (id: string) => all.find((p) => p.id === id)?.name ?? ''
     if (!query) {
@@ -196,7 +197,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
           title: h.title,
           sub: p?.path,
           icon: <ProjectIcon id={h.id} name={h.title} color={p?.color} size={18} />,
-          keys: pinnedKeys(s.projects, h.id),
+          keys: pinnedKeys(pins, h.id),
           run: () => s.openProject(h.id)
         })
       else if (h.kind === 'thread')
@@ -209,7 +210,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
     for (const p of s.peerProjects) {
       if (out.some((i) => i.key === 'p:' + p.id || i.key === 'r:project' + p.id)) continue
       if (!terms.every((term) => p.name.toLocaleLowerCase(localeTag()).includes(term))) continue
-      out.push({ key: 'p:' + p.id, group: 'Projects', title: p.name, sub: t('On {device}', { device: p.device.name }), icon: <ProjectIcon id={p.id} name={p.name} color={p.color} size={18} />, run: () => s.openProject(p.id) })
+      out.push({ key: 'p:' + p.id, group: 'Projects', title: p.name, sub: t('On {device}', { device: p.device.name }), icon: <ProjectIcon id={p.id} name={p.name} color={p.color} size={18} />, keys: pinnedKeys(pins, p.id), run: () => s.openProject(p.id) })
     }
     const acts = query ? actions.filter((a) => terms.every((term) => (a.title + ' ' + (a.sub ?? '')).toLocaleLowerCase(localeTag()).includes(term))) : actions
     out.push(...acts)

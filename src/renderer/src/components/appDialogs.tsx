@@ -8,6 +8,7 @@ import { act, friendlyError, invoke, run } from '../lib/api'
 import { cx, PROJECT_COLORS } from '../lib/format'
 import { PREF, usePref } from '../lib/prefs'
 import { imageFileToIcon, reloadProjectIcons, useProjectImage } from '../lib/projectIcons'
+import { pinnable, pinnedOrder } from '../lib/shortcuts'
 import { useStore } from '../lib/store'
 import { toast } from '../lib/toast'
 import { INITIALS, PROJECT_SYMBOLS } from './project-symbols'
@@ -108,13 +109,9 @@ export function DeleteProjectDialog({ projectId, onClose }: { projectId: string;
 
 export function ReorderProjectsDialog({ onClose }: { onClose: () => void }) {
   const s = useStore()
-  const [order, setOrder] = usePref<string[]>(PREF.projectOrder, [])
-  const pinned = s.projects.filter((p) => p.pinned && !p.archived)
-  const rank = (id: string) => {
-    const i = order.indexOf(id)
-    return i === -1 ? Number.MAX_SAFE_INTEGER : i
-  }
-  const [list, setList] = useState(() => [...pinned].sort((a, b) => rank(a.id) - rank(b.id) || a.name.localeCompare(b.name)).map((p) => p.id))
+  const [, setOrder] = usePref<string[]>(PREF.projectOrder, [])
+  const projects = pinnable(s.projects, s.peerProjects)
+  const [list, setList] = useState(() => pinnedOrder(projects))
   const move = (i: number, d: number) =>
     setList((l) => {
       const n = [...l]
@@ -148,7 +145,7 @@ export function ReorderProjectsDialog({ onClose }: { onClose: () => void }) {
       <div className="flex flex-col gap-1 pt-1">
         {list.length === 0 && <span className="text-[13px] text-muted">{t('No pinned projects.')}</span>}
         {list.map((id, i) => {
-          const p = s.projects.find((x) => x.id === id)
+          const p = projects.find((x) => x.id === id)
           if (!p) return null
           return (
             <div key={id} className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 hover:bg-hover">

@@ -313,7 +313,8 @@ describe('Project icons', () => {
       return id
     }
     const [a, b, task] = [add('A', true), add('B', true), add('Aufgabe')]
-    look = { ...look, order: [b, a], tasked: [task] }
+    // The window's order can contain projects of other computers pinned here; they are not offered on the display
+    look = { ...look, order: [b, 'prj_other_mac', a], tasked: [task] }
     await connect(true)
     await settle(6000)
     expect(projects().map((p) => p.n)).toEqual(['Aufgabe', 'B', 'A', 'Demo'])

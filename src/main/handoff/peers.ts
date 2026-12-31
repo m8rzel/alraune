@@ -12,12 +12,24 @@ import { t } from '@shared/i18n'
 import type { ThreadDetail } from '@shared/ipc'
 import { INBOX_PROJECT_ID, type Device, type Message, type PeerDevice, type Project, type Thread, type UiEvent } from '@shared/types'
 import { NOT_THERE } from '../ipc/handle'
+import { fetchLock } from './transfer'
+import type { PeerPin, PeerPins } from './peer-pins'
 import { ARTIFACT_PREVIEW_PREFIX, ATTACHMENT_CHUNK_BYTES, type EventsResponse, type PeerChannel } from './remote'
+
+/** This computer's own row of a project */
+type LocalProject = Pick<Project, 'lockedByDevice'> & Partial<Pick<Project, 'pinned' | 'archived'>>
+
+/** In this computer's own list, also as a locked copy: then the pin of its own row counts, not peer-pins.ts */
+export const isListedHere = <P extends Pick<LocalProject, 'archived'>>(p: P | null): p is P => !!p && !p.archived
 
 export interface PeerDeps {
   /** This computer's own state decides who a project belongs to: active here = here, handed off = there. */
-  localProject: (id: string) => Pick<Project, 'lockedByDevice'> | null
+  localProject: (id: string) => LocalProject | null
   localThread: (id: string) => Pick<Thread, 'lockedByDevice'> | null
+  /** Projects of the other computers pinned here */
+  pins: PeerPins
+  /** The project has a row of its own here by now: pin that one */
+  pinOwn: (id: string) => void
   /** Only to the windows: these events must not reach the phone, sync or listeners of this computer */
   emit: (e: UiEvent) => void
   url: (d: Device) => string
@@ -136,6 +148,8 @@ export interface PeerHub {
   sync(devices: Device[]): void
   projects(): PeerProject[]
   chats(): PeerChat[]
+  /** Pin on this computer, only for projects without an own row here */
+  pin(projectId: string, pinned: boolean): void
   icons(): Record<string, string>
   /** Address and name of the computer a project runs on, null = not on another one */
   whereIs(projectId: string): { url: string; device: PeerDevice } | null
@@ -214,7 +228,7 @@ export function createPeerHub(deps: PeerDeps): PeerHub {
     if (inbox) return inbox
     const there = projectsBy().get(id)
     if (there) return there.s.device.id
-    const before = known.get(id)
+    const before = known.get(id) ?? deps.pins.get(id)?.device
     // A handed-off project stays visible here as a locked copy when the other computer is gone
     if (before && !deps.localProject(id)) return before.id
     const o = ids.get(id)
@@ -325,12 +339,51 @@ export function createPeerHub(deps: PeerDeps): PeerHub {
   }
 
   async function loadProjects(s: Session): Promise<void> {
-    const [list, icons] = await Promise.all([call<Project[]>(s, 'projects.list'), call<Record<string, string>>(s, 'projects.icons').catch(() => ({}))])
+    const [list, icons] = await Promise.all([call<Project[]>(s, 'projects.list'), call<Record<string, string>>(s, 'projects.icons').catch(() => null)])
     // Archived, or itself only a locked copy of a project that runs elsewhere
     s.projects = list.filter((p) => !p.archived && !p.lockedByDevice)
-    s.icons = icons ?? {}
+    s.icons = icons ?? s.icons
     for (const p of s.projects) remember(known, p.id, s.device)
+    if (s.closed) return
+    await refreshPins(s, !!icons)
   }
+  /** Pinned here: keep up with name, image and device, and with projects that are no longer in the list over there */
+  async function refreshPins(s: Session, iconsLoaded: boolean): Promise<void> {
+    const there = projectsBy()
+    const missing: string[] = []
+    // Everything known is saved before asking about the rest: a pin removed meanwhile must not come back
+    for (const { project, device } of deps.pins.all()) {
+      const hit = there.get(project.id)
+      if (hit?.s === s) deps.pins.save({ project: hit.p, device: s.device }, iconsLoaded ? (s.icons[project.id] ?? null) : deps.pins.icon(project.id))
+      else if (!hit && device.id === s.device.id) missing.push(project.id)
+    }
+    // Not in the list: deleted, archived or moved on. Without a clear answer the pin stays as it is
+    await Promise.all(
+      missing.map(async (id) => {
+        const state = await fetchLock(s.url, id, { timeoutMs: 10_000 }).catch(() => null)
+        const pin = deps.pins.get(id)
+        if (!state || s.closed || !pin || pin.device.id !== s.device.id || projectsBy().has(id)) return
+        if (!state.exists) {
+          deps.pins.remove(id)
+          known.delete(id)
+        } else if (state.lockedByDevice) deps.pins.save({ project: { ...pin.project, archived: false }, device: { id: s.device.id, name: state.lockedByDevice } }, deps.pins.icon(id))
+        else deps.pins.save({ ...pin, project: { ...pin.project, archived: true } }, deps.pins.icon(id))
+      })
+    )
+  }
+
+  /** Pins without a reachable computer. One that has an own row here by now (brought here, shared) hands its pin over to that. */
+  function offlinePins(online: ReadonlyMap<string, unknown>): PeerPin[] {
+    return deps.pins.all().filter(({ project, device }) => {
+      if (isListedHere(deps.localProject(project.id))) {
+        deps.pins.remove(project.id)
+        deps.pinOwn(project.id)
+        return false
+      }
+      return !online.has(project.id) && !project.archived && projectThere(project.id, device)
+    })
+  }
+
   async function loadChats(s: Session): Promise<void> {
     s.chats = (await call<Thread[]>(s, 'threads.list', [INBOX_PROJECT_ID])).filter((x) => !x.lockedByDevice)
     learn(s, 'threads.list', [], s.chats)
@@ -418,7 +471,11 @@ export function createPeerHub(deps: PeerDeps): PeerHub {
         if (s.closed) return
         // Turned off over there: gone at once, ask again now and then
         const off = err instanceof PeerCallError && err.status === 404
-        if (off || Date.now() - s.lastOk > graceMs) forget(s)
+        if (off || Date.now() - s.lastOk > graceMs) {
+          forget(s)
+          // The lists are gone: load them again on the next answer, even if nothing happened over there
+          seq = null
+        }
         await pause(s, off ? offMs : retryMs)
       }
     }
@@ -473,7 +530,7 @@ export function createPeerHub(deps: PeerDeps): PeerHub {
     return result.path
   }
 
-  const nameOf = (deviceId: string): string => sessions.get(deviceId)?.device.name ?? [...known.values()].find((d) => d.id === deviceId)?.name ?? t('The other computer')
+  const nameOf = (deviceId: string): string => sessions.get(deviceId)?.device.name ?? [...known.values(), ...deps.pins.all().map((x) => x.device)].find((d) => d.id === deviceId)?.name ?? t('The other computer')
 
   function route(channel: string, args: unknown[]): Promise<unknown> | null {
     const forward = FORWARD.has(channel)
@@ -527,9 +584,35 @@ export function createPeerHub(deps: PeerDeps): PeerHub {
         void run(fresh)
       }
     },
-    projects: () => [...projectsBy().values()].map(({ s, p }) => ({ ...p, device: s.device })),
+    projects() {
+      const online = projectsBy()
+      const offline = offlinePins(online)
+      const pinnedHere = (id: string): boolean => {
+        const own = deps.localProject(id)
+        return isListedHere(own) ? !!own.pinned : !!deps.pins.get(id)
+      }
+      return [
+        ...[...online.values()].map(({ s, p }) => ({ ...p, pinned: pinnedHere(p.id), device: s.device })),
+        ...offline.map(({ project, device }) => ({ ...project, pinned: true, device: { ...device, offline: true } }))
+      ]
+    },
+    pin(projectId, pinned) {
+      if (pinned) {
+        const hit = projectsBy().get(projectId)
+        if (!hit) throw new Error(t('Project not found'))
+        deps.pins.save({ project: hit.p, device: hit.s.device }, hit.s.icons[projectId] ?? null)
+      } else deps.pins.remove(projectId)
+      deps.emit({ type: 'peers.updated' })
+    },
     chats: () => [...sessions.values()].flatMap((s) => s.chats.filter((x) => threadThere(x.id, s.device)).map((x) => ({ ...x, projectId: peerInboxId(s.device.id), device: s.device }))),
-    icons: () => Object.fromEntries([...projectsBy().values()].flatMap(({ s, p }) => (s.icons[p.id] ? [[p.id, s.icons[p.id]]] : []))),
+    icons() {
+      const online = projectsBy()
+      const kept = deps.pins.all().flatMap(({ project: { id } }) => {
+        const icon = deps.pins.icon(id)
+        return icon ? [[id, icon]] : []
+      })
+      return Object.fromEntries([...kept, ...[...online.values()].flatMap(({ s, p }) => (s.icons[p.id] ? [[p.id, s.icons[p.id]]] : []))])
+    },
     whereIs(projectId) {
       const hit = projectsBy().get(projectId)
       return hit ? { url: hit.s.url, device: hit.s.device } : null
