@@ -171,7 +171,6 @@ export default {
   'Catalog': 'Katalog',
   'Your own MCP servers are available to every thread, whichever harness it runs on – in all projects or only selected ones, also for chats without a project.': 'Eigene MCP-Server stehen jedem Thread zur Verfügung, egal mit welcher Harness er läuft – in allen Projekten oder nur in ausgewählten, auch für Chats ohne Projekt.',
   'No connectors yet': 'Noch keine Connectors',
-  'Pick a server from the catalog or add it by URL or as a local command. Credentials stay encrypted on this device.': 'Wähle einen Server aus dem Katalog oder trage ihn per URL bzw. als lokalen Befehl ein. Zugangsdaten bleiben verschlüsselt auf diesem Gerät.',
   'Turn off': 'Ausschalten',
   'Turn on': 'Einschalten',
   'Connected': 'Verbunden',

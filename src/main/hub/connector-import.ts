@@ -93,8 +93,8 @@ export function resolveRefs(raw: string, env: ImportContext['env'], source: Sour
 
 const envRef = (name: string, env: ImportContext['env']): Val => ({ raw: `$${name}`, value: env[name] || null, refs: [name] })
 
-const SECRET_NAME = /(api[-_]?key|apikey|token|secret|password|passwd|pwd|auth|bearer|credential|private[-_]?key|access[-_]?key|session)/i
-const TOKEN_LIKE = /^(sk|pk|rk)[-_][A-Za-z0-9_-]{16,}$|^gh[pousr]_[A-Za-z0-9]{20,}$|^xox[abpors]-[A-Za-z0-9-]{10,}$|^glpat-[A-Za-z0-9_-]{16,}$|^ya29\.[A-Za-z0-9._-]{20,}$|^eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/
+export const SECRET_NAME = /(api[-_]?key|apikey|token|secret|password|passwd|pwd|auth|bearer|credential|private[-_]?key|access[-_]?key|session)/i
+export const TOKEN_LIKE = /^(sk|pk|rk)[-_][A-Za-z0-9_-]{16,}$|^gh[pousr]_[A-Za-z0-9]{20,}$|^xox[abpors]-[A-Za-z0-9-]{10,}$|^glpat-[A-Za-z0-9_-]{16,}$|^ya29\.[A-Za-z0-9._-]{20,}$|^eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/
 const HIGH_ENTROPY = /^[A-Za-z0-9+/_=-]{32,}$/
 
 /** Does an argument (or the argument after an option) look like a secret? */

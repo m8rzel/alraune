@@ -8,6 +8,7 @@ import { accountConnectorName, cleanAccountLabel, connectorService } from '@shar
 import { PRODUCT_NAME } from '@shared/brand'
 import { googleCatalog, googleCatalogEntry } from './google-connectors'
 import { t } from '@shared/i18n'
+import type { RawEntry } from './connector-paste-parse'
 
 // Test instances (LEITSTAND_TEST) may use a fake registry; otherwise always the official one
 const TEST_REGISTRY = process.env.LEITSTAND_TEST === '1' ? process.env.LEITSTAND_CATALOG_URL : undefined
@@ -129,7 +130,7 @@ function vars(list: RegVar[] | undefined, target: 'header' | 'env'): { inputs: C
 }
 
 /** Private or local host (LAN, loopback, link-local) – not offered from the catalog. */
-function privateHost(host: string): boolean {
+export function privateHost(host: string): boolean {
   const h = host.replace(/^\[|\]$/g, '').toLowerCase()
   // IPv6 literal: loopback, unspecified, ULA, link-local and IPv4-mapped (::ffff:…) – only for addresses, never for names
   if (h.includes(':')) return h === '::1' || h === '::' || /^f[cd]/.test(h) || h.startsWith('fe80') || h.startsWith('::ffff:')
@@ -231,6 +232,34 @@ export function optionsOf(s: RegServer): CatalogOption[] {
   // Very many remotes (e.g. one server per sub-service): streamable before SSE, at most 8 routes
   const remotes = out.filter((o) => o.kind === 'remote').sort((a, b) => Number(a.label.includes('SSE')) - Number(b.label.includes('SSE')))
   return [...remotes.slice(0, 8), ...out.filter((o) => o.kind === 'package')]
+}
+
+/** server.json of a repo (same format as the registry) as entries for "Paste a link or configuration". */
+export function catalogRaw(server: Record<string, unknown>): RawEntry[] {
+  if (typeof server.name !== 'string' || !(Array.isArray(server.packages) || Array.isArray(server.remotes))) return []
+  let options: CatalogOption[]
+  try {
+    options = optionsOf(server as unknown as RegServer)
+  } catch {
+    return [] // foreign file in an unexpected form
+  }
+  return options
+    .filter((o) => !o.unsupported)
+    .map((o) => {
+      const value = (i: CatalogInputField) => i.fixed ?? i.template?.replace(/\{([^{}]+)\}/, '<$1>') ?? i.default ?? ''
+      const env = o.inputs.filter((i) => i.target === 'env').map((i): [string, string] => [i.name, value(i)])
+      return {
+        name: null,
+        command: o.command,
+        args: o.registryType === 'oci' ? dockerEnvFlags(o, env.map(([key]) => ({ key }))) : o.args,
+        env,
+        headers: o.inputs.filter((i) => i.target === 'header').map((i): [string, string] => [i.name, value(i)]),
+        url: o.url,
+        type: '',
+        inputs: new Map(),
+        says: new Map(o.inputs.map((i) => [i.name, i.required ? ('required' as const) : ('optional' as const)]))
+      }
+    })
 }
 
 /** Display name: own title, otherwise the last name part; for "mcp"/"server" the brand from the domain (com.notion/mcp → Notion). */

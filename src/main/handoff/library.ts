@@ -134,7 +134,7 @@ function maskUrl(url: string | null, masked: string[]): string | null {
 function maskHeader(v: string, masked: string[]): string {
   const m = /^([^:]+):\s*(.*)$/.exec(v)
   // ${VAR} is a reference to an environment variable, not a secret
-  if (!m || !m[2] || /^\$\{\w+\}$/.test(m[2].trim())) return v
+  if (!m || !m[2] || /^((bearer|basic|token)\s+)?\$\{\w+\}$/i.test(m[2].trim())) return v
   if (!SECRET_NAME_RE.test(m[1]) && !/^(bearer|basic|token)\s/i.test(m[2])) return v
   masked.push(m[1].trim())
   return `${m[1]}:`
@@ -149,7 +149,12 @@ function maskArgs(args: string[], masked: string[]): string[] {
     const isFlag = /^--?[A-Za-z0-9_.-]+$/.test(a)
     const next = args[i + 1]
     const kv = flagEq ?? plainEq
-    if (/^https?:\/\//i.test(a)) out.push(maskUrl(a, masked) ?? a)
+    // ${NAME} stands for an encrypted variable of the connector: a reference, not a secret
+    if (kv && /^\$\{\w+\}$/.test(kv[2])) out.push(a)
+    else if (isFlag && next !== undefined && /^\$\{\w+\}$/.test(next)) {
+      out.push(a, next)
+      i++
+    } else if (/^https?:\/\//i.test(a)) out.push(maskUrl(a, masked) ?? a)
     else if (flagEq && /^(--header|-H)$/i.test(flagEq[1])) out.push(`${flagEq[1]}=${maskHeader(flagEq[2], masked)}`)
     else if (kv && SECRET_NAME_RE.test(kv[1])) {
       // --token=… and Docker pattern -e GITHUB_TOKEN=…: whole value gone, even if it is an address

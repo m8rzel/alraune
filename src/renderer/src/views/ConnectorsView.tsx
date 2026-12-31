@@ -5,6 +5,7 @@ import { MAX_CONNECTOR_HEADERS, type ConnectorClientMode, type ConnectorImportCa
 import { INBOX_PROJECT_ID } from '@shared/types'
 import { selectCls } from '../components/hub/ImportDialog'
 import { CatalogDialog } from '../components/hub/CatalogDialog'
+import { PasteBox, PasteReview } from '../components/hub/PasteConnector'
 import { AccountDialog } from '../components/hub/AccountDialog'
 import { AgentSetupButton, AgentSetupDialog, type AgentSetupTarget } from '../components/hub/AgentSetupDialog'
 import { ConnectorTools } from '../components/hub/ConnectorTools'
@@ -20,6 +21,7 @@ import { PRODUCT_NAME } from '@shared/brand'
 import { connectorService, connectorTitle, MAX_ACCOUNT_LABEL } from '@shared/connector-accounts'
 import { needsManualSetup } from '@shared/connector-setup'
 import { localeTag, t, tn } from '@shared/i18n'
+import type { ConnectorUpdate, PasteResult } from '@shared/connector-paste'
 
 interface EntryDraft {
   key: string
@@ -79,7 +81,7 @@ type Transport = Connector['transport']
 /** Sign-in like in Claude: none, on demand ("Sign in" button) or right after saving. */
 type SignInMode = 'none' | 'onDemand' | 'now'
 
-function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | null; onClose: () => void; onSaved: (c: Connector, signInNow: boolean) => void }) {
+function ConnectorDialog({ initial, onClose, onSaved, onPasted }: { initial: Connector | null; onClose: () => void; onSaved: (c: Connector, signInNow: boolean) => void; onPasted?: (r: PasteResult) => void }) {
   const [name, setName] = useState(initial?.name ?? '')
   const [account, setAccount] = useState(initial?.account ?? '')
   const [transport, setTransport] = useState<Transport>(initial?.transport ?? 'http')
@@ -170,6 +172,14 @@ function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | n
       }
     >
       <div className="flex flex-col gap-3.5">
+        {onPasted && (
+          <>
+            <PasteBox onRead={onPasted} />
+            <div className="mt-1 flex items-center gap-3 text-xs text-muted">
+              <span className="h-px flex-1 bg-line2" /> {t('or enter it yourself')} <span className="h-px flex-1 bg-line2" />
+            </div>
+          </>
+        )}
         <div className="flex gap-3">
           <Field label={t('Name')} hint={t('Lowercase letters, digits, - and _')}>
             <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder={t('e.g. linear')} />
@@ -489,6 +499,8 @@ export function ConnectorsView() {
   const [importing, setImporting] = useState(false)
   const [agent, setAgent] = useState<{ title: string; target: AgentSetupTarget } | null>(null)
   const [catalog, setCatalog] = useState(false)
+  const [pasted, setPasted] = useState<PasteResult | null>(null)
+  const updates = useApi('hub.connectors.updates', [])
   const [checking, setChecking] = useState<string | null>(null)
   const items = list.data ?? []
   const s = useStore()
@@ -538,6 +550,19 @@ export function ConnectorsView() {
     if (r?.status === 'ok') toast.success(t('“{name}” connected · {detail}', { name: connectorTitle(c), detail: r.statusDetail }))
     else if (r) toast.error(t('“{name}”: {detail}', { name: connectorTitle(c), detail: r.statusDetail ?? t('not reachable') }))
   }
+  // Pinned packages only change here, with the new command in view
+  const update = async (c: Connector, u: ConnectorUpdate) => {
+    const text = (
+      <div className="flex flex-col gap-2">
+        <span>{t('Version {current} becomes {latest}. This command will be started:', { current: u.current, latest: u.latest })}</span>
+        <code className="break-all rounded-md bg-raised2 px-2 py-1.5 font-mono text-xs">{u.command}</code>
+      </div>
+    )
+    if (!(await confirmDialog(text, { title: t('Update “{name}”', { name: connectorTitle(c) }), confirmLabel: t('Update') }))) return
+    const next = await act('hub.connectors.applyUpdate', u.id, u.command)
+    updates.reload()
+    if (next) await check(next)
+  }
   const signIn = async (c: Connector) => {
     if (!(await releaseHandoff(c))) return list.reload()
     setChecking(c.id)
@@ -575,7 +600,7 @@ export function ConnectorsView() {
           {list.loading && !list.data && <Spinner />}
           {list.data && items.length === 0 && (
             <Empty title={t('No connectors yet')} icon={<Plug size={18} />}>
-              {t('Pick a server from the catalog or add it by URL or as a local command. Credentials stay encrypted on this device.')}
+              {t('Pick a server from the catalog or paste a link or configuration under “Add connector”. Credentials stay encrypted on this device.')}
             </Empty>
           )}
           <div className="flex flex-col">
@@ -608,6 +633,13 @@ export function ConnectorsView() {
                     {c.checkedAt && <span className="text-muted"> · {t('checked {time}', { time: relTime(c.checkedAt) })}</span>}
                   </div>
                   <OriginLine c={c} />
+                  {(updates.data ?? [])
+                    .filter((u) => u.id === c.id)
+                    .map((u) => (
+                      <button key={u.id} type="button" className="w-fit text-xs text-ink2 underline decoration-line3 underline-offset-2 hover:text-ink" onClick={() => void update(c, u)}>
+                        {t('Version {latest} is available (pinned: {current})', { latest: u.latest, current: u.current })}
+                      </button>
+                    ))}
                   {c.handoffFrom && (
                     <div className="text-xs text-ink2">{t('Taken over from {from} – without credentials. Review and approve before turning it on.', { from: c.handoffFrom })}</div>
                   )}
@@ -705,9 +737,32 @@ export function ConnectorsView() {
           }}
         />
       )}
+      {pasted && (
+        <PasteReview
+          result={pasted}
+          onBack={() => {
+            setPasted(null)
+            setEdit('new')
+          }}
+          onClose={() => setPasted(null)}
+          onChanged={list.reload}
+          onSignIn={(c) => {
+            setPasted(null)
+            void signIn(c)
+          }}
+        />
+      )}
       {edit && (
         <ConnectorDialog
           initial={edit === 'new' ? null : edit}
+          onPasted={
+            edit === 'new'
+              ? (r) => {
+                  setEdit(null)
+                  setPasted(r)
+                }
+              : undefined
+          }
           onClose={() => setEdit(null)}
           onSaved={(c, signInNow) => {
             setEdit(null)

@@ -12,6 +12,7 @@ import { addBoardsFromVersion, addDesignComment, changeDesignFromApp, listVersio
 import { exportBoardPng } from './design-pdf'
 import { applyImport, scanImportCandidates } from './connector-import'
 import { installFromCatalog, searchCatalog } from './connector-catalog'
+import { addPasted, applyConnectorUpdate, connectorUpdates, readPaste } from './connector-paste'
 import { startConnectorSetup } from './connector-setup-start'
 import { getClientMetadataUrl, needsRefresh, refreshConnectorToken, setClientMetadataUrl, setOAuthUrlOpener, signInConnector, signOutConnector } from './connector-oauth'
 import {
@@ -266,6 +267,16 @@ export function registerHubIpc(): void {
   handle('hub.connectors.addAccount', (input) => addConnectorAccount(input))
   handle('hub.connectors.setupWithAgent', (input) => startConnectorSetup(input))
   handle('hub.connectors.setupBrowser', () => getRepo().getSetting<BrowserEngine | null>(CONNECTOR_SETUP_BROWSER_KEY, null))
+  handle('hub.connectors.pasteRead', (text) => readPaste(text))
+  handle('hub.connectors.pasteAdd', (input) => addPasted(input))
+  handle('hub.connectors.updates', () => connectorUpdates())
+  handle('hub.connectors.applyUpdate', (id, command) => applyConnectorUpdate(id, command))
+  handle('hub.connectors.pickPath', async (kind) => {
+    const win = BrowserWindow.getFocusedWindow()
+    const o: Electron.OpenDialogOptions = kind === 'file' ? { title: t('Choose file'), properties: ['openFile'] } : { title: t('Choose folder'), properties: ['openDirectory', 'createDirectory'] }
+    const res = win ? await dialog.showOpenDialog(win, o) : await dialog.showOpenDialog(o)
+    return res.canceled ? null : (res.filePaths[0] ?? null)
+  })
   handle('hub.connectors.setEnabled', (id, enabled) => setConnectorEnabled(id, enabled))
   handle('hub.connectors.check', async (id) => {
     // OAuth: refresh an expired token beforehand (errors end up in the state, the check then shows 401)

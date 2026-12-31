@@ -7,13 +7,16 @@ import { getDefaultEnvironment, StdioClientTransport } from '@modelcontextprotoc
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
-import { connectorHandoffNoteKey, type ConnectorClientMode, type ConnectorHandoffNote } from '@shared/api/hub'
+import { connectorHandoffNoteKey, connectorPinKey, type ConnectorClientMode, type ConnectorHandoffNote } from '@shared/api/hub'
 import type { ConnectorAccountInput, ConnectorAuth, ConnectorInput, ConnectorOrigin, ConnectorOAuthState, ConnectorPick, ConnectorScope, ConnectorTool, ConnectorView, McpServerSpec, ProjectConnector, ThreadConnector } from '@shared/api/hub'
 import { getRepo } from '../context'
 import { newId, nowIso } from '../db/db'
 import { setConnectorReadOnlyLookup } from '../permissions/levels'
 import { closeBridgeSessions, closeThreadBridgeSessions } from './connector-bridge'
 import { redact } from './redact'
+import { explainStartError } from './connector-errors'
+import { batchSsh } from './plugins'
+import { childPathEnv } from '../harness/util'
 import { accountConnectorName, cleanAccountLabel, connectorService } from '@shared/connector-accounts'
 import { PRODUCT_NAME } from '@shared/brand'
 import { t, tn } from '@shared/i18n'
@@ -22,6 +25,8 @@ type Row = Record<string, any>
 type SecretKind = 'header' | 'env' | 'oauth' | 'client'
 const db = () => getRepo().db
 const CHECK_TIMEOUT_MS = 15_000
+/** Local servers load their package on the first start (npx, uvx, docker). */
+const CHECK_LOCAL_TIMEOUT_MS = 120_000
 const RESERVED_NAMES = new Set(['leitstand'])
 
 // ---------- Encryption (swappable; safeStorage in the main process, plaintext encoding in tests) ----------
@@ -444,6 +449,8 @@ export function addConnectorAccount(input: ConnectorAccountInput): ConnectorView
     // Tools the user switched off stay off for the new account too
     db().prepare('UPDATE hub_connectors SET disabled_tools = ?, off_harnesses = ?, scope = ? WHERE id = ?').run(src.disabled_tools, src.off_harnesses, src.scope, added.id)
     db().prepare('INSERT INTO hub_connector_scopes (connector_id, project_id, mode) SELECT ?, project_id, mode FROM hub_connector_scopes WHERE connector_id = ?').run(added.id, src.id)
+    const pin = getRepo().getSetting<unknown>(connectorPinKey(src.id), null)
+    if (pin) getRepo().setSetting(connectorPinKey(added.id), pin)
     return getConnector(added.id)
   })()
 }
@@ -465,6 +472,7 @@ export function confirmConnectorHandoff(id: string): ConnectorView {
 
 export function deleteConnector(id: string): void {
   getRepo().deleteSetting(connectorHandoffNoteKey(id))
+  getRepo().deleteSetting(connectorPinKey(id))
   db().prepare('DELETE FROM hub_connectors WHERE id = ?').run(id)
   closeBridgeSessions(id)
 }
@@ -473,6 +481,14 @@ function decryptAll(connectorId: string, kind: SecretKind): Record<string, strin
   const out: Record<string, string> = {}
   for (const s of secretsOf(connectorId, kind)) out[s.key] = cipher.decrypt(s.value_enc)
   return out
+}
+
+/**
+ * ${NAME} in an argument stands for an encrypted variable of this connector (some servers only take their key as an
+ * argument). Replaced once, right before the start; everything else stays as written.
+ */
+function startArgs(r: Row, env: Record<string, string>): string[] {
+  return (JSON.parse(r.args || '[]') as string[]).map((a) => a.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (all, name: string) => (Object.hasOwn(env, name) ? env[name] : all)))
 }
 
 /** Headers to the actual server: stored values plus the OAuth access token (an own Authorization takes precedence). */
@@ -515,8 +531,8 @@ function connectionOf(r: Row, proxy?: ConnectorProxy, remote = false): McpServer
     if (Object.keys(headers).length) spec.headers = headers
   } else {
     spec.command = r.command
-    spec.args = JSON.parse(r.args || '[]') as string[]
     const env = decryptAll(r.id, 'env')
+    spec.args = startArgs(r, env)
     if (Object.keys(env).length) spec.env = env
   }
   return spec
@@ -576,8 +592,10 @@ export function connectorUpstream(id: string, projectId: string, threadId?: stri
     const h = getRepo().getThread(threadId)?.harness
     if (h && jsonList(r.off_harnesses).includes(h)) return null
   }
-  if (r.transport === 'stdio')
-    return { id: r.id, name: r.name, account: r.account, transport: 'stdio', url: '', auth: 'none', headers: {}, command: r.command, args: JSON.parse(r.args || '[]') as string[], env: decryptAll(r.id, 'env') }
+  if (r.transport === 'stdio') {
+    const env = decryptAll(r.id, 'env')
+    return { id: r.id, name: r.name, account: r.account, transport: 'stdio', url: '', auth: 'none', headers: {}, command: r.command, args: startArgs(r, env), env }
+  }
   return { id: r.id, name: r.name, account: r.account, transport: r.transport === 'sse' ? 'sse' : 'http', url: r.url, auth: r.auth, headers: upstreamHeaders(r), command: '', args: [], env: {} }
 }
 
@@ -826,6 +844,13 @@ export function connectorsForProject(projectId: string): ProjectConnector[] {
 
 export { redact } from './redact'
 
+/** Packages straight from a Git repo: use the user's SSH agent, but never wait for a password nobody can enter. */
+function gitEnv(args: string[]): Record<string, string> {
+  if (!args.some((a) => /^(git\+|github:)/.test(a))) return {}
+  const agent = process.env.SSH_AUTH_SOCK
+  return { GIT_TERMINAL_PROMPT: '0', ...batchSsh(), ...(agent ? { SSH_AUTH_SOCK: agent } : {}) }
+}
+
 /** Connection to an MCP server (check and bridge). stdio starts in the folder `cwd` if given. */
 export function transportFor(spec: McpServerSpec, stderrTail: { text: string }, cwd?: string): Transport {
   if (spec.transport === 'http') {
@@ -841,7 +866,8 @@ export function transportFor(spec: McpServerSpec, stderrTail: { text: string }, 
   const t = new StdioClientTransport({
     command: spec.command!,
     args: spec.args ?? [],
-    env: { ...getDefaultEnvironment(), ...(spec.env ?? {}) },
+    // PATH like for harnesses: started from the Finder, npx, uvx or docker would otherwise not be found
+    env: { ...getDefaultEnvironment(), PATH: childPathEnv(), ...gitEnv(spec.args ?? []), ...(spec.env ?? {}) },
     stderr: 'pipe',
     ...(cwd ? { cwd } : {})
   })
@@ -900,11 +926,12 @@ export async function checkConnector(id: string): Promise<ConnectorView> {
   let detail: string | null = null
   let tools: ConnectorTool[] = []
   try {
-    tools = await probeMcpTools(specOf(r))
+    tools = await probeMcpTools(specOf(r), r.transport === 'stdio' ? CHECK_LOCAL_TIMEOUT_MS : CHECK_TIMEOUT_MS)
     detail = tn(tools.length, '{count} tool', '{count} tools')
   } catch (err) {
     status = 'error'
     detail = (err instanceof Error ? err.message : String(err)).slice(0, 500)
+    if (r.transport === 'stdio') detail = explainStartError(r.command, detail)
     // 401 for HTTP: hint at the sign-in
     if (r.transport !== 'stdio' && /\b401\b|unauthori[sz]ed|invalid_token/i.test(detail)) {
       const signedIn = r.auth === 'oauth' && !!db().prepare("SELECT 1 FROM hub_connector_secrets WHERE connector_id = ? AND kind = 'oauth' AND key = 'tokens'").get(id)

@@ -3,6 +3,7 @@
 import type { DownloadFormat } from '../download'
 import type { BrowserEngine } from '../browser-engine'
 import type { ConnectorSetupInput } from '../connector-setup'
+import type { ConnectorUpdate, PasteAddInput, PasteResult } from '../connector-paste'
 import type { ModelSizePreview } from '../model3d'
 import type { Artifact, HarnessId, Thread } from '../types'
 
@@ -568,6 +569,8 @@ export interface ConnectorView {
 
 /** Settings key of the takeover note (device switch, handoff/library.ts). */
 export const connectorHandoffNoteKey = (connectorId: string): string => `connectors.handoffNote.${connectorId}`
+/** Settings key: package pinned when pasting (connector-paste.ts), basis for the update notice. */
+export const connectorPinKey = (connectorId: string): string => `connectors.pin.${connectorId}`
 export interface ConnectorHandoffNote {
   from: string
   at: string
@@ -1104,6 +1107,16 @@ export interface HubApi {
   'hub.connectors.setupWithAgent': (input: ConnectorSetupInput) => Thread
   /** Browser chosen last for setup chats, null = never chosen. */
   'hub.connectors.setupBrowser': () => BrowserEngine | null
+  /** "Paste a link or configuration": recognizes servers in JSON, TOML, commands and links. Only reads, starts nothing. */
+  'hub.connectors.pasteRead': (text: string) => PasteResult
+  /** Stores a recognized server with the confirmed command; adding the same one again corrects it. Starts nothing yet. */
+  'hub.connectors.pasteAdd': (input: PasteAddInput) => { connector: ConnectorView; needsSignIn: boolean }
+  /** Pinned connectors with a newer state (asked at most every few hours). */
+  'hub.connectors.updates': () => ConnectorUpdate[]
+  /** Pin to the newer state; `command` as confirmed by the user. */
+  'hub.connectors.applyUpdate': (id: string, command: string) => ConnectorView
+  /** Folder or file for a recognized server; null = cancelled. */
+  'hub.connectors.pickPath': (kind: 'folder' | 'file') => string | null
   'hub.connectors.setEnabled': (id: string, enabled: boolean) => ConnectorView
   /** Check status or "Reconnect": initialize + tools/list. */
   'hub.connectors.check': (id: string) => ConnectorView

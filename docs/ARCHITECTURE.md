@@ -452,6 +452,20 @@ Chromium can read, scales it to a 256 × 256 px PNG (whole, transparent margins;
 `lib/projectIcons.ts` shares them with every `ProjectIcon`. A symbol or explicit initials (local, prefs `projectSymbols`) take
 precedence; the image stays in the project until it is removed. Check: `scripts/check-project-icon.cjs`.
 
+## Adding a connector by pasting
+
+"Add connector" starts with one field for a link, JSON/TOML block or command. `hub/connector-paste.ts` reads it, the preview
+is `components/hub/PasteConnector.tsx`, what is started is built by `fillPaste` in `shared/connector-paste.ts` (both sides).
+
+- **Reading starts nothing.** `connector-paste-parse.ts` extracts configurations from text and refuses shells, chained commands
+  and inline code; `connector-paste-links.ts` reads GitHub (anonymously, then `gh`, then a clone), npm and PyPI. README text is
+  foreign content: only configuration blocks count, never prose.
+- **Confirmation:** the main process keeps the result under a token and compares the command shown in the preview with the one
+  it builds itself. Keys become encrypted env vars; in arguments they are stored as `${NAME}` and filled in at start (`startArgs`).
+- **Pinning** (`connector-paste-pin.ts`): npm/PyPI version, Git commit or Docker digest, stored in the setting
+  `connectors.pin.<id>`. Newer versions are only offered; applying one shows the full command again.
+- `scripts/check-connector-paste.cjs` pastes and starts real public examples in a throwaway instance.
+
 ## Several accounts per connector
 
 "gmail · Privat" and "gmail · Arbeit" are two connectors (`hub_connectors`) with the same `service` and their own `account`

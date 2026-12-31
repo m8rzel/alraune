@@ -130,7 +130,7 @@ export function gitUrlOf(src: Source, auth = false): string {
 }
 
 /** SSH without prompts – but only if you have not configured an SSH command yourself (environment or core.sshCommand). */
-function batchSsh(): Record<string, string> {
+export function batchSsh(): Record<string, string> {
   if (process.env.GIT_SSH_COMMAND || process.env.GIT_SSH) return {}
   try {
     if (execFileSync('git', ['config', '--get', 'core.sshCommand'], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }).trim()) return {}
@@ -167,7 +167,7 @@ function git(args: string[], cwd?: string, auth = false): Promise<void> {
 }
 
 /** Fetches a source into a fresh temporary folder (shallow, without history) and returns it. */
-async function fetchSource(src: Source, auth = false): Promise<string> {
+export async function fetchSource(src: Source, auth = false): Promise<string> {
   const url = gitUrlOf(src, auth)
   const tmp = mkdtempSync(join(tmpdir(), 'leitstand-git-'))
   const dest = join(tmp, 'repo')
