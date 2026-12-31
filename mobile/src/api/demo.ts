@@ -154,6 +154,13 @@ function macMiniWorld(): World {
         threadId: 't-mobile',
         kind: 'choice',
         question: t('How does the iPhone app talk to your Macs?'),
+        meta: {
+          ask: {
+            question: t('How does the iPhone app talk to your Macs?'),
+            explanation: t('Over the server the status is there right away. Commands take the **direct way** to the Mac.'),
+            background: t('Both ways are encrypted. Tailscale has to be signed in on the phone once; without it the app still shows everything from the last sync.'),
+          },
+        },
         options: [
           { id: 'o1', label: t('Sync server + Tailscale'), description: t('Status via the server, control directly in the tailnet'), recommended: true },
           { id: 'o2', label: t('Sync server only'), description: t('Works everywhere, commands a bit slower') },

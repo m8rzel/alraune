@@ -9,6 +9,7 @@ import { router } from 'expo-router'
 import { ChevronDown, ChevronRight, CornerDownRight, File as FileIcon, MessageCircle, FileText, Image as ImageIcon } from 'lucide-react-native'
 import type { Artifact, Decision, Message, RunaOverview, Thread } from '@/api/contract'
 import { fileName, splitAttachments, type MessageAttachment } from '@/lib/attachments'
+import { advice, decisionAsk, isWeighty, plainBlock, recommendedOption, shortQuestion } from '@/lib/decisionCard'
 import { harnessMeta, plainText, quoteFor, threadDot } from '@/lib/format'
 import { runaMeta, splitMentions } from '@/lib/runa'
 import { groupSteps, stepCount, stepRows, type StepRow } from '@/lib/steps'
@@ -394,11 +395,57 @@ function AttachmentTile({ attachment }: { attachment: MessageAttachment }) {
   )
 }
 
+/** An approval word for word: it names the command. Otherwise the question in bold, the explanation in normal type, background behind "More" unless it mentions costs or loss. */
+function DecisionText({ decision }: { decision: Decision }) {
+  const { c } = useTheme()
+  const [more, setMore] = useState(false)
+  const ask = decisionAsk(decision)
+  const words = advice(decision)
+  const weighty = !!ask?.background && isWeighty(ask.background)
+  if (decision.kind === 'permission')
+    return (
+      <Txt size={16} style={{ lineHeight: 23 }}>
+        {decision.question}
+      </Txt>
+    )
+  return (
+    <View style={{ gap: 8 }}>
+      {ask ? (
+        <Txt size={17} weight="semibold" style={{ lineHeight: 23 }}>
+          {plainBlock(ask.question)}
+        </Txt>
+      ) : (
+        <Markdown text={decision.question} />
+      )}
+      {ask?.explanation ? <Markdown text={ask.explanation} /> : null}
+      {ask?.background && (more || weighty) ? <Markdown text={ask.background} /> : null}
+      {ask?.background && !weighty ? (
+        <Pressable
+          onPress={() => setMore(!more)}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: more }}
+          style={({ pressed }) => ({ minHeight: 36, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 4, opacity: pressed ? 0.6 : 1 })}
+        >
+          <Txt size={14} color={c.muted}>
+            {more ? t('Less') : t('More')}
+          </Txt>
+          <ChevronDown size={16} color={c.muted} strokeWidth={1.9} style={{ transform: [{ rotate: more ? '180deg' : '0deg' }] }} />
+        </Pressable>
+      ) : null}
+      {words ? (
+        <Txt size={14} color={c.muted}>
+          {words}
+        </Txt>
+      ) : null}
+    </View>
+  )
+}
+
 /** Decision: question, options as plain choice rows or a custom answer, Apply (with Face ID) / Later. */
 export function DecisionCard({ decision, transport, threads, onDecided }: { decision: Decision; transport: Transport; threads?: Thread[]; onDecided?: () => void }) {
   const { c } = useTheme()
   const act = useAction()
-  const recommended = decision.recommendation ?? decision.options.find((o) => o.recommended)?.id ?? null
+  const recommended = recommendedOption(decision)
   const [choice, setChoice] = useState<string | null>(recommended)
   const [later, setLater] = useState(false)
   /** null = no custom answer; otherwise free text instead of an option (like DecisionCard.tsx on the desktop). */
@@ -417,7 +464,7 @@ export function DecisionCard({ decision, transport, threads, onDecided }: { deci
           {decision.status === 'cancelled' ? t(CLOSED_TEXT[closedKind].cancelled) : t(CLOSED_TEXT[closedKind].made)}
         </Txt>
         <Txt size={14.5} weight="medium">
-          {decision.question}
+          {shortQuestion(decision)}
         </Txt>
         {label ? (
           <Txt size={13.5} color={c.text2}>
@@ -433,12 +480,12 @@ export function DecisionCard({ decision, transport, threads, onDecided }: { deci
       <Pressable
         onPress={() => setLater(false)}
         accessibilityRole="button"
-        accessibilityLabel={t('Open decision: {question}', { question: decision.question })}
+        accessibilityLabel={t('Open decision: {question}', { question: shortQuestion(decision) })}
         style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 10 }}
       >
         <Dot kind="wait" />
         <Txt size={14} color={c.text2} lines={1} style={{ flex: 1 }}>
-          {decision.question}
+          {shortQuestion(decision)}
         </Txt>
         <Txt size={13} color={c.link}>
           {t('Open')}
@@ -464,9 +511,7 @@ export function DecisionCard({ decision, transport, threads, onDecided }: { deci
           {from ? t('{kind} · from “{thread}”', { kind: kindLabel, thread: from }) : kindLabel}
         </Txt>
       </View>
-      <Txt size={16} weight="semibold" style={{ lineHeight: 22 }}>
-        {decision.question}
-      </Txt>
+      <DecisionText decision={decision} />
       <View>
         {decision.options.map((o, i) => {
           const on = free === null && choice === o.id

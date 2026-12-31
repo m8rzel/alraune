@@ -12,6 +12,7 @@ import { ProjectIcon } from '@/components/ProjectIcon'
 import { Header, Screen } from '@/components/Screen'
 import { SheetList } from '@/components/Sheet'
 import { Display, Dot, HarnessBadge, Label, Txt } from '@/components/ui'
+import { shortQuestion } from '@/lib/decisionCard'
 import { greeting, needsYou, relTime, threadDot, type DotKind } from '@/lib/format'
 import { orderedProjects, type ProjectRef } from '@/lib/sidebar'
 import { useStableOrder } from '@/lib/stableOrder'
@@ -72,7 +73,7 @@ export default function Home() {
         key: `d:${r.conn.mac.id}:${x.decision.id}`,
         icon: iconOf(r.conn.mac.id, x.decision.projectId),
         dot: 'wait' as const,
-        title: x.decision.question,
+        title: shortQuestion(x.decision),
         sub: [x.project, r.conn.mac.name].join(' · '),
         open: () => router.push({ pathname: '/project/[id]', params: { id: x.decision.projectId, mac: r.conn.mac.id } }),
       }))

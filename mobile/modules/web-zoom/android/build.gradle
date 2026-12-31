@@ -1,0 +1,20 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'io.spacelane.alraune'
+version = '1.0.0'
+
+android {
+  namespace "io.spacelane.alraune.webzoom"
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+}
+
+dependencies {
+  // Same version as react-native-webview
+  implementation "androidx.webkit:webkit:1.14.0"
+}

@@ -5,11 +5,12 @@
 // The preview runs in a WebView (address on the Mac with a short-lived token, in demo mode finished HTML).
 // Versions: tapping one shows it, a bar leads back; if a newer one arrives while reading, the bar offers it.
 // Designs: tapping a board in the overview opens it large (BoardViewer).
+// Zoom: two fingers or a double tap (ZoomWeb); a PDF on Android becomes pictures of its pages first (PdfPages).
 import { useEffect, useRef, useState, type ComponentRef } from 'react'
 import { ActivityIndicator, Alert, Linking, Pressable, TextInput, View } from 'react-native'
 import { StatusBar } from 'expo-status-bar'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { WebView } from 'react-native-webview'
+import type { WebView } from 'react-native-webview'
 import { router, Stack, useLocalSearchParams } from 'expo-router'
 import { Check, Ellipsis, MessageCircle, Pencil, Share as ShareIcon } from 'lucide-react-native'
 import { INBOX_LABEL, INBOX_PROJECT_ID, type Artifact, type ArtifactComment, type ArtifactVersion, type Project } from '@/api/contract'
@@ -17,7 +18,11 @@ import { errorText, type ArtifactRuntime } from '@/api/transport'
 import { documentScript, imageScript, isDarkColor, pageColorScript, parsePageMessage } from '@/lib/artifactPage'
 import { runtimeBridgeScript } from '@/lib/artifactRuntime'
 import { designOverviewScript, parseBoardMessage, type Board } from '@/lib/designBoards'
+import { zoomScript } from '@/lib/webZoom'
+import { useAndroidPdf } from '@/lib/androidPdf'
 import { BoardViewer } from '@/components/BoardViewer'
+import { PdfPages } from '@/components/PdfPages'
+import { ZoomWeb } from '@/components/ZoomWeb'
 import { ArtifactThumb, kindLabel } from '@/components/ArtifactThumb'
 import { FormSheet } from '@/components/FormSheet'
 import { ProjectIcon } from '@/components/ProjectIcon'
@@ -123,13 +128,9 @@ export default function ArtifactScreen() {
   // Live parts: the page's requests go via the remote control to the Mac (read only); responses go back into the page
   const web = useRef<ComponentRef<typeof WebView>>(null)
   const runtime = preview.state === 'ready' ? preview.runtime : null
-  const onRuntimeMessage = (data: string) => {
-    let m: { __lsMobile?: unknown; id?: unknown; body?: unknown }
-    try {
-      m = JSON.parse(data) as typeof m
-    } catch {
-      return
-    }
+  const onPageMessage = (message: unknown) => {
+    if (!message || typeof message !== 'object') return
+    const m = message as { __lsMobile?: unknown; id?: unknown; body?: unknown }
     const color = parsePageMessage(m)
     if (color) return setPageColor(color)
     const board = previewPrefix ? parseBoardMessage(m) : null
@@ -157,14 +158,16 @@ export default function ArtifactScreen() {
           bottom: insets.bottom + 96,
         })
       : null
-  const pageScript = [previewPrefix && !isDocument ? designOverviewScript : '', docScript ?? '', a?.kind === 'image' ? imageScript(c.bg) : '', pageColorScript].join('\n')
+  const pageScript = [previewPrefix && !isDocument ? designOverviewScript : '', docScript ?? '', a?.kind === 'image' ? imageScript(c.bg) : '', pageColorScript, zoomScript].join('\n')
   // Light/dark switched while reading: only the colors change, the position in the text stays
   const docReady = !webLoading
   useEffect(() => {
     if (docReady && docScript) web.current?.injectJavaScript(docScript)
   }, [docReady, docScript])
   // The kind decides how the page is shown, so wait for it (and for the font of a document)
-  const canShow = (!!a || !list.loading) && (!isDocument || font !== undefined)
+  const fileUri = a?.kind === 'file' && source && 'uri' in source ? source.uri : null
+  const pdf = useAndroidPdf(fileUri, attempt)
+  const canShow = (!!a || !list.loading) && (!isDocument || font !== undefined) && pdf !== 'loading'
   const own = a?.kind === 'html'
   const band = preview.state === 'ready' && !webError && own && pageColor ? pageColor : c.bg
   const barBottom = insets.bottom + 14
@@ -202,14 +205,16 @@ export default function ArtifactScreen() {
           </View>
         ) : null}
         <View style={{ flex: 1, backgroundColor: band }}>
-          {preview.state === 'ready' && source && canShow && !webError ? (
-            <WebView
+          {preview.state === 'ready' && source && canShow && !webError && pdf ? (
+            <PdfPages key={pdf.file} file={pdf.file} pages={pdf.pages} bg={band} top={8} bottom={insets.bottom + 24} />
+          ) : preview.state === 'ready' && source && canShow && !webError ? (
+            <ZoomWeb
               key={attempt}
-              ref={web}
+              webRef={web}
               source={source}
               {...(preview.runtime && oldVersion === null ? { injectedJavaScriptBeforeContentLoaded: runtimeBridgeScript(preview.runtime) } : {})}
               injectedJavaScript={pageScript}
-              onMessage={(e) => onRuntimeMessage(e.nativeEvent.data)}
+              onPageMessage={onPageMessage}
               // Everything goes through onShouldStartLoadWithRequest: with a narrow list the library opened foreign URLs itself and unasked
               originWhitelist={['*']}
               javaScriptCanOpenWindowsAutomatically={false}
@@ -233,7 +238,7 @@ export default function ArtifactScreen() {
               }}
             />
           ) : null}
-          {preview.state === 'loading' || (preview.state === 'ready' && (webLoading || !canShow) && !webError) ? (
+          {preview.state === 'loading' || (preview.state === 'ready' && ((webLoading && !pdf) || !canShow) && !webError) ? (
             <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', gap: 10, backgroundColor: band }}>
               <ActivityIndicator color={c.muted} />
               <Txt size={13} color={c.muted}>

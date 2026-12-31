@@ -1,7 +1,7 @@
 // Images and videos an agent attached (result_attach), directly in the chat like on the desktop. The preview comes from the
 // Mac; tapping opens the image large or plays the video (streamed from the Mac). A long press offers saving, sharing and copying.
-import { useEffect, useState, type ReactNode } from 'react'
-import { ActivityIndicator, Image, Modal, Platform, Pressable, ScrollView, View } from 'react-native'
+import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react'
+import { ActivityIndicator, Image, Modal, Platform, Pressable, ScrollView, View, type GestureResponderEvent } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { WebView } from 'react-native-webview'
 import * as Haptics from 'expo-haptics'
@@ -13,11 +13,13 @@ import { afterSheet } from '@/lib/afterSheet'
 import { copyImage, saveMedia, shareMedia } from '@/lib/mediaFile'
 import { useFileThumb } from '@/lib/thumbs'
 import { useAction } from '@/lib/useAction'
+import { zoomScript } from '@/lib/webZoom'
 import { useRemote } from '@/state/remote'
 import { useTheme } from '@/theme'
 import { FloatButton } from './Screen'
 import { BottomSheet, SheetList } from './Sheet'
 import { Txt } from './ui'
+import { ZoomWeb } from './ZoomWeb'
 import { t } from '@/i18n'
 
 interface MediaFile {
@@ -182,29 +184,112 @@ function MediaViewer({ f, macId, onClose }: { f: MediaFile; macId: string; onClo
   )
 }
 
-const MEDIA_PAGE = '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=5"><style>html,body{margin:0;height:100%;background:#000}img,video{display:block;width:100%;height:100%;object-fit:contain}</style>'
-const zoomPage = (uri: string) => `${MEDIA_PAGE}<img alt="" src=${JSON.stringify(uri)}>`
+const MEDIA_PAGE = '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=8"><style>html,body{margin:0;height:100%;background:#000}img,video{display:block;width:100%;height:100%;object-fit:contain}</style>'
+/** Android: the preview at once, the original as soon as it is there */
+const picturePage = (uri: string) => `${MEDIA_PAGE}<img alt="" src=${JSON.stringify(uri)}><script>window.__lsOriginal=function(u){var i=new Image();i.onload=function(){document.querySelector('img').src=u};i.src=u}</script>`
 /** Android's WebView offers a bare video address as a download instead of playing it. */
 const videoPage = (uri: string) => `${MEDIA_PAGE}<video controls autoplay playsinline src=${JSON.stringify(uri)}></video>`
 
+/** Address of the picture itself: the preview (2000 px) gets blurry when zoomed in. Older Macs only hand out videos. */
+function useOriginal(f: MediaFile, macId: string): string | null {
+  const { conn } = useRemote()
+  const transport = conn(macId)?.transport
+  const [original, setOriginal] = useState<string | null>(null)
+  useEffect(() => {
+    if (!transport || !/\.(png|jpe?g|webp)$/i.test(f.path)) return
+    let alive = true
+    transport.mediaUrl(f.path).then(
+      (uri) => alive && setOriginal(uri),
+      () => {}
+    )
+    return () => {
+      alive = false
+    }
+  }, [transport, f.path])
+  return original
+}
+
 function LargeImage({ f, macId, onHold }: { f: MediaFile; macId: string; onHold: () => void }) {
   const { uri, loading, error } = useFileThumb(macId, f.path, f.mtime, 2000)
-  const [area, setArea] = useState({ width: 0, height: 0 })
+  const original = useOriginal(f, macId)
   return (
-    <View style={{ flex: 1 }} onLayout={(e) => setArea(e.nativeEvent.layout)}>
-      {uri && Platform.OS === 'android' ? (
-        // ScrollView only zooms on iOS
-        <WebView source={{ html: zoomPage(uri) }} originWhitelist={['*']} setDisplayZoomControls={false} accessibilityLabel={fileName(f.path)} style={{ flex: 1, backgroundColor: '#000' }} />
-      ) : uri ? (
-        <ScrollView maximumZoomScale={5} minimumZoomScale={1} centerContent showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={false}>
-          <Pressable delayLongPress={320} onLongPress={onHold}>
-            <Image source={{ uri }} resizeMode="contain" accessibilityLabel={fileName(f.path)} accessibilityIgnoresInvertColors style={{ width: area.width, height: area.height }} />
-          </Pressable>
-        </ScrollView>
-      ) : (
+    <View style={{ flex: 1 }}>
+      {!uri ? (
         <Centered text={loading ? undefined : (error ?? t('The preview could not be loaded.'))} />
+      ) : Platform.OS === 'android' ? (
+        // ScrollView only zooms on iOS
+        <WebPicture uri={uri} original={original} label={fileName(f.path)} />
+      ) : (
+        <ScrollPicture uri={uri} original={original} label={fileName(f.path)} onHold={onHold} />
       )}
     </View>
+  )
+}
+
+function WebPicture({ uri, original, label }: { uri: string; original: string | null; label: string }) {
+  const web = useRef<ComponentRef<typeof WebView>>(null)
+  const [ready, setReady] = useState(false)
+  useEffect(() => {
+    if (ready && original) web.current?.injectJavaScript(`window.__lsOriginal && window.__lsOriginal(${JSON.stringify(original)}); true;`)
+  }, [ready, original])
+  return (
+    <ZoomWeb
+      webRef={web}
+      source={{ html: picturePage(uri) }}
+      injectedJavaScript={zoomScript}
+      onLoadEnd={() => setReady(true)}
+      originWhitelist={['*']}
+      accessibilityLabel={label}
+      style={{ flex: 1, backgroundColor: '#000' }}
+    />
+  )
+}
+
+/** Two taps within this time zoom */
+const DOUBLE_TAP_MS = 320
+
+function ScrollPicture({ uri, original, label, onHold }: { uri: string; original: string | null; label: string; onHold: () => void }) {
+  const [area, setArea] = useState({ width: 0, height: 0 })
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null)
+  const zoom = useRef(1)
+  const lastTap = useRef(0)
+  const tap = (e: GestureResponderEvent) => {
+    const now = Date.now()
+    const double = now - lastTap.current < DOUBLE_TAP_MS
+    lastTap.current = double ? 0 : now
+    if (!double) return
+    // In the picture's own coordinates, whatever the current zoom
+    const { locationX, locationY } = e.nativeEvent
+    const size = zoom.current > 1.05 ? 1 : 1 / 2.5
+    const width = area.width * size
+    const height = area.height * size
+    scroll.current?.scrollResponderZoomTo({ x: size === 1 ? 0 : locationX * (1 - size), y: size === 1 ? 0 : locationY * (1 - size), width, height, animated: true })
+  }
+  const fill = { width: area.width, height: area.height }
+  // iOS draws a picture only as fine as its size on the screen: lay it out larger and scale it down, so zooming finds detail
+  const fine = { width: area.width * 2.5, height: area.height * 2.5, position: 'absolute' as const, top: 0, left: 0, transformOrigin: 'top left' as const, transform: [{ scale: 1 / 2.5 }] }
+  return (
+    <ScrollView
+      ref={scroll}
+      maximumZoomScale={5}
+      minimumZoomScale={1}
+      centerContent
+      showsHorizontalScrollIndicator={false}
+      showsVerticalScrollIndicator={false}
+      scrollEventThrottle={16}
+      onScroll={(e) => (zoom.current = e.nativeEvent.zoomScale ?? 1)}
+      onLayout={(e) => setArea(e.nativeEvent.layout)}
+    >
+      <Pressable delayLongPress={320} onLongPress={onHold} onPress={tap}>
+        <Image source={{ uri }} resizeMode="contain" accessibilityLabel={label} accessibilityIgnoresInvertColors style={fill} />
+        {original ? (
+          // Not a target for touches: the place of a tap would count in its larger size
+          <View pointerEvents="none" style={[fill, { position: 'absolute' }]}>
+            <Image source={{ uri: original }} resizeMode="contain" fadeDuration={0} accessible={false} style={fine} />
+          </View>
+        ) : null}
+      </Pressable>
+    </ScrollView>
   )
 }
 

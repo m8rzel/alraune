@@ -91,6 +91,17 @@ describe('several Macs', () => {
     expect(recentKeys(both)).toEqual(['b'])
   })
 
+  it('shows projects of another computer among the pinned ones where the Mac shows them', () => {
+    const one = mac('one', [project('a', { pinned: true }), project('b', { pinned: true })], view({ order: ['a', 'z', 'b'], peerPins: ['z', 'unknown'] }))
+    const two = mac('two', [project('z'), project('y')])
+    const s = buildSidebar([one, two], none)
+    expect(s.pinned.map((x) => [x.project.id, x.macId])).toEqual([['a', 'one'], ['z', 'two'], ['b', 'one']])
+    expect(recentKeys(s)).toEqual(['y'])
+    expect(ids(orderedProjects([one, two], 'en'))).toEqual(['a', 'z', 'b', 'y'])
+    // Moved by hand alone does not pin (Macs that do not tell their pins of other computers)
+    expect(ids(buildSidebar([mac('one', one.projects, view({ order: ['a', 'z', 'b'] })), two], none).pinned)).toEqual(['a', 'b'])
+  })
+
   it('goes by the order of the Macs, not by who answers first', () => {
     const two = mac('two', [project('z', { pinned: true })])
     expect(ids(buildSidebar([mac('one', [], null), two], none).pinned)).toEqual(['z'])

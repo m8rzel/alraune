@@ -68,6 +68,8 @@ export interface SidebarArtifact {
 export interface SidebarView {
   /** Own order of the pinned projects (ids). */
   order: string[]
+  /** Projects of another computer that are pinned here (ids); Macs that do not tell leave it out. */
+  peerPins?: string[]
   /** Project id → chosen symbol (lib/projectSymbols.ts), or 'initials'. */
   symbols: Record<string, string>
   /** Sorting of the projects page on the desktop; only versions of the app up to December 2026 use it. */
@@ -167,7 +169,10 @@ export interface Decision {
   projectId: string
   threadId: string | null
   kind: 'choice' | 'permission' | 'harness_switch'
+  /** The whole text in plain words */
   question: string
+  /** ask: the text in parts (lib/decisionCard.ts); older Macs do not send it */
+  meta?: { ask?: unknown } | null
   options: DecisionOption[]
   recommendation: string | null
   status: 'open' | 'answered' | 'cancelled'

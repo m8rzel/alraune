@@ -1,7 +1,8 @@
 // The Macs' sidebars as one list. Rules for a single Mac: sidebarOrder.ts (shared with the desktop). For several Macs:
 // - Macs count in the order in which they were added to the app; that never changes by itself. Those that do not tell their
 //   order (older version) come after the others, so they cannot upset the order of a Mac that does.
-// - Pinned: first the pinned projects of the first Mac in its own order, then those of the next one.
+// - Pinned: first the pinned projects of the first Mac in its own order, then those of the next one. A Mac can also pin
+//   projects of another computer (peerPins); they stand where that Mac shows them.
 // - Lists of all projects and choosing one (orderedProjects): the pinned ones as above, then the rest Mac by Mac, by name.
 //   Activity never moves anything there.
 // - Recent items and tasks: all Macs together, last activity first.
@@ -51,9 +52,16 @@ function once<T>(list: T[], keyOf: (x: T) => string): T[] {
 /** Macs that tell their order first; among themselves they stay as added. */
 const tellingFirst = (macs: MacProjects[]): MacProjects[] => [...macs.filter((m) => m.view), ...macs.filter((m) => !m.view)]
 
+/** What is pinned on this Mac: its own projects and those of another computer that it has in its sidebar. */
+function pinnedOn(m: MacProjects, byId: Map<string, ProjectRef>): Project[] {
+  const guests = new Set(m.view?.peerPins ?? [])
+  const others = [...guests].flatMap((id) => (m.projects.some((p) => p.id === id) ? [] : (byId.get(id)?.project ?? [])))
+  return sortPinned([...m.projects, ...others].map((p) => (guests.has(p.id) ? { ...p, pinned: true } : p)), m.view?.order ?? [])
+}
+
 function pinnedProjects(macs: MacProjects[], byId: Map<string, ProjectRef>): ProjectRef[] {
   return once(
-    tellingFirst(macs).flatMap((m) => sortPinned(m.projects, m.view?.order ?? []).flatMap((p) => byId.get(p.id) ?? [])),
+    tellingFirst(macs).flatMap((m) => pinnedOn(m, byId).flatMap((p) => byId.get(p.id) ?? [])),
     (r) => r.project.id
   )
 }

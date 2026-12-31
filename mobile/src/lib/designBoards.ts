@@ -86,17 +86,3 @@ export function parseBoardMessage(m: unknown): { index: number; boards: Board[] 
   if (!boards.length || !Number.isInteger(o.index) || o.index < 0 || o.index >= boards.length) return null
   return { index: o.index, boards }
 }
-
-/** Board page at its own width; the phone scales it to fit and allows pinch zoom. */
-export function boardViewportScript(width: number): string {
-  return `(function () {
-  var set = function () {
-    var m = document.querySelector('meta[name=viewport]') || document.createElement('meta')
-    m.name = 'viewport'
-    m.content = 'width=${Math.round(width)}, user-scalable=yes, maximum-scale=5'
-    if (!m.parentNode) (document.head || document.documentElement).appendChild(m)
-  }
-  set()
-  document.addEventListener('DOMContentLoaded', set)
-})(); true;`
-}

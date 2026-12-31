@@ -14,8 +14,8 @@ npm install
 npm run start        # = expo start
 ```
 
-- **Expo Go**: scan the QR code with the camera. All modules the app uses (SecureStore, Face ID, SVG, fonts) are
-  included in Expo Go; there, Face ID asks with the Expo Go text.
+- **Expo Go**: scan the QR code with the camera. It includes the modules the app uses (SecureStore, Face ID, SVG, fonts)
+  except our own `modules/web-zoom`, so artifacts need a build of the app; Face ID asks with the Expo Go text.
 - **Dev client / own build**: via EAS, not locally in Xcode:
   `eas build --profile development --platform ios`. Run `eas init` once first (there is no `eas.json` and no
   `extra.eas.projectId` yet). Changes to `app.json` (e.g. ATS, Face ID text) only take effect with a new build.
@@ -196,6 +196,12 @@ layout (large title, chips, sections that fold up, scrolling tables) by script i
 version of Alraune look the same: `src/lib/artifactPage.ts`. Under “…” → Versions, a tap shows an older version; when a
 newer one arrives while the artifact is open, a bar offers it instead of replacing the page.
 
+Zoom: two fingers, or a double tap at a point and back. The web view zooms itself, so pages are drawn again in full sharpness.
+The page recognizes the double tap (`src/lib/webZoom.ts`, not on links, buttons, canvases or anything that reacts to the tap), the
+local native module `modules/web-zoom` zooms; it needs a build of the app, Expo Go does not have it. A tap on a board of a
+design opens all boards as one page to swipe through (`src/lib/boardDeck.ts`). The WebView on Android shows no PDFs: there
+the module draws the pages as pictures (`components/PdfPages.tsx`).
+
 Share (`components/ShareArtifactSheet.tsx`) offers a read link (7 days) and the file formats of the desktop's download menu. The
 Mac builds the file or link, then the phone's share sheet opens, on the iPhone with “Save to Files”. A Mac without
 `remote.artifact.options` gets the hint to update.
@@ -234,6 +240,8 @@ Styling inline from the theme tokens (no NativeWind, no `StyleSheet.create`). Ad
   A project on several Macs appears once, at the place its first Mac gives it, and opens on the Mac where it runs.
 - Every other list of projects (projects page, targets on the home page, new thread, new task for Runa, moving a thread) uses `orderedProjects` or
   `inProjectOrder`: pinned as above, then the rest Mac by Mac, by name. Activity never moves anything there.
+- A Mac may name projects of another computer that are pinned there (`peerPins` in `sidebar.view`); they stand among the pinned ones. Macs that
+  do not send it only pin their own.
 - Macs without `sidebar.view` (403): own images via `projects.icons`, otherwise initials; pinned projects by name.
 
 ## Runa

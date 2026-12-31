@@ -11,6 +11,7 @@ import type { Transport } from '@/api/transport'
 import { useSettings } from '@/state/settings'
 import type { MacEvent } from '@/state/remote'
 import { t } from '@/i18n'
+import { noticeQuestion } from './decisionCard'
 import { diary } from './runa'
 
 const CHANNEL = 'default'
@@ -142,7 +143,7 @@ export function useLocalNotifications(conns: Conn[], subscribe: (fn: (macId: str
       if (!d || d.status !== 'open') return
       seenDecisions.current.add(key)
       const where = projectName(c.mac.id, projectId)
-      await presentNotification(`${where ? t('Decision in {project}', { project: where }) : t('Decision')}${suffix(c)}`, d.question, { macId: c.mac.id, projectId, threadId: d.threadId })
+      await presentNotification(`${where ? t('Decision in {project}', { project: where }) : t('Decision')}${suffix(c)}`, noticeQuestion(d), { macId: c.mac.id, projectId, threadId: d.threadId })
     }
 
     const onThread = async (c: Conn, projectId: string, threadId: string) => {
