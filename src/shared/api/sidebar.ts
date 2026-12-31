@@ -31,6 +31,8 @@ export interface SidebarReport {
 export interface SidebarView extends SidebarReport {
   /** Pinned artifacts in their order. */
   pins: SidebarArtifact[]
+  /** Projects of another computer that are pinned here (ids); their place is in `order`. Older phone apps ignore it. */
+  peerPins: string[]
   /** Project id → version of its own image; changes with the image, so the phone only loads what is new. */
   images: Record<string, string>
 }

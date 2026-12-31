@@ -1000,7 +1000,7 @@ device handoff's peer server (own Tailscale IP, port 47821, `x-leitstand: 1`, no
   already shows the current version; older links are never changed. Live pages go out without their live data.
 - The phone's sidebar looks like the one on this Mac: own order, chosen symbols, sorting and opened artifacts live in the window
   (localStorage). `lib/sidebarReport.ts` reports them (`sidebar.report`, never callable from outside), `projects/sidebar.ts` keeps the last report,
-  so the phone gets it without a window too. `sidebar.view` hands it out with the pins and a version per own image, `sidebar.images` the images
+  so the phone gets it without a window too. `sidebar.view` hands it out with the pins, the pinned projects of other computers (`peerPins`) and a version per own image, `sidebar.images` the images
   themselves, at most 120 px. Changes come as `sidebar.updated`. The phone writes nothing back, what was opened there counts only there.
 - Simulator: channels `remote.sim.*` and the live picture, see "Simulator".
 - Writing calls are logged as event `remote.call` (channel, device name), but not touches, texts and rotation for the simulator.
@@ -1033,7 +1033,8 @@ device handoff's peer server (own Tailscale IP, port 47821, `x-leitstand: 1`, no
   told. Name, color, image and device are kept, so the entry stays in place as `device.offline` while the computer is unreachable. A project
   with an own row here (handed off from here) uses the pin of that row. Deleted there → the pin goes; archived there → hidden until restored;
   handed off to this computer → `importTables` moves the pin to the own row, and an existing row that is not archived keeps its pin whatever the source has.
-  The phone app and the desk buddy only know a computer's own projects: such a pin does not show there.
+  The phone app gets the IDs as `peerPins` in `sidebar.view` and shows those it knows from the other computer. The desk buddy only knows a
+  computer's own projects: such a pin does not show there.
 - Tests: `tests/peers.test.ts`; two real instances against each other: `scripts/check-peers.cjs`, for pinning `scripts/check-pin-peers.cjs` (also runs on a Mac).
 
 ## Scheduled tasks (`src/main/hub/scheduler.ts`, `schedule-tools.ts`)

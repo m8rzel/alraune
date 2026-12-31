@@ -6,6 +6,7 @@ import { displayTitle } from '@shared/notice-text'
 import type { SidebarArtifact, SidebarReport, SidebarView } from '@shared/api/sidebar'
 import { emitUi } from '../bus'
 import { getRepo } from '../context'
+import { shownPeerPins } from '../handoff/peer-pins'
 import { getLibraryPrefs } from '../hub/library-prefs'
 import { projectIcons } from './icon'
 
@@ -53,6 +54,7 @@ export function sidebarView(): SidebarView {
     ...report,
     opened: existing(report.opened),
     pins: existing(getLibraryPrefs().pins),
+    peerPins: shownPeerPins(repo),
     images: Object.fromEntries([...images()].map(([id, x]) => [id, x.version]))
   }
 }

@@ -10,8 +10,8 @@ import { getCtx } from '../context'
 import { chosenProjectsDir } from '../projects/default-dir'
 import { discardWarmRuns, resumeThread, runningThreadIds, stopThread } from '../threads/manager'
 import { recheckHarnesses } from '../harness/registry'
-import { createPeerPins } from './peer-pins'
-import { createPeerHub, isListedHere, peers, setPeers } from './peers'
+import { createPeerPins, isListedHere } from './peer-pins'
+import { createPeerHub, peers, setPeers } from './peers'
 import { startPeerServer, type PeerServer } from './peer-server'
 import { createRemoteBridge, type RemoteBridge, type RemoteStatus } from './remote'
 import { openMedia, phoneMediaPath } from '../threads/media'
@@ -349,7 +349,7 @@ async function ensurePeerServer(): Promise<void> {
 export async function startHandoffServices(): Promise<void> {
   if (!peers()) {
     const { repo } = getCtx()
-    const hub = createPeerHub({ localProject: (id) => repo.getProject(id), localThread: (id) => repo.getThread(id), pins: createPeerPins(repo), pinOwn: (id) => pinOwn(id, true), emit: emitToWindows, url: (d) => peerUrl(d.tailscaleIp ?? '', peerPort()) })
+    const hub = createPeerHub({ localProject: (id) => repo.getProject(id), localThread: (id) => repo.getThread(id), pins: createPeerPins(repo, () => emitUi({ type: 'sidebar.updated' })), pinOwn: (id) => pinOwn(id, true), emit: emitToWindows, url: (d) => peerUrl(d.tailscaleIp ?? '', peerPort()) })
     setPeers(hub)
     setPeerRoute(hub.route)
   }

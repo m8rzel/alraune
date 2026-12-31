@@ -13,15 +13,9 @@ import type { ThreadDetail } from '@shared/ipc'
 import { INBOX_PROJECT_ID, type Device, type Message, type PeerDevice, type Project, type Thread, type UiEvent } from '@shared/types'
 import { NOT_THERE } from '../ipc/handle'
 import { fetchLock } from './transfer'
-import type { PeerPin, PeerPins } from './peer-pins'
+import { isListedHere, runsThere, type LocalProject, type PeerPin, type PeerPins } from './peer-pins'
 import { PEER_VIEWS, peerView } from './peer-artifacts'
 import { ARTIFACT_PREVIEW_PREFIX, ATTACHMENT_CHUNK_BYTES, type EventsResponse, type PeerChannel } from './remote'
-
-/** This computer's own row of a project */
-type LocalProject = Pick<Project, 'lockedByDevice'> & Partial<Pick<Project, 'pinned' | 'archived'>>
-
-/** In this computer's own list, also as a locked copy: then the pin of its own row counts, not peer-pins.ts */
-export const isListedHere = <P extends Pick<LocalProject, 'archived'>>(p: P | null): p is P => !!p && !p.archived
 
 export interface PeerDeps {
   /** This computer's own state decides who a project belongs to: active here = here, handed off = there. */
@@ -203,10 +197,7 @@ export function createPeerHub(deps: PeerDeps): PeerHub {
 
   // ---------- What belongs to whom ----------
 
-  const projectThere = (id: string, d: PeerDevice): boolean => {
-    const here = deps.localProject(id)
-    return !here || here.lockedByDevice === d.name
-  }
+  const projectThere = (id: string, d: PeerDevice): boolean => runsThere(deps.localProject(id), d)
   const threadThere = (id: string, d: PeerDevice): boolean => {
     const here = deps.localThread(id)
     return !here || here.lockedByDevice === d.name
