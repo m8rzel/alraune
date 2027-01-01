@@ -61,6 +61,7 @@ export const REMOTE_CHANNELS = [
   // Harness, model and account of a thread and of the coordinator; accounts are only chosen, never added or signed in
   'accounts.thread',
   'accounts.setThread',
+  'accounts.setProject',
   'accounts.project',
   'coordinator.effective',
   'coordinator.set',
@@ -169,6 +170,7 @@ const WRITE_CHANNELS = new Set<PeerChannel>([
   'handoff.start',
   'threads.setModel',
   'accounts.setThread',
+  'accounts.setProject',
   'threads.move',
   'hub.artifacts.comment',
   'remote.artifact.link',
@@ -227,6 +229,8 @@ export interface RemoteStatus {
   activeThreads: Thread[]
   /** The harness of a running thread can be switched from the phone; older versions silently leave the switch out. */
   harnessSwitch: true
+  /** Project account selection from the phone. */
+  projectAccounts?: true
 }
 
 export interface EventsResponse {
@@ -524,6 +528,8 @@ export function sanitizeArgs(channel: PeerChannel, args: unknown[]): unknown[] {
     case 'threads.setModel':
       // Fourth parameter: for another harness it is only noted for the switch with the next message
       return [str(args[0], 'threadId'), option(args[1], 'model') ?? null, option(args[2], 'effort') ?? null, ...(args[3] === undefined || args[3] === null ? [] : [harnessId(args[3])])]
+    case 'accounts.setProject':
+      return [str(args[0], 'projectId'), harnessId(args[1]), args[2] === null ? null : str(args[2], 'accountId')]
     case 'accounts.setThread':
       return [str(args[0], 'threadId'), harnessId(args[1]), str(args[2], 'accountId')]
     case 'hub.artifacts.versions':

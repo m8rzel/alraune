@@ -378,6 +378,7 @@ export class DemoTransport implements Transport {
 
   private runa: RunaOverview
   private coordinators = new Map<string, CoordinatorChoice>()
+  private projectAccounts = new Map<string, Partial<Record<HarnessId, string>>>()
   private accounts = new Map<string, string>()
   /** Model noted for a harness switch */
   private noted = new Map<string, { model: string | null; effort: string | null }>()
@@ -544,7 +545,7 @@ export class DemoTransport implements Transport {
     switch (channel) {
       case 'remote.status': {
         const active = w.threads.filter((th) => ['running', 'queued', 'needs_you', 'review'].includes(th.status))
-        return { ...w.status, runningThreads: active.filter((th) => th.status === 'running').length, activeThreads: active, harnessSwitch: true } satisfies RemoteStatus
+        return { ...w.status, runningThreads: active.filter((th) => th.status === 'running').length, activeThreads: active, harnessSwitch: true, projectAccounts: true } satisfies RemoteStatus
       }
       case 'projects.list':
         return w.projects
@@ -849,7 +850,15 @@ export class DemoTransport implements Transport {
         this.accounts.set(s(0), s(2))
         return null
       case 'accounts.project':
-        return {}
+        return this.projectAccounts.get(s(0)) ?? {}
+      case 'accounts.setProject': {
+        const pins = { ...this.projectAccounts.get(s(0)) }
+        if (a[2] === null) delete pins[a[1] as HarnessId]
+        else pins[a[1] as HarnessId] = s(2)
+        this.projectAccounts.set(s(0), pins)
+        this.emit({ type: 'project.updated', projectId: s(0) })
+        return null
+      }
       case 'coordinator.effective': {
         const own = this.coordinators.get(s(0))
         return { ...(own ?? { harness: 'claude-code', model: null, effort: null }), inherited: !own }

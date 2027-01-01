@@ -92,8 +92,11 @@ export function ThreadEngineSheet({
 /** Harness, model and effort of a project's coordinator. */
 export function CoordinatorEngineSheet({ visible, onClose, macId, projectId, value, onDone }: { visible: boolean; onClose: () => void; macId: string; projectId: string; value: Engine & { inherited: boolean }; onDone: () => void }) {
   const act = useAction()
-  const harnesses = useMacData<HarnessInfo[]>(macId, 'harness', (tp) => tp.call('harness.list'), (e) => e.type === 'harness.updated')
-  const pins = useMacData<Partial<Record<HarnessId, string>>>(macId, `pins:${projectId}`, (tp) => tp.call('accounts.project', projectId).catch(() => ({})), (e) => e.type === 'project.updated' && e.projectId === projectId)
+  const harnesses = useMacData<HarnessInfo[]>(macId, `coordinator-harness:${visible}`, (tp) => tp.call('harness.list'), (e) => e.type === 'harness.updated')
+  const pins = useMacData(macId, `pins:${projectId}:${visible}`, async (tp) => {
+    const [ids, status] = await Promise.all([tp.call('accounts.project', projectId), tp.call('remote.status')])
+    return { ids, canChange: !!status.projectAccounts }
+  }, (e) => e.type === 'harness.updated' || (e.type === 'project.updated' && e.projectId === projectId))
   const tp = harnesses.conn?.transport
   return (
     <EngineSheet
@@ -102,12 +105,28 @@ export function CoordinatorEngineSheet({ visible, onClose, macId, projectId, val
       title={t('Coordinator')}
       note={[value.inherited ? t('Follows the default from the settings on the Mac.') : null, t('The chat stays, another harness gets its history. Threads have their own choice.')].filter(Boolean).join(' ')}
       harnesses={harnesses.data}
-      error={harnesses.error}
+      error={harnesses.error ?? pins.error}
       value={value}
-      accounts={{ ids: pins.data ?? {}, fixed: () => t('Can be changed in the project settings on the Mac.') }}
-      onApply={async ({ harness, model, effort }) => {
+      applyDisabled={pins.loading || !!pins.error || !pins.data}
+      accounts={{
+        ids: pins.data?.ids ?? {},
+        fixed: () => pins.loading ? t('loading …') : pins.error ?? (!pins.data?.canChange ? t('Update Alraune on this Mac to switch from here.') : null),
+        note: t('With a fixed account, the coordinator and all threads of this project use only that one.'),
+      }}
+      onApply={async ({ harness, model, effort, accountId }) => {
         if (!tp || !harness) return false
-        const ok = await act(() => tp.call('coordinator.set', projectId, { harness, model, effort }))
+        const ok = await act(async () => {
+          if (accountId) await tp.call('accounts.setProject', projectId, harness, accountId)
+          // An account-only change must keep an inherited coordinator choice inherited.
+          try {
+            if (harness !== value.harness || model !== value.model || effort !== value.effort)
+              await tp.call('coordinator.set', projectId, { harness, model, effort })
+          } catch (error) {
+            if (accountId) await tp.call('accounts.setProject', projectId, harness, pins.data?.ids[harness] ?? null)
+            throw error
+          }
+        })
+        await pins.reload()
         if (ok) onDone()
         return ok
       }}

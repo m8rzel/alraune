@@ -44,6 +44,7 @@ export interface EngineSheetProps {
   note?: string | null
   harnesses: HarnessInfo[] | undefined
   error?: string | null
+  applyDisabled?: boolean
   value: Engine
   /** Entry for "no fixed harness". */
   auto?: { label: string; subtitle: string }
@@ -52,7 +53,7 @@ export interface EngineSheetProps {
   /** Why there is no model and effort here. */
   modelLocked?: string | null
   /** Account in use per harness (missing = default account); fixed: why it cannot be changed. */
-  accounts?: { ids: Partial<Record<HarnessId, string>>; fixed: (h: HarnessId) => string | null }
+  accounts?: { ids: Partial<Record<HarnessId, string>>; fixed: (h: HarnessId) => string | null; note?: string }
   /** Thread: what it runs with now. Another harness asks whether to remember it; picking this one again takes the switch back. */
   current?: Engine
   /** Switch already chosen for the next message. */
@@ -72,7 +73,7 @@ export function EngineSheet(p: EngineSheetProps) {
   return <Draft key={opened} {...p} />
 }
 
-function Draft({ visible, onClose, title, note, harnesses, error, value, auto, harnessLocked, modelLocked, accounts, current, mode = 'once', onApply }: EngineSheetProps) {
+function Draft({ visible, onClose, title, note, harnesses, error, applyDisabled, value, auto, harnessLocked, modelLocked, accounts, current, mode = 'once', onApply }: EngineSheetProps) {
   const { c } = useTheme()
   const [e, setE] = useState<EngineChoice>({ harness: value.harness, model: value.model, effort: value.effort, accountId: null, mode })
   const [custom, setCustom] = useState('')
@@ -89,7 +90,8 @@ function Draft({ visible, onClose, title, note, harnesses, error, value, auto, h
   const typed = custom.trim()
   const badModel = !!typed && !MODEL_RE.test(typed)
   const chosen: EngineChoice = typed && !badModel ? { ...e, model: typed } : e
-  const changed = chosen.harness !== value.harness || chosen.model !== value.model || chosen.effort !== value.effort || !!chosen.accountId || (switching && chosen.mode !== mode)
+  const originalAccount = e.harness ? accounts?.ids[e.harness] ?? info?.accounts?.find((a) => a.isDefault)?.id : undefined
+  const changed = chosen.harness !== value.harness || chosen.model !== value.model || chosen.effort !== value.effort || (!!chosen.accountId && chosen.accountId !== originalAccount) || (switching && chosen.mode !== mode)
 
   const items: SheetItem[] = HARNESS_ORDER.flatMap((id) => {
     const h = harnesses?.find((x) => x.id === id)
@@ -139,7 +141,7 @@ function Draft({ visible, onClose, title, note, harnesses, error, value, auto, h
               </Txt>
             </>
           ) : null}
-          <Button title={t('Apply')} onPress={() => void apply()} busy={busy} disabled={!changed || badModel} style={{ borderRadius: 22 }} />
+          <Button title={t('Apply')} onPress={() => void apply()} busy={busy} disabled={!changed || badModel || applyDisabled} style={{ borderRadius: 22 }} />
         </View>
       }
     >
@@ -148,7 +150,7 @@ function Draft({ visible, onClose, title, note, harnesses, error, value, auto, h
           {note}
         </Txt>
       ) : null}
-      {error && !harnesses ? <Notice tone="error" text={error} /> : null}
+      {error ? <Notice tone="error" text={error} /> : null}
       {!harnesses && !error ? <Loading /> : null}
       <Section title="Harness" />
       <SheetList items={[...autoItem, ...items]} selected={e.harness ?? ''} onSelect={pick} />
@@ -156,6 +158,9 @@ function Draft({ visible, onClose, title, note, harnesses, error, value, auto, h
       {info?.accounts?.length && accounts ? (
         <>
           <Section title={t('Account')} />
+          {accounts.note ? (
+            <Txt size={12.5} color={c.muted} style={{ paddingHorizontal: 12 }}>{accounts.note}</Txt>
+          ) : null}
           <SheetList
             items={info.accounts
               .filter((a) => !fixed || a.id === accountId)
@@ -167,7 +172,7 @@ function Draft({ visible, onClose, title, note, harnesses, error, value, auto, h
                 inactive: !!fixed,
               }))}
             selected={accountId}
-            onSelect={(id) => set({ accountId: id === accounts.ids[info.id] ? null : id })}
+            onSelect={(id) => set({ accountId: id === (accounts.ids[info.id] ?? info.accounts?.find((a) => a.isDefault)?.id) ? null : id })}
           />
         </>
       ) : null}

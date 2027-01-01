@@ -240,7 +240,8 @@ function remoteStatus(): RemoteStatus {
     memTotalGb: Math.round((totalmem() / GB) * 10) / 10,
     runningThreads: activeThreads.filter((t) => t.status === 'running').length,
     activeThreads,
-    harnessSwitch: true
+    harnessSwitch: true,
+    projectAccounts: true
   }
 }
 

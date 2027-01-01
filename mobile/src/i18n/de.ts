@@ -1016,7 +1016,7 @@ export default {
   'Update Alraune on this Mac to switch from here.': 'Zum Wechseln Alraune auf diesem Mac aktualisieren.',
   'Applies from the next message. Another harness ends the current run.': 'Gilt ab der nächsten Nachricht. Ein anderes Harness beendet den laufenden Durchgang.',
   'Fixed in the project settings.': 'In den Projekteinstellungen festgelegt.',
-  'Can be changed in the project settings on the Mac.': 'Änderbar in den Projekteinstellungen am Mac.',
+  'With a fixed account, the coordinator and all threads of this project use only that one.': 'Mit einem festen Account nutzen der Koordinator und alle Threads dieses Projekts nur diesen.',
   'Follows the default from the settings on the Mac.': 'Folgt dem Standard aus den Einstellungen am Mac.',
   'The chat stays, another harness gets its history. Threads have their own choice.': 'Der Chat bleibt, ein anderes Harness bekommt den Verlauf. Threads haben ihre eigene Auswahl.',
   'With a fixed harness, a new thread starts in {name}.': 'Mit festem Harness startet ein neuer Thread in {name}.',

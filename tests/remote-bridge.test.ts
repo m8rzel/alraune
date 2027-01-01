@@ -393,6 +393,29 @@ describe('Runa and deleting threads from the app', () => {
 })
 
 describe('extended channels of the app', () => {
+  it('uses the desktop project-account channel, validates it and audits changes', async () => {
+    const pins: Record<string, string> = {}
+    const t = setup({
+      'accounts.project': () => ({ ...pins }),
+      'accounts.setProject': (_p, h, id) => {
+        if (id === 'missing') throw new Error('This account no longer exists')
+        if (id === null) delete pins[h as string]
+        else pins[h as string] = id as string
+      }
+    })
+    bridges.push(t.bridge)
+    expect((await t.call('accounts.setProject', ['p1', 'codex', 'team'])).status).toBe(200)
+    expect((await t.call('accounts.project', ['p1'])).body).toEqual({ result: { codex: 'team' } })
+    expect((await t.call('accounts.setProject', ['p1', 'bash', 'team'])).status).toBe(400)
+    expect((await t.call('accounts.setProject', ['p1', 'codex', 'missing'])).status).toBe(400)
+    expect(pins.codex).toBe('team')
+    expect((await t.call('accounts.setProject', ['p1', 'codex', null])).status).toBe(200)
+    expect(pins).toEqual({})
+    expect(t.audited).toContain('accounts.setProject@iphone')
+    expect(sanitizeArgs('accounts.setProject', ['p1', 'codex', 'team', 'ignored'])).toEqual(['p1', 'codex', 'team'])
+    expect(() => sanitizeArgs('accounts.setProject', ['p1', 'codex'])).toThrow()
+  })
+
   it('checks and trims the new arguments', () => {
     expect(sanitizeArgs('threads.setModel', ['t1', 'opus', 'high', 'codex'])).toEqual(['t1', 'opus', 'high', 'codex'])
     expect(() => sanitizeArgs('threads.setModel', ['t1', 'opus', 'high', 'bash'])).toThrow()

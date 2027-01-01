@@ -268,6 +268,8 @@ export interface RemoteStatus {
   activeThreads: Thread[]
   /** The harness of a running thread can be switched; older Macs silently leave the switch out. */
   harnessSwitch?: boolean
+  /** The project account can be changed from the phone; missing on older Macs. */
+  projectAccounts?: boolean
 }
 
 export interface ThreadMoveTarget {
@@ -578,6 +580,8 @@ export interface RemoteApi {
   'accounts.setThread': (threadId: string, harness: HarnessId, accountId: string) => void
   /** Accounts fixed in the project settings. */
   'accounts.project': (projectId: string) => Partial<Record<HarnessId, string>>
+  /** Same project-wide choice as the desktop settings; only if projectAccounts. */
+  'accounts.setProject': (projectId: string, harness: HarnessId, accountId: string | null) => void
   /** Harness, model and effort of a project's coordinator; inherited = the default from the Mac's settings. */
   'coordinator.effective': (projectId: string) => CoordinatorChoice & { inherited: boolean }
   /** The chat stays, the new harness gets its history. */
