@@ -119,6 +119,26 @@ rejected before they run, at every permission level including "Unrestricted", fo
   the PATH; on Windows the hooks need a POSIX shell. OpenCode does not run remotely, Grok has only its deny rules there.
 - Tests never send real signals: strings are checked, and the only `pkill` that runs is Alraune's substitute.
 
+## Protection against overload (`src/main/load/`)
+
+Parallel builds of several threads can use up the memory of a Mac until it stops reacting. The protection holds for the whole
+computer, across projects, without any setting. Alraune never ends or freezes a process for it.
+
+- `pressure.ts` measures: memory pressure and available memory as macOS reports them, otherwise free memory, plus the load per core.
+  States `ok`, `tight`, `critical`; leaving a state needs clearly better values. If nothing can be read, nothing is held back.
+- `admission.ts` is asked before a local thread starts its harness (`launch` in `threads/manager.ts`, the only way to start one). `ok`: at
+  once. `tight`: two threads work at a time, `critical`: one; the others are `queued` with the reason as step and start in order, at
+  least 15 s apart. Threads waiting for the user do not count. A waiting thread is already a run without a harness, so stop,
+  messages, quit and crash need no extra case. Threads that continue by themselves after a restart are staggered even with room.
+- `heavy-commands.ts` covers threads that already work: the hook of the kill guard (Claude Code, Codex, Grok, OpenCode) also asks for
+  a place before a known build or test command. Without one the server answers "wait" and the hook asks again every 2 s, before the
+  command has started. After 9 minutes the agent is told to go on with something else and try again later.
+- `run-limits.ts`: every local run inherits `GOMAXPROCS` (half of the cores, less with little memory; also the default of `go build -p`)
+  and a lower priority. An existing `GOMAXPROCS` wins, `GOFLAGS` is never touched.
+- Not covered: builds inside scripts the pattern does not know, a build that grows after its start, Gemini for running threads (no
+  hook), the user's own programs, several Alraune instances at once, and containers or remote machines.
+- Test without load: `tests/load-protection.test.ts`; in a test instance `LEITSTAND_FAKE_LOAD` names a file with made-up values (`scripts/check-load.cjs`).
+
 ## Rules
 
 - Language: identifiers (files, variables, functions, types) in **English**. UI texts are translated: **English** is the

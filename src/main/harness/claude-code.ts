@@ -253,10 +253,11 @@ export class ClaudeStreamParser {
         break
       }
       case 'user': {
-        if (o.parent_tool_use_id) break
         const content = Array.isArray(o.message?.content) ? o.message.content : []
         for (const c of content) {
-          if (c?.type === 'tool_result')
+          if (c?.type !== 'tool_result') continue
+          if (o.parent_tool_use_id) out.push({ type: 'subagent_step_done', id: String(c.tool_use_id ?? '') })
+          else
             out.push(withImages({ type: 'tool_result', id: String(c.tool_use_id ?? ''), output: toolOutputText(c.content), isError: c.is_error === true }, toolOutputImages(c.content)))
         }
         break

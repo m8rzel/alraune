@@ -8,18 +8,23 @@ import { isForeign, ownAccount } from '../sync/authorship'
 const key = (threadId: string) => `threads.interruption.${threadId}`
 interface Interruption {
   questions: string[]
+  /** Task of a run whose harness has not started yet (it waits for room on the computer). */
+  task?: string
 }
 
-/** Call before the open cards are cancelled. Keeps questions already remembered. */
-export function rememberInterruption(threadId: string): void {
+/** Call before the open cards are cancelled. Keeps questions and a task already remembered. */
+export function rememberInterruption(threadId: string, task?: string): void {
   const repo = getRepo()
   const old = repo.getSetting<Interruption | null>(key(threadId), null)
   const open = repo
     .listThreadDecisions(threadId)
     .filter((d) => d.status === 'open')
     .map((d) => (d.options.length ? `${d.question} (${d.options.map((o) => o.label).join(' / ')})` : d.question))
-  repo.setSetting(key(threadId), { questions: [...new Set([...(old?.questions ?? []), ...open])] } satisfies Interruption)
+  repo.setSetting(key(threadId), { questions: [...new Set([...(old?.questions ?? []), ...open])], task: task ?? old?.task } satisfies Interruption)
 }
+
+/** The run begins after all. */
+export const forgetInterruption = (threadId: string): void => getRepo().deleteSetting(key(threadId))
 
 export const wasInterrupted = (threadId: string): boolean => getRepo().getSetting<Interruption | null>(key(threadId), null) !== null
 
@@ -41,10 +46,11 @@ export function takeInterruption(threadId: string): { prompt: string; deliverIds
   // Written right before the interruption, no output since: the harness may never have stored it
   const lastInput = msgs.findLastIndex(isInput)
   const last = msgs[lastInput]
-  const unanswered = last && !pending.includes(last) && !msgs.slice(lastInput + 1).some((m) => m.role === 'thread')
+  const unanswered = last && (deliveryOf(last.meta) !== null || !it.task?.includes(last.content)) && !pending.includes(last) && !msgs.slice(lastInput + 1).some((m) => m.role === 'thread')
   const parts = [
     'The previous run was cut off from outside (the app or the process was ended). Commands you had running may have stopped halfway: check the current state before you repeat anything that has an effect outside this folder.'
   ]
+  if (it.task) parts.push(`This task has not reached you yet:\n${it.task}`)
   if (unanswered) parts.push(`The last message may not have reached you:\n${last.content}`)
   if (pending.length) parts.push(`Not delivered yet:\n${pending.map((m) => m.content).join('\n\n')}`)
   if (it.questions.length)

@@ -74,6 +74,8 @@ export type HarnessEvent =
   | { type: 'session'; sessionId: string }
   | { type: 'text'; text: string; /** true = intermediate state that is replaced by a later text event */ partial?: boolean }
   | { type: 'tool_use'; id: string; name: string; input: unknown; summary: string }
+  /** A step of a subagent is done: not shown, but a build of it gives back its place (load/heavy-commands.ts). */
+  | { type: 'subagent_step_done'; id: string }
   | { type: 'tool_result'; id: string; output: string; isError?: boolean; /** Images from the result (e.g. screenshot tool of an MCP server), only if present. */ images?: ToolImage[] }
   | { type: 'file_changed'; path: string }
   | { type: 'question'; text: string }

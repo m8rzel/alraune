@@ -16,6 +16,7 @@ import type { HarnessInfo } from '@shared/types'
 import { MCP_SERVER_NAME } from '../mcp/endpoint'
 import { askHarnessPermission } from '../permissions/bridge'
 import { opencodePermissionConfig, opencodeToolToMcp } from '../permissions/harness-args'
+import { lowerPriority, runLimitsEnv } from '../load/run-limits'
 import { killGuardEnv, OPENCODE_KILL_GUARD_PLUGIN, withKillShims } from '../permissions/kill-guard'
 import { permissionsForRun } from '../permissions/store'
 import { ollamaProviderConfig, ollamaStatus } from '../quota/ollama'
@@ -440,11 +441,12 @@ export class OpenCodeAdapter implements HarnessAdapter {
       const l = launchable(guardHarnessCmd(bin), ['serve', '--port', String(port), '--hostname', '127.0.0.1'])
       child = spawn(l.cmd, l.args, {
         cwd: input.location.cwd,
-        env: { ...process.env, PATH: withKillShims(childPathEnv()), ...killGuardEnv(input), ...input.env, OPENCODE_CONFIG_CONTENT: JSON.stringify(opencodeConfig(input, extras, secrets.ref)), OPENCODE_SERVER_PASSWORD: password },
+        env: { ...process.env, PATH: withKillShims(childPathEnv()), ...runLimitsEnv(), ...killGuardEnv(input), ...input.env, OPENCODE_CONFIG_CONTENT: JSON.stringify(opencodeConfig(input, extras, secrets.ref)), OPENCODE_SERVER_PASSWORD: password },
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsVerbatimArguments: l.windowsVerbatimArguments,
         windowsHide: true
       })
+      lowerPriority(child.pid)
       let stderr = ''
       child.stderr?.on('data', (d) => (stderr = (stderr + String(d)).slice(-2000)))
       child.on('error', (err) =>

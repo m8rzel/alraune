@@ -32,6 +32,9 @@ import { savedRemoteHarnesses } from '../locations/remote-harness'
 import { isForeign, neutralizeForeign, ownAccount } from '../sync/authorship'
 import { applyHarnessPolicy, harnessPolicyBlock } from '../sync/harness-policy'
 import { isOnline } from '../net/online'
+import { enter, leave, type WaitReason } from '../load/admission'
+import { commandDone, forgetCommands, setHeavyCommandHost } from '../load/heavy-commands'
+import { measure } from '../load/pressure'
 import { cancelWaiting, hurryWaiting, isConnectionError, isWaitingForConnection, mayRetry, reconnectTiming, waitForConnection, waitingForConnection } from './reconnect'
 import { fallbackStatusText, pickFallbackHarness } from '../routing/fallback'
 import { buildCatchUpNote, buildHandoverContext, gitChanges } from '../routing/handover'
@@ -42,7 +45,7 @@ import { cancelOpenThreadDecisions, onDecisionAnswered } from '../services/decis
 import { DECISION_CARD_RULES } from '../mcp/decision-tool'
 import { buildProjectContext } from '../services/memory'
 import { emitThreadAttention } from './events'
-import { rememberInterruption, takeInterruption, wasInterrupted } from './interruption'
+import { forgetInterruption, rememberInterruption, takeInterruption, wasInterrupted } from './interruption'
 import { clearCrashResumes, dropAutoResume, dropFromNotice, forgetRun, leftoverGone, noteRun, noteRunProcess, noteSpawn } from './run-record'
 import { briefResult, foldText } from '@shared/thread-result'
 import { failedHead, finishedHead, plainInline } from '@shared/notice-text'
@@ -466,6 +469,8 @@ interface RunOptions {
   deliverIds?: string[]
   /** Continues after a lost connection: how many attempts in a row have failed so far. */
   reconnects?: number
+  /** Continues by itself after a restart: many at once start one after another. */
+  gentle?: boolean
   /** Start of a prewarmed new chat: context without title and branch name (not yet fixed at prewarm time). */
   warmStart?: boolean
 }
@@ -483,7 +488,12 @@ function launch(threadId: string, opts: RunOptions): ActiveRun {
   void (async () => {
     let next: RunOptions | null = opts
     try {
-      while (next) {
+      const room = waitForRoom(ar, t, opts)
+      if (room !== true && !(await room) && !ar.forQuit) {
+        // Stopped while waiting: the next run takes the task along (waitForRoom)
+        for (const id of opts.deliverIds ?? []) setDelivery(id, 'dropped')
+      }
+      while (next && !ar.stopping) {
         const before = ar.run
         const r = await runOnce(ar, next)
         // Stopped before the harness started: the messages for it do not go out anymore
@@ -505,6 +515,8 @@ function launch(threadId: string, opts: RunOptions): ActiveRun {
       }
     } finally {
       active.delete(threadId)
+      leave(threadId)
+      forgetCommands(threadId)
       // Waiting for the internet still counts as running if the app ends now
       if (!isWaitingForConnection(threadId)) forgetRun(threadId)
       leaveRunDirs(threadId) // also if the run was aborted before completion
@@ -538,6 +550,58 @@ function launch(threadId: string, opts: RunOptions): ActiveRun {
   })()
   return ar
 }
+
+const WAIT_TEXT: Record<WaitReason, string> = {
+  busy: 'Computer is busy – starts by itself',
+  turn: 'Almost its turn – starts by itself'
+}
+
+/**
+ * Many threads at once can overload the computer (load/admission.ts): then this one waits here and starts by itself.
+ * It already counts as a run, so a message, stop, quit or crash finds it like any other. false = stopped meanwhile.
+ */
+function waitForRoom(ar: ActiveRun, t: Thread, opts: RunOptions): true | Promise<boolean> {
+  if (worksRemotely(t)) return true // the load is on another machine
+  let waited = false
+  let noted = false
+  const ready = enter(t.id, {
+    gentle: opts.gentle,
+    resting: () => getRepo().getThread(t.id)?.status === 'needs_you',
+    onWait: (reason) => {
+      const cur = ar.stopping ? null : getRepo().getThread(t.id)
+      if (!cur) return
+      // The harness does not know the task yet: whatever ends the wait (stop, quit, crash), the next run takes it along
+      if (!waited) rememberInterruption(t.id, opts.prompt)
+      waited = true
+      const stepText = tr(WAIT_TEXT[reason])
+      if (cur.status !== 'queued' || cur.stepText !== stepText) patchThread(t.id, { status: 'queued', stepText })
+      if (reason === 'busy' && !noted) statusLine(t, tr('This computer is very busy right now. The thread starts by itself as soon as there is room.'), { load: 'waiting' })
+      noted ||= reason === 'busy'
+    }
+  })
+  return ready === true || ready.then((ok) => {
+    if (!ok || ar.stopping) return false
+    if (waited) forgetInterruption(t.id)
+    return true
+  })
+}
+
+/** A build of a running thread waits for its place: show why nothing happens, afterwards the previous step again. */
+const stepBeforeWait = new Map<string, string | null>()
+setHeavyCommandHost({
+  works: (threadId) => !!active.get(threadId)?.run && !active.get(threadId)!.stopping,
+  showWaiting: (threadId, waits) => {
+    const cur = getRepo().getThread(threadId)
+    const text = tr('Computer is busy – build continues by itself')
+    if (waits && cur?.status === 'running' && cur.stepText !== text) {
+      stepBeforeWait.set(threadId, cur.stepText)
+      patchThread(threadId, { stepText: text })
+    } else if (!waits) {
+      if (cur?.status === 'running' && cur.stepText === text) patchThread(threadId, { stepText: stepBeforeWait.get(threadId) ?? null })
+      stepBeforeWait.delete(threadId)
+    }
+  }
+})
 
 /** Inputs of a run; the same function builds the inputs for prewarming so the key matches. */
 function runInput(t: Thread, location: WorkLocation, opts: RunOptions, resumeSessionId: string | null, mcp: { url: string; token: string }, extraMcp: McpServerSpec[], skillPick?: ConnectorPick): HarnessRunInput {
@@ -588,6 +652,7 @@ export async function prewarmThread(threadId: string): Promise<void> {
     if (location.kind !== 'local' || !existsSync(location.cwd)) return
     const mcp = getMcpEndpoint({ projectId: t.projectId, threadId: t.id })
     const extraMcp = await activeConnectors(t.projectId, mcp, { threadId: t.id, harness: t.harness })
+    if ((await measure()).state !== 'ok') return // no processes in reserve while memory is short
     // A run may have been started between the awaits
     const now = repo.getThread(threadId)
     if (!now || active.has(threadId) || moving.has(threadId) || shuttingDown || now.sessionId !== t.sessionId) return
@@ -662,6 +727,7 @@ async function prewarmNewChatNow(opts: { projectId: string; harness: HarnessId; 
     assertProjectUnlocked(project.id)
     // Only local projects: a worktree on another machine shouldn't be created speculatively
     if (workLocationFor(project.location, project.path).kind !== 'local') return
+    if ((await measure()).state !== 'ok') return // no processes in reserve while memory is short
     const model = opts.model ?? null
     const routing = await resolveRouting({ projectId: opts.projectId, prompt: '', explicitHarness: opts.harness, explicitModel: model ?? undefined })
     if (routing.harness !== opts.harness) return
@@ -1024,6 +1090,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
       case 'tool_result': {
         const name = toolNames.get(e.id) ?? ''
         openTools.delete(e.id)
+        commandDone(t.id, e.id, !openTools.size)
         if (pushSteps.delete(e.id)) {
           pushed = true
           void followPush(t.id, { pushed: true }).catch((err) => console.warn('[threads] Project folder after the push:', (err as Error).message))
@@ -1043,6 +1110,9 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
         maybeInterrupt()
         break
       }
+      case 'subagent_step_done':
+        commandDone(t.id, e.id, false)
+        break
       case 'input_ack': {
         const q = ar.injected.shift()
         if (q) setDelivery(q.messageId, 'delivered')
@@ -1676,6 +1746,7 @@ export async function sendToThread(
     const to: HarnessId = opts.harness
     const mode = opts.switchMode ?? 'once'
     if (active.has(threadId)) await stopRun(threadId)
+    forgetInterruption(threadId) // the handover below contains the whole chat
     await discardWarmRuns(threadId) // prewarmed process of the old harness
     try {
       recordHarnessSwitch(threadId, to, mode)
@@ -1740,6 +1811,7 @@ async function stopRun(threadId: string, keep = false): Promise<boolean> {
   if (keep && !ar.stopping) rememberInterruption(threadId)
   if (!ar.stopping) ar.forQuit = keep
   ar.stopping = true
+  if (!ar.run) leave(threadId) // still waiting for room: nothing to end
   if (!keep) dropPending(ar)
   try {
     await ar.run?.stop()
@@ -1805,7 +1877,7 @@ export async function resumeThread(threadId: string, note?: string, context?: st
     const project = repo.getProject(t.projectId)
     if (project) patchThread(threadId, { worktreePath: project.path })
   }
-  launch(threadId, { ...(t.sessionId ? { prompt, resume: true } : { prompt, resume: false, history: buildHistorySummary(threadId) }), deliverIds: interruption?.deliverIds })
+  launch(threadId, { ...(t.sessionId ? { prompt, resume: true } : { prompt, resume: false, history: buildHistorySummary(threadId) }), deliverIds: interruption?.deliverIds, gentle: opts?.auto })
 }
 
 /** Threads that were paused for the device switch (for resuming on the target device). */

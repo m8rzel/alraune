@@ -9,6 +9,7 @@ import { planRemoteRun, type RemoteRunPlan, targetOf } from '../locations/remote
 import type { HarnessEvent, HarnessRun, ToolImage, WorkLocation } from './types'
 import { PRODUCT_NAME } from '@shared/brand'
 import { t as tr } from '@shared/i18n'
+import { lowerPriority, runLimitsEnv } from '../load/run-limits'
 import { withKillShims } from '../permissions/kill-guard'
 import { ownTool } from '@shared/tool-labels'
 
@@ -512,11 +513,12 @@ export function spawnJsonlRun(o: JsonlRunOptions): JsonlRun {
       const l = launchable(guardHarnessCmd(o.cmd), o.args)
       child = spawn(l.cmd, l.args, {
         cwd: o.cwd,
-        env: { ...process.env, PATH: withKillShims(childPathEnv()), ...o.env } as NodeJS.ProcessEnv,
+        env: { ...process.env, PATH: withKillShims(childPathEnv()), ...runLimitsEnv(), ...o.env } as NodeJS.ProcessEnv,
         stdio: [o.stdin !== undefined || o.deferStdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
         windowsVerbatimArguments: l.windowsVerbatimArguments,
         windowsHide: true
       })
+      lowerPriority(child.pid)
     }
   } catch (err) {
     try {

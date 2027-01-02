@@ -13,6 +13,7 @@ import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { PRODUCT_NAME } from '@shared/brand'
 import type { HarnessRunInput } from '../harness/types'
+import { askForPlace, WAIT } from '../load/heavy-commands'
 import { massKillKind, type MassKillKind } from './mass-kill'
 
 export const GUARD_URL_ENV = 'ALRAUNE_KILL_GUARD_URL'
@@ -37,14 +38,22 @@ export const KILL_RULE = `- Ending processes: only ones you started yourself, by
 /** Tools that run shell commands (names of all harnesses) */
 const SHELL_TOOL = /^(bash|shell|monitor|powershell|exec|exec_command|shell_command|local_shell|run_shell_command|run_terminal_cmd|run_terminal_command)$/i
 
-/** Check for a tool call; null = no objection. remote: files of the command are not on this computer. */
-export function guardToolCall(toolName: string, input: unknown, cwd: string | null, remote = false): string | null {
-  if (toolName && !SHELL_TOOL.test(toolName)) return null
-  const i = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
+const fieldsOf = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
+
+/** The shell command of a tool call; empty for other tools. */
+function shellCommand(toolName: string, input: unknown): string {
+  if (toolName && !SHELL_TOOL.test(toolName)) return ''
+  const i = fieldsOf(input)
   const raw = i.command ?? i.cmd ?? i.script
   // Array form ["bash","-lc","…"]: quote again so that the words stay separate
-  const command = Array.isArray(raw) ? raw.map((w) => `'${String(w).replace(/'/g, `'\\''`)}'`).join(' ') : typeof raw === 'string' ? raw : ''
+  return Array.isArray(raw) ? raw.map((w) => `'${String(w).replace(/'/g, `'\\''`)}'`).join(' ') : typeof raw === 'string' ? raw : ''
+}
+
+/** Check for a tool call; null = no objection. remote: files of the command are not on this computer. */
+export function guardToolCall(toolName: string, input: unknown, cwd: string | null, remote = false): string | null {
+  const command = shellCommand(toolName, input)
   if (!command) return null
+  const i = fieldsOf(input)
   const dir = [i.workdir, i.cwd, i.dir_path].find((d): d is string => typeof d === 'string' && d.startsWith('/')) ?? cwd
   const kind = massKillKind(command, remote ? null : dir, !remote)
   return kind ? massKillMessage(kind) : null
@@ -52,9 +61,22 @@ export function guardToolCall(toolName: string, input: unknown, cwd: string | nu
 
 /** Answer to a hook (JSON of Claude Code, Codex, Grok or of the OpenCode plugin): empty text = allowed */
 export function answerGuardHook(body: unknown, remote: boolean): string {
-  const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>
+  const b = fieldsOf(body)
   const cwd = b.cwd ?? b.workspaceRoot
   return guardToolCall(String(b.tool_name ?? b.toolName ?? ''), b.tool_input ?? b.toolInput, typeof cwd === 'string' ? cwd : null, remote) ?? ''
+}
+
+/** Same hook, allowed command: does a build have to wait because the computer is busy (load/heavy-commands.ts)? */
+export function askForPlaceHook(body: unknown, threadId: string): Promise<string> {
+  const b = fieldsOf(body)
+  const input = b.tool_input ?? b.toolInput
+  const id = b.tool_use_id ?? b.toolUseId
+  return askForPlace({
+    threadId,
+    command: shellCommand(String(b.tool_name ?? b.toolName ?? ''), input),
+    toolId: typeof id === 'string' && id ? id : undefined,
+    background: fieldsOf(input).run_in_background === true
+  })
 }
 
 // ---------- Address of the check ----------
@@ -68,10 +90,10 @@ export function setKillGuardBase(url: string | null): void {
 }
 
 /** Environment for a run. Remote only together with the MCP address: its tunnel then also carries this one. */
-export function killGuardEnv(input: Pick<HarnessRunInput, 'location' | 'mcp'>): Record<string, string> {
+export function killGuardEnv(input: Pick<HarnessRunInput, 'location' | 'mcp' | 'threadId'>): Record<string, string> {
   const local = input.location.kind === 'local'
   if (!base || (!local && !input.mcp?.url)) return {}
-  return { [GUARD_URL_ENV]: `${base}${guardPath}${local ? '' : '?remote=1'}` }
+  return { [GUARD_URL_ENV]: `${base}${guardPath}${local ? `?thread=${encodeURIComponent(input.threadId)}` : '?remote=1'}` }
 }
 
 // ---------- Hook for Claude Code, Codex and Grok ----------
@@ -80,13 +102,14 @@ const FALLBACK = `Blocked by ${PRODUCT_NAME}: do not end processes by name. Reme
 // Without files and without ' inside, so that it also works via SSH and Docker. Exit 2 with text on stderr = rejected.
 const HOOK_SCRIPT = [
   'i=$(cat)',
-  `if [ -n "$${GUARD_URL_ENV}" ] && r=$(printf %s "$i" | curl -sf --noproxy "*" -m 8 -H "Content-Type: application/json" --data-binary @- "$${GUARD_URL_ENV}" 2>/dev/null); then [ -z "$r" ] && exit 0; printf "%s\\n" "$r" >&2; exit 2; fi`,
+  `if [ -n "$${GUARD_URL_ENV}" ]; then while r=$(printf %s "$i" | curl -sf --noproxy "*" -m 8 -H "Content-Type: application/json" --data-binary @- "$${GUARD_URL_ENV}" 2>/dev/null); do [ "$r" = "${WAIT}" ] && { sleep 2; continue; }; [ -z "$r" ] && exit 0; printf "%s\\n" "$r" >&2; exit 2; done; fi`,
   // Not reachable: the word in command position in the JSON text
   `if printf %s "$i" | grep -Eq "(\\"(command|cmd)\\" *: *\\"|[;&|(] *|[\\\\]n *)((sudo|exec|nohup|command) +)*([^ \\";|&]*/)?(pkill|killall) "; then echo "${FALLBACK.replace(/[$"`\\]/g, '\\$&')}" >&2; exit 2; fi`,
   'exit 0'
 ].join('; ')
 export const KILL_GUARD_HOOK = `/bin/sh -c '${HOOK_SCRIPT}'`
-const TIMEOUT_S = 20
+/** Above the longest wait for a place (load/heavy-commands.ts); a single question takes at most 8 s. */
+const TIMEOUT_S = 600
 
 /** Content for `claude --settings` */
 export const claudeKillGuardHooks = (): Record<string, unknown> => ({ PreToolUse: [{ matcher: 'Bash|Monitor|PowerShell', hooks: [{ type: 'command', command: KILL_GUARD_HOOK, timeout: TIMEOUT_S }] }] })
@@ -122,10 +145,15 @@ export const AlrauneKillGuard = async ({ directory }) => {
     'tool.execute.before': async (input, output) => {
       if (input.tool !== 'bash') return
       let reason = null
+      const ask = async () => {
+        const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tool_name: 'bash', tool_input: output.args, tool_use_id: input.callID, cwd: directory }), signal: AbortSignal.timeout(8000) })
+        return res.ok ? res.text() : null
+      }
       try {
-        const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tool_name: 'bash', tool_input: output.args, cwd: directory }), signal: AbortSignal.timeout(8000) })
-        if (res.ok) reason = await res.text()
-      } catch {}
+        while ((reason = await ask()) === '${WAIT}') await new Promise((r) => setTimeout(r, 2000))
+      } catch {
+        reason = null
+      }
       if (reason === null) reason = /(^|[;&|(\\n])\\s*((sudo|exec|nohup|command)\\s+)*([^\\s;|&]*\\/)?(pkill|killall)\\s/.test(String(output.args?.command ?? '')) ? ${JSON.stringify(FALLBACK)} : ''
       if (reason) throw new Error(reason)
     }

@@ -21,7 +21,7 @@ import { connectorSetupToolDefs } from '../hub/connector-setup'
 import { threadScheduleToolDefs } from '../hub/schedule-tools'
 import { ARTIFACT_DECLARE_DESCRIPTION, artifactDeclareSchema, runArtifactDeclare } from '../runtime/declare-tool'
 import { attachedText, attachToThread } from '../threads/result-files'
-import { answerGuardHook, isGuardPath, setKillGuardBase } from '../permissions/kill-guard'
+import { answerGuardHook, askForPlaceHook, isGuardPath, setKillGuardBase } from '../permissions/kill-guard'
 import { proxyConnectorRequest } from '../hub/connector-proxy'
 import { MCP_SERVER_NAME, MCP_TOOL_NAMES, MCP_UPFRONT_TOOLS, UPFRONT_META, reservedMcpThreadProject, setMcpEndpointResolver, type McpEndpoint, type McpEndpointScope } from './endpoint'
 import {
@@ -417,7 +417,9 @@ export async function startMcpServer(opts: { port?: number; token?: string } = {
       // Lock against mass killing (kill-guard.ts): hooks of the harnesses have a command checked before it runs
       if (isGuardPath(url.pathname)) {
         if (req.method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed' })
-        const answer = answerGuardHook(await readBody(req), url.searchParams.has('remote'))
+        const body = await readBody(req)
+        const thread = url.searchParams.get('thread')
+        const answer = answerGuardHook(body, url.searchParams.has('remote')) || (thread ? await askForPlaceHook(body, thread) : '')
         res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }).end(answer)
         return
       }
