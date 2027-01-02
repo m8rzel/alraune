@@ -1,6 +1,7 @@
 // Selectability of a harness – the same everywhere (coordinator, thread, start page, rules, schedules, continue editing).
 // Principle: only what really does not work is blocked – not installed or not signed in. Everything else
 // (limit, detection error, restriction at the working location) stays selectable and is mentioned as a note.
+import type { HarnessAccountInfo } from './api/harness-accounts'
 import type { HarnessQuota } from './api/phase2'
 import type { HarnessInfo, HarnessId } from './types'
 import { HARNESS_LABELS } from './types'
@@ -28,6 +29,10 @@ export function harnessInfoFor(info: HarnessInfo, accountId: string): HarnessInf
     detail: a.isDefault ? info.detail : a.status === 'not_logged_in' ? t('The account “{account}” is not signed in', { account: a.label }) : null
   }
 }
+
+/** What a click on an account in the picker does: signed out → sign in (also the one in use), otherwise switch to it. */
+export const accountClick = (a: Pick<HarnessAccountInfo, 'id' | 'status'>, currentId: string | undefined): 'login' | 'switch' | null =>
+  a.status === 'not_logged_in' ? 'login' : a.id === currentId ? null : 'switch'
 
 type AccountIds = Partial<Record<HarnessId, string>>
 

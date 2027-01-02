@@ -3,7 +3,7 @@
 import type { HarnessId, Project } from '@shared/types'
 import { HARNESS_LABELS } from '@shared/types'
 import { harnessesFor, quotasFor } from '@shared/harness-pick'
-import { act, useApi } from '../../lib/api'
+import { act, run, useApi } from '../../lib/api'
 import { useStore } from '../../lib/store'
 import { toast } from '../../lib/toast'
 import { HarnessPicker } from './HarnessPicker'
@@ -33,6 +33,18 @@ export function CoordinatorFooter({ project, disabled }: { project: Project | un
       }
     })
   }
+  // The project's fixed account, the same setting as in the project settings; null = follow the default again
+  const setAccount = (accountId: string | null) => {
+    if (!project) return
+    void run('accounts.setProject', project.id, h, accountId).then((ok) => {
+      if (!ok) return
+      pins.reload()
+      toast.success(t('Coordinator account: {account}', { account: info?.accounts?.find((a) => (accountId ? a.id === accountId : a.isDefault))?.label ?? t('Default') }))
+    })
+  }
+  // Threads on SSH or Docker use the login there
+  const remoteThreads = !!project && (project.location || 'local') !== 'local'
+  const pinned = pins.data?.[h]
   const cur = { harness: h, model: choice.data?.model ?? null, effort: choice.data?.effort ?? null }
   return (
     <>
@@ -45,8 +57,18 @@ export function CoordinatorFooter({ project, disabled }: { project: Project | un
         effort={cur.effort}
         list={list}
         quotas={levels}
-        accountId={pins.data?.[h]}
-        accountNote={t('Default account, unless one is fixed in the project settings.')}
+        accountId={pinned}
+        onAccount={project?.device || !pins.data ? undefined : setAccount}
+        onDefaultAccount={pinned && !project?.device ? () => setAccount(null) : undefined}
+        accountNote={
+          project?.device
+            ? t('Can only be switched on {device}', { device: project.device.name })
+            : remoteThreads
+              ? t('Applies to this project’s coordinator. Its threads use the login of their work location.')
+              : pinned
+                ? t('Fixed for this project: applies to the coordinator and all its threads.')
+                : t('Your default account. Another choice applies to the coordinator and all threads of this project.')
+        }
         disabled={disabled || !project}
         note={
           choice.data?.inherited

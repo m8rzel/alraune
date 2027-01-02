@@ -435,11 +435,11 @@ function emptyCoordinatorDir(projectId: string): string {
   return dir
 }
 
-/** Run input of a coordinator turn; turn and prewarm build it the same way so the prewarmed process fits. */
 /** The coordinator follows the project's fixed account, otherwise the default. */
 export const coordinatorAccount = (projectId: string, harness: HarnessId): string => resolveAccount(harness, { projectId, local: true }).accountId
 
-function coordinatorRunInput(project: Project, choice: CoordinatorChoice, plan: TurnPlan, mcp: { url: string; token: string }, prompt: string): HarnessRunInput {
+/** Run input of a coordinator turn; turn and prewarm build it the same way so the prewarmed process fits. */
+function coordinatorRunInput(project: Project, choice: CoordinatorChoice, accountId: string, plan: TurnPlan, mcp: { url: string; token: string }, prompt: string): HarnessRunInput {
   // Skills are instructions (not tools): the coordinator gets them like threads, deselectable in the plus menu
   const skills = activeSkills({ kind: 'coordinator', projectId: project.id }, choice.harness)
   // Only web connectors explicitly switched on in the plus menu, via the proxy and read-only there
@@ -459,7 +459,7 @@ function coordinatorRunInput(project: Project, choice: CoordinatorChoice, plan: 
     resumeSessionId: plan.resumeSessionId,
     mcp,
     extraMcp,
-    account: runAccount(choice.harness, coordinatorAccount(project.id, choice.harness))
+    account: runAccount(choice.harness, accountId)
   }
 }
 
@@ -475,7 +475,8 @@ export function prewarmChat(projectId: string): void {
   if (!project || project.lockedByDevice || run?.busy || run?.queue.length || run?.fromRuna.length) return
   const choice = coordinatorChoiceFor(project)
   const adapter = getAdapter(choice.harness)
-  if (!adapter.prewarm || !harnessPickability(choice.harness, cachedHarnessFor(choice.harness, coordinatorAccount(projectId, choice.harness))).pickable) return
+  const accountId = coordinatorAccount(projectId, choice.harness)
+  if (!adapter.prewarm || !harnessPickability(choice.harness, cachedHarnessFor(choice.harness, accountId)).pickable) return
   if (harnessPolicyBlock(getRepo(), projectId, choice.harness)) return
   let mcp: { url: string; token: string }
   try {
@@ -483,7 +484,7 @@ export function prewarmChat(projectId: string): void {
   } catch {
     return
   }
-  adapter.prewarm(coordinatorRunInput(project, choice, planTurn(projectId, choice.harness, []), mcp, ''))
+  adapter.prewarm(coordinatorRunInput(project, choice, accountId, planTurn(projectId, choice.harness, []), mcp, ''))
 }
 
 async function runTurn(projectId: string, texts: string[]): Promise<void> {
@@ -496,6 +497,7 @@ async function runTurn(projectId: string, texts: string[]): Promise<void> {
   run.interrupted = false
   const choice = coordinatorChoiceFor(project)
   const harness = choice.harness
+  // Kept for the whole turn, also when it is tried again: a switch during the reply applies from the next message on
   const accountId = coordinatorAccount(projectId, harness)
 
   // Only what really doesn't work holds up the turn: not installed or not signed in
@@ -537,7 +539,7 @@ async function runTurn(projectId: string, texts: string[]): Promise<void> {
     const adapter = getAdapter(harness)
     noteRun(`coordinator:${projectId}`)
     noteSpawn(`coordinator:${projectId}`)
-    const handle = adapter.start(coordinatorRunInput(project, choice, plan, mcp, fullPrompt))
+    const handle = adapter.start(coordinatorRunInput(project, choice, accountId, plan, mcp, fullPrompt))
     run.run = handle
     noteRunProcess(`coordinator:${projectId}`, () => (run.run === handle ? handle.pid : undefined))
 
@@ -602,7 +604,7 @@ async function runTurn(projectId: string, texts: string[]): Promise<void> {
               role: 'system',
               kind: 'error',
               content: extraAccounts(harness).length
-                ? t('{harness} has hit the limit of the account “{account}”: {message}. Choose another harness below, or another account in the project settings – the history comes along.', { harness: HARNESS_LABELS[harness], account: accountLabel(harness, accountId), message: e.message })
+                ? t('{harness} has hit the limit of the account “{account}”: {message}. Choose another account or harness below – the history comes along.', { harness: HARNESS_LABELS[harness], account: accountLabel(harness, accountId), message: e.message })
                 : t('{harness} has hit its limit: {message}. Choose another harness for the coordinator below – the history comes along.', { harness: HARNESS_LABELS[harness], message: e.message }),
               meta: { limit: true, harness, resetsAt: e.resetsAt ?? null }
             })

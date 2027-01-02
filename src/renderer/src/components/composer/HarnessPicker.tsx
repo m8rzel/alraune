@@ -3,14 +3,15 @@
 // Thread: harness switch (just this once / as a rule, login card when not signed in), model, effort.
 // Only what really doesn't work is locked (not installed, not signed in); restrictions are shown as a hint.
 import { useEffect, useRef, useState } from 'react'
-import { Check, ChevronDown } from 'lucide-react'
+import { Check, ChevronDown, Plus } from 'lucide-react'
 import { EFFORT_LABELS, HARNESS_EFFORTS, type HarnessQuota } from '@shared/api/phase2'
+import { supportsAccounts, type HarnessAccountInfo } from '@shared/api/harness-accounts'
 import type { HarnessId, HarnessInfo } from '@shared/types'
 import { HARNESS_IDS, HARNESS_LABELS } from '@shared/types'
-import { harnessInfoFor, harnessPickability, quotaFor } from '@shared/harness-pick'
+import { accountClick, harnessInfoFor, harnessPickability, quotaFor } from '@shared/harness-pick'
 import { useApi } from '../../lib/api'
 import { cx } from '../../lib/format'
-import { accountSub } from '../HarnessAccounts'
+import { accountSub, useAccountLogin } from '../HarnessAccounts'
 import { HarnessLoginCard, useLoginHints, useLoginRecheck } from '../HarnessLoginCard'
 import { HarnessLogo, HarnessStateDot, harnessState, harnessStateLabel, ModelMark } from '../HarnessLogo'
 import { Popover } from '../Menu'
@@ -45,8 +46,10 @@ export interface HarnessPickerProps {
   warnings?: Partial<Record<HarnessId, string>>
   /** Several accounts: the one in use (missing = default account) and how to change it; list and quotas are already the ones of that account. */
   accountId?: string
-  /** missing = shown, but not changeable here (see accountNote) */
+  /** missing = only the one in use is shown, not changeable here (see accountNote) */
   onAccount?: (accountId: string) => void
+  /** An account is fixed: back to following the default account. */
+  onDefaultAccount?: () => void
   accountNote?: string
 }
 
@@ -55,6 +58,8 @@ export function HarnessPicker(p: HarnessPickerProps) {
   const [open, setOpen] = useState(false)
   const info = p.list?.find((h) => h.id === p.harness)
   const account = info?.accounts?.find((a) => (p.accountId ? a.id === p.accountId : a.isDefault))
+  // The dialogs live here: the popover closes when one opens
+  const { openLogin, add, dialogs } = useAccountLogin(p.harness, info?.accounts ?? [])
   const label = [HARNESS_LABELS[p.harness], account?.label, p.model ?? t('Default'), p.effort ? (EFFORT_LABELS[p.effort] ? t(EFFORT_LABELS[p.effort]) : p.effort) : null].filter(Boolean).join(' · ')
   return (
     <>
@@ -74,15 +79,26 @@ export function HarnessPicker(p: HarnessPickerProps) {
         <ChevronDown size={13} className="flex-none text-muted" />
       </button>
       {open && btn.current && (
-        <Popover anchor={{ rect: btn.current.getBoundingClientRect() }} onClose={() => setOpen(false)} placement="top-end" ignoreRefs={[btn]} label={t('Harness, model and effort')} className="w-[330px] p-1.5">
-          <PickerBody {...p} close={() => setOpen(false)} />
+        <Popover anchor={{ rect: btn.current.getBoundingClientRect() }} onClose={() => setOpen(false)} placement="top-end" ignoreRefs={[btn]} label={t('Harness, model and effort')} className="max-h-[calc(100vh-16px)] w-[330px] overflow-y-auto p-1.5">
+          <PickerBody
+            {...p}
+            onLogin={(a) => {
+              setOpen(false)
+              void openLogin(a)
+            }}
+            onAddAccount={() => {
+              setOpen(false)
+              add()
+            }}
+          />
         </Popover>
       )}
+      {dialogs}
     </>
   )
 }
 
-function PickerBody(p: HarnessPickerProps & { close: () => void }) {
+function PickerBody(p: HarnessPickerProps & { onLogin: (a: HarnessAccountInfo) => void; onAddAccount: () => void }) {
   const [ask, setAsk] = useState<HarnessId | null>(null)
   const [login, setLogin] = useState<HarnessId | null>(null)
   const [custom, setCustom] = useState('')
@@ -201,24 +217,42 @@ function PickerBody(p: HarnessPickerProps & { close: () => void }) {
           {accounts
             .filter((a) => p.onAccount || a.id === accountId)
             .map((a) => {
-              const signedOut = a.status === 'not_logged_in'
+              const hi = harnessInfoFor(info!, a.id)
+              const st = harnessState(hi, quotaFor(p.quotas, p.harness, a.id))
+              const click = accountClick(a, accountId)
+              const sub = [st === 'connected' ? null : harnessStateLabel(hi, st), accountSub(a)].filter(Boolean).join(' · ')
               return (
                 <button
                   key={a.id}
                   aria-pressed={a.id === accountId}
-                  disabled={!p.onAccount || (signedOut && a.id !== accountId)}
-                  title={signedOut ? t('Settings → Harnesses shows how to sign the account in.') : undefined}
-                  onClick={() => a.id !== accountId && p.onAccount?.(a.id)}
-                  className={cx('flex items-center gap-2 rounded-lg px-2.5 py-[6px] text-left text-[14px]', p.onAccount && !signedOut && 'hover:bg-hover', signedOut && 'opacity-55')}
+                  disabled={!p.onAccount}
+                  title={sub || undefined}
+                  onClick={() => (click === 'login' ? p.onLogin(a) : click === 'switch' && p.onAccount?.(a.id))}
+                  className={cx('flex items-center gap-2 rounded-lg px-2.5 py-[6px] text-left text-[14px]', p.onAccount && 'hover:bg-hover')}
                 >
-                  <HarnessStateDot state={harnessState(harnessInfoFor(info!, a.id), quotaFor(p.quotas, p.harness, a.id))} />
+                  <HarnessStateDot state={st} />
                   <span className="truncate">{a.label}</span>
-                  <span className="min-w-0 flex-1 truncate text-xs text-muted">{signedOut ? t('Not signed in') : accountSub(a)}</span>
+                  <span className="min-w-0 flex-1 truncate text-xs text-muted">{sub}</span>
+                  {p.onAccount && click === 'login' && <span className="flex-none text-xs font-medium">{t('Sign in')}</span>}
                   {a.id === accountId && <Check size={15} className="flex-none" />}
                 </button>
               )
             })}
+          {p.onDefaultAccount && (
+            <button className="rounded-lg px-2.5 py-[6px] text-left text-[13px] text-text2 hover:bg-hover hover:text-ink" onClick={p.onDefaultAccount}>
+              {t('Back to the default account ({account})', { account: accounts.find((a) => a.isDefault)?.label ?? '' })}
+            </button>
+          )}
           {p.accountNote && <div className="px-2.5 pb-1 text-xs leading-snug text-muted">{p.accountNote}</div>}
+        </>
+      )}
+      {!accounts.length && p.onAccount && info?.installed && supportsAccounts(p.harness) && (
+        <>
+          <div className="mx-1.5 my-1 h-px bg-line" />
+          <div className="px-2.5 pt-1 pb-1 text-xs text-muted">{t('Accounts')}</div>
+          <button className="flex items-center gap-2 rounded-lg px-2.5 py-[6px] text-left text-[14px] hover:bg-hover" onClick={p.onAddAccount}>
+            <Plus size={14} className="flex-none text-muted" /> {t('Add another account')}
+          </button>
         </>
       )}
       <div className="mx-1.5 my-1 h-px bg-line" />

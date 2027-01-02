@@ -1,6 +1,6 @@
 // Settings → Harnesses: the accounts of one harness (Claude Code, Codex) below its row – add, sign in, default, rename, remove.
 // Alraune only creates the account's folder and shows the command; the user signs in in their own terminal.
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { t } from '@shared/i18n'
 import { KeyRound, MoreHorizontal, Pencil, Plus, Star, TerminalSquare, Trash2 } from 'lucide-react'
 import { MAIN_ACCOUNT, supportsAccounts, type HarnessAccountInfo, type ThreadAccount } from '@shared/api/harness-accounts'
@@ -20,18 +20,43 @@ import { Button, Field, Modal, Pill, Spinner, inputCls } from './ui'
 /** Plan and address, as far as the CLI reports them. */
 export const accountSub = (a: HarnessAccountInfo): string => [a.plan, a.email].filter(Boolean).join(' · ')
 
-export function HarnessAccounts({ h, quotas }: { h: HarnessInfo; quotas: HarnessQuota[] | undefined }) {
+/** Signing in and adding an account with their dialogs; the settings and the picker in the composer use the same ones. */
+export function useAccountLogin(harness: HarnessId, accounts: HarnessAccountInfo[]): { openLogin: (a: HarnessAccountInfo) => Promise<void>; add: () => void; dialogs: ReactNode } {
   const [adding, setAdding] = useState(false)
   const [login, setLogin] = useState<string | null>(null)
-  const [renaming, setRenaming] = useState<HarnessAccountInfo | null>(null)
-  if (!supportsAccounts(h.id) || !h.installed) return null
-  const accounts = h.accounts ?? []
-
   const openLogin = async (a: HarnessAccountInfo) => {
     setLogin(a.id)
-    const res = await act('accounts.login', h.id, a.id)
+    const res = await act('accounts.login', harness, a.id)
     if (res && !res.opened) toast.error(t('Terminal couldn’t be opened – the command is on the clipboard'))
   }
+  const current = accounts.find((a) => a.id === login)
+  return {
+    openLogin,
+    add: () => setAdding(true),
+    dialogs: (
+      <>
+        {adding && (
+          <AddDialog
+            harness={harness}
+            onClose={() => setAdding(false)}
+            onAdded={(id) => {
+              setAdding(false)
+              setLogin(id)
+            }}
+          />
+        )}
+        {current && <LoginDialog harness={harness} account={current} onOpen={() => openLogin(current)} onClose={() => setLogin(null)} />}
+      </>
+    )
+  }
+}
+
+export function HarnessAccounts({ h, quotas }: { h: HarnessInfo; quotas: HarnessQuota[] | undefined }) {
+  const accounts = h.accounts ?? []
+  const { openLogin, add, dialogs } = useAccountLogin(h.id, accounts)
+  const [renaming, setRenaming] = useState<HarnessAccountInfo | null>(null)
+  if (!supportsAccounts(h.id) || !h.installed) return null
+
   const remove = async (a: HarnessAccountInfo) => {
     const ok = await confirmDialog(t('“{account}” is signed out on this computer. Chats and settings stay; threads with this account continue with the default account.', { account: a.label }), {
       title: t('Remove account'),
@@ -49,7 +74,6 @@ export function HarnessAccounts({ h, quotas }: { h: HarnessInfo; quotas: Harness
     { label: t('Rename …'), icon: <Pencil size={14} />, onSelect: () => setRenaming(a) },
     ...(a.id === MAIN_ACCOUNT ? [] : [{ kind: 'separator' } as MenuEntry, { label: t('Remove …'), icon: <Trash2 size={14} />, danger: true, onSelect: () => void remove(a) } as MenuEntry])
   ]
-  const current = accounts.find((a) => a.id === login)
 
   return (
     <div className="flex flex-col gap-1.5 px-4 pb-3.5 pl-[66px]" data-testid={`accounts-${h.id}`}>
@@ -92,20 +116,10 @@ export function HarnessAccounts({ h, quotas }: { h: HarnessInfo; quotas: Harness
           })}
         </div>
       )}
-      <button className="flex items-center gap-1.5 self-start rounded-lg py-1 text-[13px] text-muted hover:text-ink" onClick={() => setAdding(true)}>
+      <button className="flex items-center gap-1.5 self-start rounded-lg py-1 text-[13px] text-muted hover:text-ink" onClick={add}>
         <Plus size={13} /> {t('Add account')}
       </button>
-      {adding && (
-        <AddDialog
-          harness={h.id}
-          onClose={() => setAdding(false)}
-          onAdded={(id) => {
-            setAdding(false)
-            setLogin(id)
-          }}
-        />
-      )}
-      {current && <LoginDialog harness={h.id} account={current} onOpen={() => openLogin(current)} onClose={() => setLogin(null)} />}
+      {dialogs}
       {renaming && <RenameDialog harness={h.id} account={renaming} onClose={() => setRenaming(null)} />}
     </div>
   )

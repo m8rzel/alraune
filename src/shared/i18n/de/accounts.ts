@@ -1,7 +1,7 @@
 // German catalog: several accounts per harness (English source → German).
 export default {
-  '{harness} has hit the limit of the account “{account}”: {message}. Choose another harness below, or another account in the project settings – the history comes along.':
-    '{harness} hat das Limit des Accounts „{account}“ erreicht: {message}. Wähle unten eine andere Harness oder in den Projekteinstellungen einen anderen Account – der Verlauf geht mit.',
+  '{harness} has hit the limit of the account “{account}”: {message}. Choose another account or harness below – the history comes along.':
+    '{harness} hat das Limit des Accounts „{account}“ erreicht: {message}. Wähle unten einen anderen Account oder eine andere Harness – der Verlauf geht mit.',
   'Confirm in the browser with the account you want to use here.': 'Im Browser mit dem Account bestätigen, den du hier nutzen willst.',
   'The account “{account}” is not signed in': 'Der Account „{account}“ ist nicht angemeldet',
   'This project always uses the account “{account}”. You can change that in the project settings.': 'Dieses Projekt nutzt immer den Account „{account}“. Ändern kannst du das in den Projekteinstellungen.',
@@ -9,12 +9,17 @@ export default {
   'Continues with your default account “{account}”. The chat so far goes to this account too.': 'Weiter mit deinem Standard-Account „{account}“. Der bisherige Chat geht mit an diesen Account.',
   'Limit reached for “{account}”: {message}': 'Limit erreicht bei „{account}“: {message}',
   'The session could not be continued with this account – starting a new one with a summary of the chat.': 'Die Sitzung ließ sich mit diesem Account nicht fortsetzen – neue Sitzung mit einer Kurzfassung des Chats.',
-  'Default account, unless one is fixed in the project settings.': 'Standard-Account, solange in den Projekteinstellungen keiner fest gewählt ist.',
+  'Your default account. Another choice applies to the coordinator and all threads of this project.': 'Dein Standard-Account. Eine andere Wahl gilt für den Koordinator und alle Threads dieses Projekts.',
+  'Fixed for this project: applies to the coordinator and all its threads.': 'Fest für dieses Projekt: gilt für den Koordinator und alle Threads.',
+  'Back to the default account ({account})': 'Zurück zum Standard-Account ({account})',
+  'Add another account': 'Weiteren Account hinzufügen',
+  'Coordinator account: {account}': 'Account des Koordinators: {account}',
   'Account · applies from the next message': 'Account · gilt ab der nächsten Nachricht',
   'Settings → Harnesses shows how to sign the account in.': 'Einstellungen → Harnesses zeigt, wie du den Account anmeldest.',
   'Continue where you left off.': 'Mach da weiter, wo du aufgehört hast.',
   'Remote work locations use the login there.': 'Entfernte Arbeitsorte nutzen die Anmeldung dort.',
-  'Fixed in the project settings.': 'In den Projekteinstellungen fest gewählt.',
+  'Fixed for this project. You can change it in the project chat or the project settings.': 'Fest für dieses Projekt. Ändern kannst du das im Projektchat oder in den Projekteinstellungen.',
+  'Applies to this project’s coordinator. Its threads use the login of their work location.': 'Gilt für den Koordinator dieses Projekts. Threads nutzen die Anmeldung an ihrem Arbeitsort.',
   'This account no longer exists': 'Diesen Account gibt es nicht mehr',
   'A thread is running with this account. Stop it first.': 'Mit diesem Account läuft gerade ein Thread. Stoppe ihn zuerst.',
   'Main account': 'Hauptaccount',

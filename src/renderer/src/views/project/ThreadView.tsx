@@ -867,7 +867,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
                 quotas={levels}
                 accountId={accountIds[nextHarness]}
                 onAccount={there || accountFixed || remoteLogin ? undefined : (id) => void run('accounts.setThread', th.id, nextHarness, id).then((ok) => ok && accounts.reload())}
-                accountNote={there ? t('Can only be switched on {device}', { device: there.name }) : remoteLogin ? t('Remote work locations use the login there.') : accountFixed ? t('Fixed in the project settings.') : undefined}
+                accountNote={there ? t('Can only be switched on {device}', { device: there.name }) : remoteLogin ? t('Remote work locations use the login there.') : accountFixed ? t('Fixed for this project. You can change it in the project chat or the project settings.') : undefined}
                 disabled={!!lockedBy}
                 unavailable={remoteUnavailable}
                 projectId={project.id}

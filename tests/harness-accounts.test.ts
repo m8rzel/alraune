@@ -5,8 +5,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HarnessId, HarnessInfo } from '@shared/types'
-import { harnessPickability } from '@shared/harness-pick'
+import { accountClick, harnessPickability } from '@shared/harness-pick'
 import { addUiSink } from '../src/main/bus'
+import { coordinatorAccount, coordinatorRetry, sendChat, stopChat, waitForCoordinatorIdle } from '../src/main/coordinator/coordinator'
 import { migrate } from '../src/main/db/db'
 import { getRepo, initContext } from '../src/main/context'
 import {
@@ -19,6 +20,7 @@ import {
   noteCodexSession,
   ownEntries,
   prepareAccountDir,
+  projectAccounts,
   removeAccount,
   renameAccount,
   resolveAccount,
@@ -42,10 +44,10 @@ import { chooseThreadAccount, currentThreadAccount, sendToThread, startThread, w
 const keep = { claude: process.env.CLAUDE_CONFIG_DIR, codex: process.env.CODEX_HOME }
 let home: string
 
-/** Answers per account: 'ok', 'limit' or 'broken' (session of another account cannot be continued). */
+/** Answers per account: 'ok', 'limit', 'broken' (session of another account cannot be continued) or 'killed' (ended from outside). */
 class FakeAdapter implements HarnessAdapter {
   inputs: HarnessRunInput[] = []
-  behaviour = new Map<string, 'ok' | 'limit' | 'broken'>()
+  behaviour = new Map<string, 'ok' | 'limit' | 'broken' | 'killed'>()
   loggedIn = new Map<string, boolean>()
   /** Set: the run waits in an open tool step until it is called. */
   hold: Promise<void> | null = null
@@ -66,6 +68,10 @@ class FakeAdapter implements HarnessAdapter {
     let stopped = false
     void (async () => {
       await new Promise((r) => setTimeout(r, 1))
+      if (what === 'killed') {
+        q.push({ type: 'exit', code: null, killed: true })
+        return q.close()
+      }
       if (what === 'broken' && input.resumeSessionId) {
         q.push({ type: 'result', text: 'encrypted content could not be verified', isError: true })
       } else {
@@ -573,5 +579,82 @@ describe('threads', () => {
     expect(claude.inputs[0].account?.id).toBe(a.id)
     expect(() => chooseThreadAccount(t.id, 'claude-code', 'main')).toThrow(/Work/)
     expect(extraAccounts('claude-code')).toHaveLength(1)
+  })
+})
+
+describe('coordinator', () => {
+  const say = async (projectId: string, text: string) => {
+    sendChat(projectId, text)
+    await waitForCoordinatorIdle(projectId)
+  }
+  const chat = (projectId: string) => getRepo().listMessages(projectId, null).map((m) => m.content)
+  const setup = async () => {
+    const p = project()
+    getRepo().updateProject(p.id, { coordinatorHarness: 'claude-code' })
+    const a = addAccount('claude-code', 'Work')
+    await recheckHarnesses(['claude-code', 'codex'])
+    return { p, a }
+  }
+
+  it('switching applies to this project only, keeps chat and session, and leads back to the default', async () => {
+    const { p, a } = await setup()
+    const other = project()
+    await say(p.id, 'one')
+    setProjectAccount(p.id, 'claude-code', a.id)
+    await say(p.id, 'two')
+    expect(coordinatorAccount(other.id, 'claude-code')).toBe('main')
+    expect(resolveAccount('claude-code').accountId).toBe('main')
+    setProjectAccount(p.id, 'claude-code', null)
+    await say(p.id, 'three')
+    expect(claude.inputs.map((i) => [i.account?.id, i.resumeSessionId])).toEqual([[undefined, null], [a.id, 's-claude-code-1'], [undefined, 's-claude-code-1']])
+    expect(chat(p.id).filter((x) => ['one', 'two', 'three'].includes(x))).toHaveLength(3)
+    expect(projectAccounts(p.id)).toEqual({})
+    // Without a fixed account it follows a later default again
+    setDefaultAccount('claude-code', a.id)
+    expect(coordinatorAccount(p.id, 'claude-code')).toBe(a.id)
+  })
+
+  it('a switch during a reply lets it finish and applies from the next message', async () => {
+    const { p, a } = await setup()
+    let release!: () => void
+    claude.hold = new Promise((r) => (release = r))
+    sendChat(p.id, 'one')
+    while (!claude.inputs.length) await new Promise((r) => setTimeout(r, 5))
+    setProjectAccount(p.id, 'claude-code', a.id)
+    sendChat(p.id, 'two')
+    await new Promise((r) => setTimeout(r, 30))
+    expect(claude.inputs).toHaveLength(1)
+    release()
+    await waitForCoordinatorIdle(p.id)
+    expect(claude.inputs.map((i) => i.account?.id)).toEqual([undefined, a.id])
+    expect(chat(p.id).filter((x) => x === 'ok')).toHaveLength(2)
+  })
+
+  it('a reply that is tried again keeps the account it started with', async () => {
+    const { p, a } = await setup()
+    const pause = coordinatorRetry.pauseMs
+    coordinatorRetry.pauseMs = 50
+    try {
+      claude.behaviour.set('main', 'killed')
+      sendChat(p.id, 'one')
+      while (!claude.inputs.length) await new Promise((r) => setTimeout(r, 5))
+      setProjectAccount(p.id, 'claude-code', a.id)
+      await waitForCoordinatorIdle(p.id)
+      expect(claude.inputs.map((i) => i.account?.id)).toEqual([undefined, undefined])
+    } finally {
+      coordinatorRetry.pauseMs = pause
+      stopChat(p.id)
+    }
+  })
+
+  it('a click on a signed-out account signs in instead of switching', async () => {
+    const { a } = await setup()
+    claude.loggedIn.set(a.id, false)
+    await recheckHarnesses(['claude-code'])
+    const [main, work] = (await listHarnesses()).find((h) => h.id === 'claude-code')!.accounts!
+    expect(accountClick(work, 'main')).toBe('login')
+    expect(accountClick(work, work.id)).toBe('login')
+    expect(accountClick(main, work.id)).toBe('switch')
+    expect(accountClick(main, 'main')).toBeNull()
   })
 })

@@ -304,7 +304,8 @@ CLI. Alraune never signs in itself and never reads or stores a token.
   (`threads.account.<id>`), then the current default. A run is no choice: `noteThreadRun` only records its account
   (`threads.lastAccount.<id>`), so threads without a choice follow a new default from their next run on. A run in progress keeps
   its account, and the thread shows that one until it ends. Older versions pinned every thread at its first run; the migration
-  `accounts-1-only-chosen-threads` keeps only entries with a trace of a choice. The coordinator follows project and default.
+  `accounts-1-only-chosen-threads` keeps only entries with a trace of a choice. The coordinator follows project and default;
+  its picker changes the project's fixed account (`accounts.setProject`), from the next message on.
   SSH and Docker use the login of the target.
 - **Switching in a thread** applies from the next message and continues the same session. During a run the message is not fed
   into the process; the run is interrupted after the tool step. If the session cannot be continued under the other account, a
