@@ -1,12 +1,14 @@
 // Flow of a device handoff on the source – without Electron and without global context, so it is testable.
 // pause → pack → transfer → target applies and resumes → source locks.
-import type { HandoffStatus } from '@shared/ipc'
+import { join } from 'node:path'
+import type { HandoffChanges, HandoffStatus } from '@shared/ipc'
 import { nowIso } from '../db/db'
 import type { Repo } from '../db/repo'
-import { exportBundle } from './bundle'
+import { describeWork, exportBundle } from './bundle'
+import { currentRefs, HandoffChangesError, lostAtTarget, saveBaseline, type ReplaceOrder } from './changes'
 import { formatBytes } from './files'
 import { newTransferId } from './peer-server'
-import { commitTransfer, fetchHello, fetchLock, sendBundle, type CommitResult, type SendResult } from './transfer'
+import { commitTransfer, fetchHello, fetchLock, fetchTargetState, sendBundle, type CommitResult, type SendResult } from './transfer'
 import { INBOX_PROJECT_ID } from '@shared/types'
 import { HANDOFF_PROTOCOL, PROJECT_HANDOFF_MIN_PROTOCOL } from './types'
 import { PRODUCT_NAME } from '@shared/brand'
@@ -43,11 +45,45 @@ export interface HandoffOutcome {
   pausedThreadIds: string[]
 }
 
+export interface HandoffOptions {
+  threadIds?: string[]
+  /** States of the target the user has seen and wants replaced (HandoffChanges.states) */
+  replace?: string[]
+  /** Nothing speaks against it, the handoff starts now. */
+  onChecked?: () => void
+}
+
+/** Token for "goes ahead although the other device can't check" */
+const UNCHECKED = 'unchecked'
+
+/** What would be lost at the target. Reads only, nothing is paused. */
+export async function checkTarget(
+  deps: Pick<HandoffDeps, 'repo' | 'dataDir' | 'home' | 'deviceName' | 'excludeDirs' | 'signal'>,
+  projectId: string,
+  target: HandoffTarget,
+  threadIds?: string[]
+): Promise<{ state?: string; changes: HandoffChanges | null; order?: ReplaceOrder }> {
+  try {
+    const hello = await fetchHello(target.baseUrl, { signal: deps.signal, timeoutMs: 10_000 })
+    if (!hello.checksChanges) {
+      // Older version: only a project that is new there certainly replaces nothing
+      const known = projectId === INBOX_PROJECT_ID || (await fetchLock(target.baseUrl, projectId, { signal: deps.signal, timeoutMs: 10_000 })).exists
+      return { changes: known ? { device: target.name, states: [UNCHECKED], total: 0, top: [], noBackup: true, neededBytes: 0, unchecked: true } : null }
+    }
+    const data = describeWork({ ...deps, projectId, threadIds })
+    const there = await fetchTargetState(target.baseUrl, data, { signal: deps.signal })
+    const lost = await lostAtTarget(there, data.roots, target.name, (id) => deps.repo.getThread(id)?.title ?? null)
+    return { state: there.state, changes: lost?.changes ?? null, order: lost?.order }
+  } catch (e) {
+    throw explainNetworkError(e, target.name)
+  }
+}
+
 /**
  * opts.threadIds: only for "Ohne Projekt" (projectId = INBOX_PROJECT_ID) – these chats move and are locked
  * individually here; all other chats without a project keep running here normally.
  */
-export async function performHandoff(deps: HandoffDeps, projectId: string, target: HandoffTarget, opts: { threadIds?: string[] } = {}): Promise<HandoffOutcome> {
+export async function performHandoff(deps: HandoffDeps, projectId: string, target: HandoffTarget, opts: HandoffOptions = {}): Promise<HandoffOutcome> {
   const { repo } = deps
   const scope = projectId === INBOX_PROJECT_ID ? [...new Set(opts.threadIds ?? [])] : null
   if (scope && !scope.length) throw new Error(t('No chats without a project selected'))
@@ -83,6 +119,11 @@ export async function performHandoff(deps: HandoffDeps, projectId: string, targe
       throw new Error(t('Conflict: {device} has the project active with a newer state', { device: target.name }))
   }
 
+  // Up front as well: would something be lost there? Only with a confirmation, and before anything is paused.
+  const check = await checkTarget(deps, projectId, target, scope ?? undefined)
+  if (check.changes && !check.changes.states.every((s) => opts.replace?.includes(s))) throw new HandoffChangesError(check.changes)
+  opts.onChecked?.()
+
   status('pausing', 2, scope ? t('Pausing running chats') : t('Pausing running threads'))
   const paused = deps.threads.running(projectId).filter((id) => !scope || scope.includes(id))
   try {
@@ -99,6 +140,7 @@ export async function performHandoff(deps: HandoffDeps, projectId: string, targe
       resumeThreadIds: paused,
       ...(scope ? { threadIds: scope } : {})
     })
+    const refs = currentRefs(bundle.data, bundle.manifest, (path) => join(bundle.data.roots.find((r) => path.startsWith(`${r.key}/`))!.sourcePath, path.slice(path.indexOf('/') + 1)))
 
     status('transferring', 15, tn(bundle.manifest.length, '{count} entry, {size}', '{count} entries, {size}', { size: formatBytes(bundle.totalBytes) }))
     const transferId = newTransferId()
@@ -106,6 +148,8 @@ export async function performHandoff(deps: HandoffDeps, projectId: string, targe
       baseUrl: target.baseUrl,
       bundle,
       transferId,
+      state: check.state,
+      replace: check.order,
       chunkSize: deps.chunkSize,
       signal: deps.signal,
       onSent: deps.onSent,
@@ -115,11 +159,14 @@ export async function performHandoff(deps: HandoffDeps, projectId: string, targe
     status('importing', 92, t('{device} is importing the work state', { device: target.name }))
     const commit = await commitTransfer(target.baseUrl, projectId, transferId, { signal: deps.signal })
 
+    // The state both devices have in common: what changes here from now on would be lost when the project comes back
+    saveBaseline(deps.dataDir, bundle.data, bundle.manifest, refs)
     const at = nowIso()
     if (scope) for (const id of scope) repo.updateThread(id, { lockedByDevice: target.name, lockedAt: at })
     else repo.updateProject(projectId, { lockedByDevice: target.name, lockedAt: at })
-    repo.addEvent('handoff.sent', { target: target.name, threads: paused, chats: scope ?? undefined, sentBytes: transfer.sentBytes, files: transfer.sentPaths.length, warnings: commit.warnings }, projectId)
-    status('done', 100, scope ? tn(scope.length, 'Chat is now running on {device}', '{count} chats are now running on {device}', { device: target.name }) : t('Now running on {device}', { device: target.name }))
+    repo.addEvent('handoff.sent', { target: target.name, threads: paused, chats: scope ?? undefined, sentBytes: transfer.sentBytes, files: transfer.sentPaths.length, warnings: commit.warnings, backup: commit.backupPath ?? undefined }, projectId)
+    const done = scope ? tn(scope.length, 'Chat is now running on {device}', '{count} chats are now running on {device}', { device: target.name }) : t('Now running on {device}', { device: target.name })
+    status('done', 100, commit.backupPath ? `${done}. ${t('Backup of the replaced files on {device}: {path}', { device: target.name, path: commit.backupPath })}` : done)
     return { transfer, commit, pausedThreadIds: paused }
   } catch (raw) {
     const err = explainNetworkError(raw, target.name)

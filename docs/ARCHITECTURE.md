@@ -213,7 +213,7 @@ Sending: `internal.emit('thread.finished', { projectId, threadId, status, summar
   branch (at most once a minute, waits 10 s at most, no credential prompts) when a project is opened, on return to the window
   (`FolderBehindBanner.tsx`), before a thread starts (waits 3 s at most) and after a run; then `merge --ff-only` without hooks, autostash
   or overwriting ignored files. Only if the folder has no uncommitted changes and no commits of its own, no thread works directly in it
-  and no merge/rebase is open; otherwise nothing changes and the project shows how far it is behind and why, with a button if uncommitted
+  and no merge/rebase is open, and never while a device handoff moves the project (`holdFolder`); otherwise nothing changes and the project shows how far it is behind and why, with a button if uncommitted
   files are not affected. `withFolderLock` keeps this and applying a thread apart. New worktrees start from the folder's HEAD, or
   from the upstream if the folder only lacks commits and could not follow.
 - Released changes reach the folder (`arrived.ts`): after a tool step with `git push`/`gh pr merge` and at the end of a run the folder follows
@@ -1091,6 +1091,19 @@ device handoff's peer server (own Tailscale IP, port 47821, `x-leitstand: 1`, no
 - The app's contract (`mobile/src/api/contract.ts`) mirrors types from `src/shared`; `tests/remote-bridge.test.ts`
   checks channels, harnesses, statuses, labels, port, inbox identifier, attachment format and permission levels against the desktop.
   Sync fallback and real push notifications (APNs) are not built yet; the app notifies locally as long as it receives events.
+
+## What a device handoff would replace (`src/main/handoff/changes.ts`)
+
+- After every handoff both devices remember the common state in `<dataDir>/handoff/state/<project or chat>.json` (checksum per file, commit per
+  branch, tag, stash and detached worktree). `/handoff/check` returns what differs from it on the target; the source drops what it has itself, so
+  work on the source alone never asks. Without a remembered state only what is younger than the lock counts.
+- Anything left: `performHandoff` throws `HandoffChangesError` before a thread is paused. The window calls with `ask` and gets the changes back
+  instead. For the phone and the coordinator `question.ts` puts the same question into the project chat as a card (`meta.handoff`); only its
+  option “Replace anyway”, answered through `decisions.answer`, starts again. No tool can answer it, and the peer server refuses `decisions.answer`
+  from its own computer. `replace` confirms exactly the state shown; offer and commit compare it again.
+- The replaced files and the `.git` folder with own commits go to `<dataDir>/handoff/replaced/<project or chat>` first, only the last backup stays.
+- Not looked at: build folders, artifacts, Claude transcripts and memory, Git's own files except hooks.
+- Check run: `scripts/check-handoff-changes.cjs`.
 
 ## Projects of the other computers (`src/main/handoff/peers.ts`)
 

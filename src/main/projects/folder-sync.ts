@@ -98,6 +98,7 @@ async function fetchUpstream(u: Upstream, minGapMs: number): Promise<void> {
   const again = fetches.get(key)
   if (again?.run) return atMost(again.run, FETCH_WAIT_MS)
   if (again && Date.now() - again.at < minGapMs) return
+  if (standsStill(u.top)) return
   const run = (async () => {
     const args = ['-c', 'credential.interactive=false', '-c', 'gc.auto=0', '-c', 'maintenance.auto=false', 'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--refmap=', u.remote, `+${u.remoteRef}:${u.ref}`]
     await git(u.top, args, await quietEnv(u.top), FETCH_TIMEOUT_MS)
@@ -140,6 +141,30 @@ export function projectsIn(top: string): Project[] {
   } catch {
     return [] // no context (tests)
   }
+}
+
+const held = new Set<string>()
+
+/**
+ * A device handoff is moving this project: its folder stays as it is until the returned function is called. Waits for a fetch
+ * and an update that are under way. Otherwise the folder would change while it is packed, or after it is locked, and the next handoff would warn.
+ */
+export async function holdFolder(projectId: string): Promise<() => void> {
+  held.add(projectId)
+  const path = getRepo().getProject(projectId)?.path
+  const top = path && existsSync(path) && insideRepo(path) ? await git(path, ['rev-parse', '--show-toplevel']) : null
+  if (top?.ok) {
+    const running = [...fetches].flatMap(([key, f]) => (f.run && key.startsWith(`${top.out.trim()}\0`) ? [f.run] : []))
+    await atMost(Promise.all(running), FETCH_WAIT_MS)
+    await withFolderLock(top.out.trim(), async () => undefined)
+  }
+  return () => void held.delete(projectId)
+}
+
+/** Being handed off right now, or everything in it runs on another computer. Looked up again after the fetch, which takes a while. */
+function standsStill(top: string): boolean {
+  const here = projectsIn(top)
+  return here.some((p) => held.has(p.id)) || (here.length > 0 && here.every((p) => !!p.lockedByDevice))
 }
 
 /** Is a thread working directly in the folder, without its own worktree? */
@@ -191,7 +216,7 @@ export async function syncFolder(path: string, opts: SyncOptions = {}): Promise<
   await fetchUpstream(first, opts.minGapMs ?? FETCH_GAP_MS)
   const { state, moved, error } = await withFolderLock(first.top, async () => {
     // Read again: the branch may have been switched during the fetch
-    const u = await upstreamOf(path)
+    const u = standsStill(first.top) ? null : await upstreamOf(path)
     const pos = u && (await positionOf(u))
     const state = u && pos ? await inspect(u, pos) : null
     if (!u || !pos || !state || !(opts.byUser ? canUpdateFolder(state) : state.blocker === null)) return { state, moved: false, error: null }
@@ -214,6 +239,7 @@ const shown = new Map<string, string>()
 export async function syncProject(projectId: string, opts: SyncOptions = {}): Promise<FolderState | null> {
   const p = getRepo().getProject(projectId)
   if (!syncable(p)) return null
+  if (opts.byUser && held.has(projectId)) throw new Error(t('A device handoff is already running for this project'))
   const state = await syncFolder(p.path, opts)
   const now = JSON.stringify(state)
   if ((shown.get(projectId) ?? 'null') !== now) {

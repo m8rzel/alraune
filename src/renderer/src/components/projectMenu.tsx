@@ -6,6 +6,7 @@ import { act, invoke, run } from '../lib/api'
 import { getPref, PREF, setPref } from '../lib/prefs'
 import { toast } from '../lib/toast'
 import type { DialogState } from '../lib/store'
+import { startWithConfirm } from './handoffConfirm'
 import type { MenuEntry } from './Menu'
 
 interface Ctx {
@@ -79,7 +80,7 @@ export function peerProjectMenuItems(p: Project, ctx: Ctx): MenuEntry[] {
 }
 
 export async function bringProjectHere(p: Project): Promise<void> {
-  if (await run('peers.bringHere', p.id)) toast.info(t('Fetching the project from {device} …', { device: p.device?.name ?? '' }))
+  if (await startWithConfirm((o) => invoke('peers.bringHere', p.id, o))) toast.info(t('Fetching the project from {device} …', { device: p.device?.name ?? '' }))
 }
 
 export function projectMenuItems(p: Project, ctx: Ctx): MenuEntry[] {

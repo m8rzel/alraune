@@ -1,22 +1,40 @@
 // IPC of the device handoff: devices.list/refresh, handoff.start/status/reclaim, remote control switch.
+import type { HandoffChanges, ReplaceOptions } from '@shared/ipc'
 import { getRepo } from '../context'
 import { handle } from '../ipc/handle'
 import { dropQueued, dropWanted, otherComputers, pairings, wantedHere } from '../hub/connector-outbox'
+import { HandoffChangesError } from './changes'
 import { peers } from './peers'
+import { startOrAsk } from './question'
 import { bringConnectors, bringHere, compareConnectors, devicePairingCode, getHandoffStatus, isRemoteEnabled, pairDevice, pinPeerProject, reclaimProject, reclaimThreads, refreshDeviceList, setRemoteEnabled, shareConnector, signInForDevice, signInHere, skipSignInForDevice, startHandoff } from './service'
+
+/** ask: the window asks the user itself. Without it nothing is replaced: an error, for handoff.start a question card. */
+async function asking(opts: ReplaceOptions | undefined, start: (replace?: string[]) => Promise<void>): Promise<HandoffChanges | null> {
+  try {
+    await start(opts?.replace)
+    return null
+  } catch (err) {
+    if (opts?.ask && err instanceof HandoffChangesError) return err.changes
+    throw err
+  }
+}
 
 export function registerHandoffIpc(): void {
   handle('devices.list', () => getRepo().listDevices())
   handle('devices.refresh', () => refreshDeviceList())
-  handle('handoff.start', (projectId, deviceId, opts) => startHandoff(projectId, deviceId, opts ?? {}))
+  handle('handoff.start', async (projectId, deviceId, opts) => {
+    if (opts?.ask) return asking(opts, (replace) => startHandoff(projectId, deviceId, { threadIds: opts.threadIds, replace }))
+    await startOrAsk(projectId, deviceId)
+    return null
+  })
   handle('handoff.status', (projectId) => getHandoffStatus(projectId))
-  handle('handoff.reclaim', (projectId) => reclaimProject(projectId))
-  handle('handoff.reclaimThreads', (threadIds) => reclaimThreads(threadIds))
+  handle('handoff.reclaim', (projectId, opts) => asking(opts, (replace) => reclaimProject(projectId, replace)))
+  handle('handoff.reclaimThreads', (threadIds, opts) => asking(opts, (replace) => reclaimThreads(threadIds, replace)))
   handle('peers.projects', () => peers()?.projects() ?? [])
   handle('peers.chats', () => peers()?.chats() ?? [])
   handle('peers.icons', () => peers()?.icons() ?? {})
   handle('peers.pin', (projectId, pinned) => pinPeerProject(projectId, pinned === true))
-  handle('peers.bringHere', (projectId) => bringHere(projectId))
+  handle('peers.bringHere', (projectId, opts) => asking(opts, (replace) => bringHere(projectId, replace)))
   handle('devices.pairings', () => pairings())
   handle('devices.pairingCode', (id) => devicePairingCode(id))
   handle('devices.pair', (id, code) => pairDevice(id, code))

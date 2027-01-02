@@ -1,5 +1,6 @@
 // Projects and chats of the user's other computers (src/main/handoff/peers.ts), shown and controlled from here.
 // Mixed into LeitstandApi (src/shared/ipc.ts).
+import type { HandoffChanges, ReplaceOptions } from '../ipc'
 import { INBOX_PROJECT_ID, type PeerDevice, type Project, type Thread } from '../types'
 
 /** Separates the built-in project "No project" from the computer it belongs to: every computer has one under the same ID. */
@@ -33,5 +34,5 @@ export interface PeersApi {
   /** Pin or unpin a project of another computer in the sidebar here; nothing changes over there */
   'peers.pin': (projectId: string, pinned: boolean) => void
   /** Continue a project of another computer here (device handoff started from the receiving side) */
-  'peers.bringHere': (projectId: string) => void
+  'peers.bringHere': (projectId: string, opts?: ReplaceOptions) => HandoffChanges | null
 }

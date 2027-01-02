@@ -7,6 +7,7 @@
 //   POST /connectors/add                → { sealed } → add it here with its keys, paired computers only (connector-share.ts)
 //   POST /connectors/ask                → { sealed } → which connectors are here, or hand over one chosen there; paired computers only
 //   GET  /handoff/lock?projectId=       → lock info of the project on this device
+//   POST /handoff/check                 → { data } (folders only) → what changed here since the last handoff (changes.ts)
 //   POST /handoff/offer                 → { transferId, data, manifest } → missing contents (sha256, offset)
 //   PUT  /handoff/blob?projectId&sha256&offset   (header x-chunk-sha256) → part of a large file
 //   POST /handoff/blobs?projectId       → several small files in one go
@@ -19,7 +20,8 @@ import { join } from 'node:path'
 import { pipeline } from 'node:stream'
 import type { Repo } from '../db/repo'
 import { INBOX_PROJECT_ID } from '@shared/types'
-import { checkFreeSpace, clearBlobDir, computeMissing, importBundle, planImport, schemaGaps, type ImportResult } from './bundle'
+import { checkFreeSpace, clearBlobDir, computeMissing, importBundle, planImport, schemaGaps, targetPathOf, type ImportResult } from './bundle'
+import { currentRefs, HandoffChangesError, lostByManifest, saveBaseline, scanTarget, setAside, type ReplaceOrder, type TargetScan, type TargetState } from './changes'
 import { formatBytes, sha256File } from './files'
 import { CHUNK_SIZE, HANDOFF_PROTOCOL, type BundleData, type ImportPlan, type ManifestEntry, type PeerIdentity, type PeerVerifier, type TargetRoots } from './types'
 import { PRODUCT_NAME } from '@shared/brand'
@@ -44,7 +46,8 @@ export interface PeerServerOptions {
   onImported?: (r: ImportResult, from: PeerIdentity, sourceDevice: string) => Promise<void> | void
   /** The peer wants a project back that is active here. */
   /** threadIds only for chats without a project: send back exactly these. */
-  onReturnRequested?: (projectId: string, from: PeerIdentity, threadIds?: string[]) => Promise<void> | void
+  /** replace: confirmed over there. onChecked: call as soon as nothing speaks against it; only then the other device gets its answer. */
+  onReturnRequested?: (projectId: string, from: PeerIdentity, threadIds: string[] | undefined, opts: { replace?: string[]; onChecked: () => void }) => Promise<void> | void
   onProgress?: (projectId: string, phase: 'transferring' | 'importing' | 'resuming' | 'done' | 'failed', percent: number, detail?: string) => void
   /** Remote control for the iPhone app under /leitstand/remote/… (remote.ts). Without it: 404. */
   remote?: RemoteBridge
@@ -64,6 +67,10 @@ interface Offer {
   manifest: ManifestEntry[]
   plan: ImportPlan
   from: PeerIdentity
+  /** State of this device the source has checked (missing: older version, it can't ask) */
+  state?: string
+  /** Confirmed by the user: replace, after a backup */
+  replace?: ReplaceOrder
   sizeBySha: Map<string, number>
 }
 
@@ -104,12 +111,41 @@ export async function startPeerServer(opts: PeerServerOptions): Promise<PeerServ
     return offer
   }
 
+  /** Same project already offered (abort/resumption): keep the target paths. */
+  const choosePlan = (data: BundleData): ImportPlan => {
+    let previous: Offer | null = null
+    try {
+      previous = getOffer(data.projectId)
+    } catch {
+      previous = null
+    }
+    const fresh = planImport(data, { ...target, projectsDir: opts.projectsDir?.() }, opts.repo)
+    // Chats without a project: only the same selection may inherit the old plan (keys claude-N, att-N … count per selection)
+    const sameScope = JSON.stringify([...(previous?.data.threadScope ?? [])].sort()) === JSON.stringify([...(data.threadScope ?? [])].sort())
+    // Nothing written there yet: plan anew, so a default folder chosen in the meantime applies (received contents are kept)
+    const started = !!previous && (!!data.threadScope || existsSync(previous.plan.projectPath))
+    return previous && started && sameScope && previous.data.source.projectPath === data.source.projectPath ? previous.plan : fresh
+  }
+
+  /** Nothing here may be replaced that the source has not seen. */
+  const guard = async (o: Pick<Offer, 'data' | 'manifest' | 'plan' | 'state'>): Promise<TargetScan> => {
+    const scan = await scanTarget(opts.repo, opts.dataDir, o.data, o.plan, opts.excludeDirs)
+    if (o.state !== undefined) {
+      if (o.state !== scan.state) throw new HttpError(409, t('Something changed on {device} in the meantime. Nothing was replaced, please try again.', { device: opts.deviceName }), { movedOn: true })
+      return scan
+    }
+    const lost = lostByManifest(scan, o.manifest)
+    if (lost.files.length || lost.refs.length)
+      throw new HttpError(409, t('There are changes on {device} that would be replaced. {source} has an older version that can’t ask about it. Please update {product} there and try again.', { device: opts.deviceName, source: o.data.sourceDevice, product: PRODUCT_NAME }))
+    return scan
+  }
+
   async function route(req: IncomingMessage, res: ServerResponse, who: PeerIdentity): Promise<void> {
     const url = new URL(req.url ?? '/', 'http://peer')
     const p = url.pathname
     const m = req.method ?? 'GET'
 
-    if (m === 'GET' && p === '/leitstand/hello') return send(res, 200, { app: 'leitstand', version: HANDOFF_PROTOCOL, protocol: HANDOFF_PROTOCOL, deviceName: opts.deviceName, ...(await helloPart(opts.connectors)) })
+    if (m === 'GET' && p === '/leitstand/hello') return send(res, 200, { app: 'leitstand', version: HANDOFF_PROTOCOL, protocol: HANDOFF_PROTOCOL, deviceName: opts.deviceName, checksChanges: true, ...(await helloPart(opts.connectors)) })
 
     if (m === 'POST' && (p === CONNECTOR_ADD_PATH || p === CONNECTOR_ASK_PATH) && opts.connectors) {
       const body = (await readJson(req, CONNECTOR_JSON_LIMIT)) as { sealed?: unknown } | null
@@ -130,8 +166,15 @@ export async function startPeerServer(opts: PeerServerOptions): Promise<PeerServ
       return send(res, 200, { projectId: id, exists: !!pr, lockedByDevice: pr?.lockedByDevice ?? null, lockedAt: pr?.lockedAt ?? null, updatedAt: pr?.updatedAt ?? null })
     }
 
+    if (m === 'POST' && p === '/leitstand/handoff/check') {
+      const { data } = (await readJson(req)) as { data?: BundleData }
+      if (!data || !ID_RE.test(data.projectId)) throw new HttpError(400, t('Offer incomplete'))
+      const { state, files, refs, freeBytes } = await scanTarget(opts.repo, opts.dataDir, data, choosePlan(data), opts.excludeDirs)
+      return send(res, 200, { state, files, refs, freeBytes } satisfies TargetState)
+    }
+
     if (m === 'POST' && p === '/leitstand/handoff/offer') {
-      const body = (await readJson(req)) as { transferId?: string; data?: BundleData; manifest?: ManifestEntry[] }
+      const body = (await readJson(req)) as { transferId?: string; data?: BundleData; manifest?: ManifestEntry[]; state?: string; replace?: ReplaceOrder }
       const data = body.data
       const manifest = body.manifest
       if (!data || !Array.isArray(manifest) || !body.transferId || !ID_RE.test(data.projectId)) throw new HttpError(400, t('Offer incomplete'))
@@ -154,21 +197,11 @@ export async function startPeerServer(opts: PeerServerOptions): Promise<PeerServ
           t('{product} on {device} is older than on {source} and can’t store everything ({gaps}). Please update {product} here first.', { product: PRODUCT_NAME, device: opts.deviceName, source: data.sourceDevice, gaps: `${gaps.slice(0, 6).join(', ')}${gaps.length > 6 ? ' …' : ''}` }),
           { schemaGaps: gaps }
         ))
-      // Same project already offered (abort/resumption): keep the target paths.
-      let previous: Offer | null = null
-      try {
-        previous = getOffer(data.projectId)
-      } catch {
-        previous = null
-      }
-      const fresh = planImport(data, { ...target, projectsDir: opts.projectsDir?.() }, opts.repo)
-      // Chats without a project: only the same selection may inherit the old plan (keys claude-N, att-N … count per selection)
-      const sameScope = JSON.stringify([...(previous?.data.threadScope ?? [])].sort()) === JSON.stringify([...(data.threadScope ?? [])].sort())
-      // Nothing written there yet: plan anew, so a default folder chosen in the meantime applies (received contents are kept)
-      const started = !!previous && (!!data.threadScope || existsSync(previous.plan.projectPath))
-      const plan = previous && started && sameScope && previous.data.source.projectPath === data.source.projectPath ? previous.plan : fresh
+      const plan = choosePlan(data)
+      const { state, replace } = body
+      await guard({ data, manifest, plan, state }).catch((err: unknown) => (err instanceof HttpError ? refuse(err) : Promise.reject(err)))
       mkdirSync(blobDir(data.projectId), { recursive: true })
-      const offer: Offer = { transferId: body.transferId, data, manifest, plan, from: who, sizeBySha: sizeMap(manifest) }
+      const offer: Offer = { transferId: body.transferId, data, manifest, plan, from: who, state, replace, sizeBySha: sizeMap(manifest) }
       const missing = await computeMissing(manifest, plan, blobDir(data.projectId))
       const missingBytes = missing.reduce((s, x) => s + x.size - x.offset, 0)
       const space = checkFreeSpace(plan, opts.dataDir, missingBytes)
@@ -179,7 +212,7 @@ export async function startPeerServer(opts: PeerServerOptions): Promise<PeerServ
           { needed: space.needed, free: space.free }
         ))
       offers.set(data.projectId, offer)
-      writeFileSync(join(stagingDir(data.projectId), 'offer.json'), JSON.stringify({ transferId: offer.transferId, data, manifest, plan, from: who }))
+      writeFileSync(join(stagingDir(data.projectId), 'offer.json'), JSON.stringify({ transferId: offer.transferId, data, manifest, plan, from: who, state, replace }))
       opts.onProgress?.(data.projectId, 'transferring', 0, t('Receiving from {device}', { device: data.sourceDevice }))
       return send(res, 200, {
         missing,
@@ -245,13 +278,19 @@ export async function startPeerServer(opts: PeerServerOptions): Promise<PeerServ
       try {
         checkConflict(opts.repo, offer.data)
         opts.onProgress?.(pid, 'importing', 92, t('Importing the work state'))
-        const result = await importBundle({ data: offer.data, manifest: offer.manifest, blobDir: blobDir(pid), plan: offer.plan }, target, opts.repo)
+        const { data, manifest, plan, replace } = offer
+        const scan = await guard(offer)
+        const backup = replace?.backup ? await setAside(opts.dataDir, data, plan, scan, manifest, replace.repos) : null
+        const result = await importBundle({ data, manifest, blobDir: blobDir(pid), plan }, target, opts.repo)
+        backup?.finished()
+        // Before the threads continue: this is what both devices have in common now
+        saveBaseline(opts.dataDir, data, manifest, currentRefs(data, manifest, (path) => targetPathOf(plan, path)))
         offers.delete(pid)
         clearBlobDir(stagingDir(pid))
         opts.onProgress?.(pid, 'resuming', 97, t('Resuming threads'))
         await opts.onImported?.(result, who, offer.data.sourceDevice)
-        opts.onProgress?.(pid, 'done', 100, t('Taken over from {device}', { device: offer.data.sourceDevice }))
-        return send(res, 200, { ok: true, projectPath: result.projectPath, resumed: result.resumeThreadIds, warnings: result.warnings, written: result.written, kept: result.kept, deleted: result.deleted })
+        opts.onProgress?.(pid, 'done', 100, [t('Taken over from {device}', { device: offer.data.sourceDevice }), backup && t('Backup of the replaced files: {path}', { path: backup.path })].filter(Boolean).join('. '))
+        return send(res, 200, { ok: true, projectPath: result.projectPath, resumed: result.resumeThreadIds, warnings: result.warnings, written: result.written, kept: result.kept, deleted: result.deleted, backupPath: backup?.path ?? null })
       } catch (err) {
         opts.onProgress?.(pid, 'failed', 0, (err as Error).message)
         throw err
@@ -261,7 +300,7 @@ export async function startPeerServer(opts: PeerServerOptions): Promise<PeerServ
     }
 
     if (m === 'POST' && p === '/leitstand/handoff/request-return') {
-      const body = (await readJson(req)) as { projectId?: string; threadIds?: unknown }
+      const body = (await readJson(req)) as { projectId?: string; threadIds?: unknown; replace?: unknown }
       const pr = opts.repo.getProject(body.projectId ?? '')
       if (!pr) throw new HttpError(404, t('Project doesn’t exist on this device'))
       if (pr.lockedByDevice) throw new HttpError(409, t('Project is locked here (running on {device})', { device: pr.lockedByDevice }))
@@ -277,7 +316,19 @@ export async function startPeerServer(opts: PeerServerOptions): Promise<PeerServ
         }
       }
       if (!opts.onReturnRequested) throw new HttpError(501, t('Bringing back isn’t supported here'))
-      void Promise.resolve(opts.onReturnRequested(pr.id, who, threadIds)).catch((err) => console.error('[handoff] Return failed:', err))
+      const { onReturnRequested } = opts
+      const replace = Array.isArray(body.replace) ? body.replace.filter((x): x is string => typeof x === 'string') : undefined
+      // Answers once the check is through: the question about replacing files belongs to the device that asked for the project
+      try {
+        await new Promise<void>((resolve, reject) => {
+          Promise.resolve(onReturnRequested(pr.id, who, threadIds, { replace, onChecked: resolve })).then(resolve, (err) => {
+            console.error('[handoff] Return failed:', err)
+            reject(err)
+          })
+        })
+      } catch (err) {
+        throw new HttpError(409, (err as Error).message, err instanceof HandoffChangesError ? { changes: err.changes } : {})
+      }
       return send(res, 202, { accepted: true })
     }
 

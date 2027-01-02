@@ -63,6 +63,7 @@ import { VirtualList } from '../../components/VirtualList'
 import { TerminalView } from '../../components/TerminalView'
 import { Button, Chip, Empty, IconButton, Spinner } from '../../components/ui'
 import { act, invoke, onUiEvent, run, useApi } from '../../lib/api'
+import { startWithConfirm } from '../../components/handoffConfirm'
 import { useStickToBottom } from '../../lib/stickToBottom'
 import { useWindowFocused } from '../../lib/seen'
 import { cx, STATUS_CHIP } from '../../lib/format'
@@ -719,7 +720,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
           <span className="flex-1">
             <b className="font-medium">{t('Now running on {device}.', { device: th.lockedByDevice })}</b> <span className="text-muted">{t('The chat is locked here so that two devices never work on the same state.')}</span>
           </span>
-          <Button size="sm" onClick={() => void run('handoff.reclaimThreads', [th.id]).then((ok) => ok && toast.info(t('Taking the chat back …')))}>
+          <Button size="sm" onClick={() => void startWithConfirm((o) => invoke('handoff.reclaimThreads', [th.id], o)).then((ok) => ok && toast.info(t('Taking the chat back …')))}>
             {t('Take back')}
           </Button>
         </div>

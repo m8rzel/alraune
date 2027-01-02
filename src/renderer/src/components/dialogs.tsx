@@ -12,6 +12,7 @@ import { HarnessLoginCard, useLoginHints, useLoginRecheck } from './HarnessLogin
 import { BrandSvg, HarnessLogo, harnessName } from './HarnessLogo'
 import { HarnessModelEffortFields, type HarnessModelEffortValue } from './HarnessModelEffortFields'
 import { Checkbox, Select } from './controls'
+import { startWithConfirm } from './handoffConfirm'
 import { RepoPicker } from './github/RepoPicker'
 import { PRODUCT_NAME } from '@shared/brand'
 
@@ -158,6 +159,7 @@ function ColorRow({ color, onChange }: { color: string; onChange: (c: string) =>
 
 const PHASE_LABELS: Record<string, string> = {
   idle: 'Ready',
+  checking: 'Checking the target device',
   pausing: 'Threads are pausing',
   packing: 'Packing the work state',
   transferring: 'Transferring',
@@ -211,6 +213,8 @@ export function HandoffDialog({ projectId, threadIds, onClose }: { projectId: st
     })
   const [target, setTarget] = useState<string | null>(null)
   const pickedRef = useRef<string[]>([])
+  /** Result of the project while the chats still move (says where the backup is) */
+  const projectDone = useRef<string | undefined>(undefined)
   const [progress, setProgress] = useState<{ phase: string; percent: number; detail?: string } | null>(null)
   // Search fresh on opening: the stored list can be up to 60 s old (Leitstand there may have quit since)
   useEffect(() => {
@@ -221,9 +225,13 @@ export function HandoffDialog({ projectId, threadIds, onClose }: { projectId: st
     () =>
       onUiEvent((e) => {
         // "Take everything": first the project, then the chats – show both progresses here
-        if (e.type !== 'handoff.progress' || (e.projectId !== projectId && e.projectId !== INBOX_PROJECT_ID)) return
-        if (!onlyChats && e.projectId === projectId && e.phase === 'done' && pickedRef.current.length) return setProgress({ phase: 'transferring', percent: 50, detail: t('Project moved, now the chats without a project') })
-        setProgress({ phase: e.phase, percent: e.percent, detail: e.detail })
+        if (e.type !== 'handoff.progress' || e.phase === 'idle' || (e.projectId !== projectId && e.projectId !== INBOX_PROJECT_ID)) return
+        if (!onlyChats && e.projectId === projectId && e.phase === 'done' && pickedRef.current.length) {
+          projectDone.current = e.detail
+          return setProgress({ phase: 'transferring', percent: 50, detail: t('Project moved, now the chats without a project') })
+        }
+        const before = e.phase === 'done' && e.projectId !== projectId ? projectDone.current : undefined
+        setProgress({ phase: e.phase, percent: e.percent, detail: [before, e.detail].filter(Boolean).join('. ') || undefined })
       }),
     [projectId, onlyChats]
   )
@@ -232,9 +240,9 @@ export function HandoffDialog({ projectId, threadIds, onClose }: { projectId: st
   const start = async (ids: string[]) => {
     if (!target || (onlyChats && !ids.length)) return
     pickedRef.current = onlyChats ? [] : ids
-    setProgress({ phase: 'pausing', percent: 0 })
-    const ok = await act('handoff.start', projectId, target, ids.length ? { threadIds: ids } : {})
-    if (ok === undefined) setProgress(null)
+    setProgress({ phase: 'checking', percent: 0 })
+    const ok = await startWithConfirm((o) => invoke('handoff.start', projectId, target, ids.length ? { ...o, threadIds: ids } : o), true)
+    if (!ok) setProgress(null)
   }
   const running = progress && progress.phase !== 'failed' && progress.phase !== 'done'
 

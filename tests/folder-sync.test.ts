@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { ThreadStatus } from '@shared/types'
 import { getCtx, getRepo, initContext } from '../src/main/context'
-import { FETCH_GAP_MS, syncFolder, syncProject } from '../src/main/projects/folder-sync'
+import { FETCH_GAP_MS, holdFolder, syncFolder, syncProject } from '../src/main/projects/folder-sync'
 import { followPush, notePullRequestStates, settlePushed, takeOverApplied } from '../src/main/review/arrived'
 import { threadDiff } from '../src/main/review/diff'
 import { mergePreview, mergeThread, unappliedFiles } from '../src/main/review/merge'
@@ -172,6 +172,24 @@ describe('project folder', () => {
     expect(head(s.folder)).not.toBe(c)
     getRepo().updateThread(th.id, { status: 'done' })
     expect(await syncProject(s.project.id, now)).toBeNull()
+    expect(head(s.folder)).toBe(c)
+  })
+
+  it('device handoff: stays as it is while it runs, and if the project was locked during the fetch', async () => {
+    const s = setup()
+    const before = head(s.folder)
+    const c = s.elsewhere()
+    const release = await holdFolder(s.project.id)
+    await syncProject(s.project.id, now)
+    expect([head(s.folder), head(s.folder, 'origin/main')]).toEqual([before, before])
+    await expect(syncProject(s.project.id, { ...now, byUser: true })).rejects.toThrow('Gerätewechsel')
+    release()
+    const running = syncProject(s.project.id, now)
+    getRepo().updateProject(s.project.id, { lockedByDevice: 'Mac mini' })
+    await running
+    expect(head(s.folder)).toBe(before)
+    getRepo().updateProject(s.project.id, { lockedByDevice: null })
+    await syncProject(s.project.id, now)
     expect(head(s.folder)).toBe(c)
   })
 

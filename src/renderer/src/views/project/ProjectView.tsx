@@ -5,7 +5,8 @@ import { ResizeHandle } from '../../components/ResizeHandle'
 import { ErrorBoundary } from '../../components/ErrorBoundary'
 import { HeaderLead } from '../../components/HeaderLead'
 import { Button, IconButton } from '../../components/ui'
-import { run, useApi } from '../../lib/api'
+import { invoke, useApi } from '../../lib/api'
+import { startWithConfirm } from '../../components/handoffConfirm'
 import { withKeys } from '../../lib/shortcuts'
 import { isLooseChat, useCurrentProject, useStore, type RightTab } from '../../lib/store'
 import { cx } from '../../lib/format'
@@ -111,7 +112,7 @@ function LockedBanner() {
       <span className="flex-1">
         <b className="font-medium">{t('Now running on {device}.', { device: project.lockedByDevice })}</b> <span className="text-muted">{t('The project is locked here so that two devices never work on the same state.')}</span>
       </span>
-      <Button size="sm" onClick={() => void run('handoff.reclaim', project.id).then((ok) => ok && toast.info(t('Taking the project back …')))}>
+      <Button size="sm" onClick={() => void startWithConfirm((o) => invoke('handoff.reclaim', project.id, o)).then((ok) => ok && toast.info(t('Taking the project back …')))}>
         {t('Take back')}
       </Button>
     </div>

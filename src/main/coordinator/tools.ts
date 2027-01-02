@@ -8,7 +8,7 @@ import { HARNESS_IDS, HARNESS_LABELS, TASK_KIND_LABELS } from '@shared/types'
 import { HARNESS_EFFORTS } from '@shared/api/phase2'
 import { getRepo } from '../context'
 import { resolveDevice } from '../handoff/devices'
-import { startHandoff } from '../handoff/service'
+import { startOrAsk } from '../handoff/question'
 import { listArtifactsText, readArtifactForTool, readMemory, setThreadChecklist, ToolError, exportArtifactForTool, writeMemory } from '../mcp/tools'
 import { DOWNLOAD_FORMATS, type DownloadFormat } from '@shared/download'
 import { recordRoutingDecision, recordRoutingFeedback, resolveRouting, saveRule, suggestRule } from '../routing/service'
@@ -451,13 +451,14 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
     ),
     tool(
       'handoff_start',
-      'Moves this project to another device (device switch). device = name, part of the name (e.g. "Mac mini") or ID of the device; if the input is ambiguous, the reply lists the known devices. Only when the user explicitly asks for it.',
+      'Moves this project to another device (device switch). device = name, part of the name (e.g. "Mac mini") or ID of the device; if the input is ambiguous, the reply lists the known devices. Only when the user explicitly asks for it. If something on the other device would be replaced, the user is asked with a card first.',
       { device: z.string().min(1) },
       async (a) =>
         run(async () => {
           const m = resolveDevice(getRepo().listDevices(), a.device)
           if ('error' in m) throw new ToolError(m.error)
-          await startHandoff(projectId, m.device.id)
+          if ((await startOrAsk(projectId, m.device.id)) === 'asked')
+            return text(`Nothing has been moved yet: there are changes on ${m.device.name} that would be replaced. A question card in the project chat asks the user, and only their answer on the card counts. You cannot confirm it. After a yes the switch starts by itself: do not call this tool again and end your turn with one short sentence.`)
           return text(`Device switch to ${m.device.name} complete – the project now runs there and is locked here.`)
         })
     )

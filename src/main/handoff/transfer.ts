@@ -3,7 +3,8 @@
 import { createHash } from 'node:crypto'
 import { closeSync, openSync, readFileSync, readSync } from 'node:fs'
 import type { ExportedBundle, MissingBlob } from './bundle'
-import { CHUNK_SIZE } from './types'
+import type { ReplaceOrder, TargetState } from './changes'
+import { CHUNK_SIZE, type BundleData } from './types'
 import { t, tn } from '@shared/i18n'
 
 export class PeerHttpError extends Error {
@@ -55,11 +56,21 @@ export const fetchLock = (baseUrl: string, projectId: string, o?: PeerCallOption
   call<LockInfo>(baseUrl, 'GET', `/leitstand/handoff/lock?projectId=${encodeURIComponent(projectId)}`, undefined, o)
 
 export const fetchHello = (baseUrl: string, o?: PeerCallOptions) =>
-  call<{ app: string; deviceName: string; version?: number; protocol?: number }>(baseUrl, 'GET', '/leitstand/hello', undefined, o)
+  call<{ app: string; deviceName: string; version?: number; protocol?: number; checksChanges?: boolean }>(baseUrl, 'GET', '/leitstand/hello', undefined, o)
 
-/** threadIds only for chats without a project (from v4): the other device sends exactly these chats back. */
-export const requestReturn = (baseUrl: string, projectId: string, o?: PeerCallOptions & { threadIds?: string[] }) =>
-  call<{ accepted: boolean }>(baseUrl, 'POST', '/leitstand/handoff/request-return', o?.threadIds ? { projectId, threadIds: o.threadIds } : { projectId }, o)
+/** Reading the folders over there can take a while in a large project. */
+const CHECK_TIMEOUT_MS = 15 * 60_000
+
+/** What changed at the target since the last handoff (only if its hello says checksChanges) */
+export const fetchTargetState = (baseUrl: string, data: BundleData, o?: PeerCallOptions) =>
+  call<TargetState>(baseUrl, 'POST', '/leitstand/handoff/check', { data }, { timeoutMs: CHECK_TIMEOUT_MS, ...o })
+
+/**
+ * threadIds only for chats without a project (from v4): the other device sends exactly these chats back.
+ * It first checks what would be replaced here; replace = what the user has confirmed.
+ */
+export const requestReturn = (baseUrl: string, projectId: string, o?: PeerCallOptions & { threadIds?: string[]; replace?: string[] }) =>
+  call<{ accepted: boolean }>(baseUrl, 'POST', '/leitstand/handoff/request-return', { projectId, threadIds: o?.threadIds, replace: o?.replace }, { timeoutMs: CHECK_TIMEOUT_MS, ...o })
 
 export interface CommitResult {
   ok: boolean
@@ -69,6 +80,8 @@ export interface CommitResult {
   written: number
   kept: number
   deleted: number
+  /** Where the target put what was replaced */
+  backupPath?: string | null
 }
 export const commitTransfer = (baseUrl: string, projectId: string, transferId: string, o?: PeerCallOptions) =>
   call<CommitResult>(baseUrl, 'POST', '/leitstand/handoff/commit', { projectId, transferId }, { timeoutMs: 30 * 60_000, ...o })
@@ -77,6 +90,9 @@ export interface SendOptions {
   baseUrl: string
   bundle: ExportedBundle
   transferId: string
+  /** State of the target that was checked before, and what the user confirmed */
+  state?: string
+  replace?: ReplaceOrder
   /** Chunk size and threshold for large files (default 8 MB, smaller for tests). */
   chunkSize?: number
   /** Maximum size of a batch of small files. */
@@ -107,7 +123,7 @@ export async function sendBundle(o: SendOptions): Promise<SendResult> {
     o.baseUrl,
     'POST',
     '/leitstand/handoff/offer',
-    { transferId: o.transferId, data, manifest },
+    { transferId: o.transferId, data, manifest, state: o.state, replace: o.replace },
     { signal: o.signal, timeoutMs: 15 * 60_000 }
   )
   const pathsBySha = new Map<string, string[]>()

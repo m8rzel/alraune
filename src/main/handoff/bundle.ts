@@ -107,16 +107,7 @@ export async function exportBundle(opts: ExportOptions): Promise<ExportedBundle>
     if (locked) throw new Error(t('“{title}” is running on {device} right now. Bring it back first', { title: String(locked.title), device: String(locked.locked_by_device) }))
   }
 
-  // Roots (without a project: no project folder, every chat brings its own folder as a root)
-  const roots: BundleRoot[] = scope ? [] : [{ key: 'project', kind: 'project', sourcePath: projectPath, partial: false }]
-  const seenRoots = new Set(scope ? [] : [projectPath])
-  for (const t of tables.threads) {
-    // Without a project: always exactly the chat's own folder (worktree_path can also point to the whole scratch folder)
-    const wt = scope ? join(opts.dataDir, 'scratch', String(t.id)) : t.worktree_path ? normalizeDir(String(t.worktree_path)) : null
-    if (!wt || !existsSync(wt) || [...seenRoots].some((r) => isInside(wt, r))) continue
-    seenRoots.add(wt)
-    roots.push({ key: `wt-${keySafe(String(t.id))}`, kind: 'worktree', sourcePath: wt, partial: false, threadId: String(t.id) })
-  }
+  const roots = workRoots(tables.threads, projectPath, opts.dataDir, !!scope)
   const artifactsDir = join(opts.dataDir, 'artifacts', opts.projectId)
   if (!scope && existsSync(artifactsDir)) roots.push({ key: 'artifacts', kind: 'artifacts', sourcePath: artifactsDir, partial: false })
   const artifactFileRoots = [...collectArtifactFileRoots(tables, opts.dataDir, roots)]
@@ -210,6 +201,46 @@ export async function exportBundle(opts: ExportOptions): Promise<ExportedBundle>
       if (!abs) throw new Error(t('Not in the manifest: {path}', { path }))
       return abs
     }
+  }
+}
+
+/** Project folder and worktrees (without a project: no project folder, every chat brings its own folder as a root) */
+function workRoots(threads: Row[], projectPath: string, dataDir: string, scoped: boolean): BundleRoot[] {
+  const roots: BundleRoot[] = scoped ? [] : [{ key: 'project', kind: 'project', sourcePath: projectPath, partial: false }]
+  const seenRoots = new Set(scoped ? [] : [projectPath])
+  for (const t of threads) {
+    // Without a project: always exactly the chat's own folder (worktree_path can also point to the whole scratch folder)
+    const wt = scoped ? join(dataDir, 'scratch', String(t.id)) : t.worktree_path ? normalizeDir(String(t.worktree_path)) : null
+    if (!wt || !existsSync(wt) || [...seenRoots].some((r) => isInside(wt, r))) continue
+    seenRoots.add(wt)
+    roots.push({ key: `wt-${keySafe(String(t.id))}`, kind: 'worktree', sourcePath: wt, partial: false, threadId: String(t.id) })
+  }
+  return roots
+}
+
+/** Only the folders of the work state, without contents: enough for the target to say what it would replace. */
+export function describeWork(opts: ExportOptions): BundleData {
+  const db = opts.repo.db
+  const scope = opts.projectId === INBOX_PROJECT_ID ? [...new Set(opts.threadIds ?? [])] : null
+  const projects = db.prepare('SELECT * FROM projects WHERE id = ?').all(opts.projectId) as Row[]
+  const threads = (scope
+    ? db.prepare('SELECT * FROM threads WHERE project_id = ? AND id IN (SELECT value FROM json_each(?))').all(opts.projectId, JSON.stringify(scope))
+    : db.prepare('SELECT * FROM threads WHERE project_id = ?').all(opts.projectId)) as Row[]
+  const projectPath = normalizeDir(String(projects[0]?.path ?? ''))
+  return {
+    format: 1,
+    protocol: HANDOFF_PROTOCOL,
+    exportedAt: nowIso(),
+    sourceDevice: opts.deviceName,
+    projectId: opts.projectId,
+    location: 'local',
+    source: { home: normalizeDir(opts.home), dataDir: normalizeDir(opts.dataDir), projectPath },
+    roots: workRoots(threads, projectPath, opts.dataDir, !!scope),
+    tables: { ...(scope ? {} : { projects }), threads } as BundleData['tables'],
+    resumeThreadIds: [],
+    excludeDirs: opts.excludeDirs ?? DEFAULT_EXCLUDE_DIRS,
+    notes: { sensitiveFiles: [], missingTranscripts: [] },
+    ...(scope ? { threadScope: scope } : {})
   }
 }
 

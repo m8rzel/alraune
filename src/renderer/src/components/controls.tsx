@@ -474,12 +474,14 @@ interface ConfirmRequest {
   title?: string
   confirmLabel?: string
   danger?: boolean
+  /** Enter cancels: for questions nobody should click away */
+  cancelFirst?: boolean
   resolve: (ok: boolean) => void
 }
 let pushConfirm: ((r: ConfirmRequest) => void) | null = null
 
 /** Replacement for window.confirm: its own dialog, returns true on "Confirm". */
-export function confirmDialog(text: ReactNode, opts: { title?: string; confirmLabel?: string; danger?: boolean } = {}): Promise<boolean> {
+export function confirmDialog(text: ReactNode, opts: { title?: string; confirmLabel?: string; danger?: boolean; cancelFirst?: boolean } = {}): Promise<boolean> {
   return new Promise((resolve) => {
     if (!pushConfirm) return resolve(false)
     pushConfirm({ text, ...opts, resolve })
@@ -519,8 +521,10 @@ export function ConfirmHost() {
         confirm
         footer={
           <>
-            <Button onClick={() => done(false)}>{t('Cancel')}</Button>
-            <Button variant={req.danger ? 'danger' : 'primary'} data-autofocus onClick={() => done(true)}>
+            <Button data-autofocus={req.cancelFirst || undefined} onClick={() => done(false)}>
+              {t('Cancel')}
+            </Button>
+            <Button variant={req.danger ? 'danger' : 'primary'} data-autofocus={!req.cancelFirst || undefined} onClick={() => done(true)}>
               {req.confirmLabel ?? t('Confirm')}
             </Button>
           </>

@@ -249,6 +249,8 @@ export interface RemoteDeps {
   status: () => RemoteStatus
   /** Switch in the settings; false = everything under /leitstand/remote/ is rejected. Without it: on. */
   enabled?: () => boolean
+  /** Does the call come from this computer itself (or from nobody knows where)? */
+  isSelf?: (who: PeerIdentity) => boolean
   /** Schreibende Aufrufe protokollieren (wer, was). */
   audit?: (channel: string, who: PeerIdentity) => void
   /** Size of the ring buffer; default 1000. */
@@ -815,6 +817,8 @@ export function createRemoteBridge(deps: RemoteDeps): RemoteBridge {
       const p = list ? ((await list()) as PluginView[]).find((x) => x.id === clean[0]) : undefined
       if (!p || pluginRunsCommands(p.components)) throw new RemoteError(403, t('Turn on plugins that run commands (hooks, MCP, LSP) on the Mac.'))
     }
+    // Cards are answered by the user, on the phone or another computer. A call from this computer itself comes from a program on it.
+    if (channel === 'decisions.answer' && deps.isSelf?.(who)) throw new RemoteError(403, t('Answer this card in the app.'))
     if (WRITE_CHANNELS.has(channel as PeerChannel)) deps.audit?.(channel, who)
     return trimResult(channel as PeerChannel, await fn(...clean))
   }

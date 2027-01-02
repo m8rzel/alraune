@@ -2,13 +2,15 @@
 // (runner.ts) to the global context, thread manager, Tailscale and the UI.
 import { cpus, freemem, homedir, loadavg, totalmem } from 'node:os'
 import { app } from 'electron'
-import type { HandoffStatus } from '@shared/ipc'
+import type { HandoffChanges, HandoffStatus } from '@shared/ipc'
 import { INBOX_PROJECT_ID, type Device } from '@shared/types'
 import { addUiSink, emitToWindows, emitUi } from '../bus'
 import { localHandler, setPeerRoute } from '../ipc/handle'
 import { getCtx } from '../context'
 import { chosenProjectsDir } from '../projects/default-dir'
+import { holdFolder } from '../projects/folder-sync'
 import { discardWarmRuns, resumeThread, runningThreadIds, stopThread } from '../threads/manager'
+import { cancelDecision } from '../services/decisions'
 import { recheckHarnesses } from '../harness/registry'
 import { createPeerPins, isListedHere } from './peer-pins'
 import { createPeerHub, peers, setPeers } from './peers'
@@ -16,9 +18,10 @@ import { startPeerServer, type PeerServer } from './peer-server'
 import { createRemoteBridge, type RemoteBridge, type RemoteStatus } from './remote'
 import { openMedia, phoneMediaPath } from '../threads/media'
 import { resumeAfterHandoff } from './resume'
-import { performHandoff } from './runner'
+import { HandoffChangesError, mergeChanges } from './changes'
+import { checkTarget, performHandoff, type HandoffOptions } from './runner'
 import { readStatus, refreshDevices, tailscaleVerifier } from './tailscale'
-import { fetchHello, peerUrl, requestReturn } from './transfer'
+import { fetchHello, PeerHttpError, peerUrl, requestReturn } from './transfer'
 import { DEFAULT_EXCLUDE_DIRS, peerPort } from './types'
 import { PRODUCT_NAME } from '@shared/brand'
 import type { PeerIdentity } from './types'
@@ -65,18 +68,9 @@ function excludeDirs(): string[] {
   return getCtx().repo.getSetting<string[]>('handoff.excludeDirs', DEFAULT_EXCLUDE_DIRS)
 }
 
-/**
- * opts.threadIds: with projectId = "Ohne Projekt", the chats that move. With a real project, these chats
- * without a project additionally move along ("Take everything") – first the project, then the chats.
- */
-export async function startHandoff(projectId: string, deviceId: string, opts: { threadIds?: string[] } = {}): Promise<void> {
-  if (projectId !== INBOX_PROJECT_ID && opts.threadIds?.length) {
-    await startHandoff(projectId, deviceId)
-    await startHandoff(INBOX_PROJECT_ID, deviceId, { threadIds: opts.threadIds })
-    return
-  }
-  const { repo, dataDir, deviceName } = getCtx()
-  if (active.has(projectId)) throw new Error(projectId === INBOX_PROJECT_ID ? t('A device handoff is already running for chats without a project') : t('A device handoff is already running for this project'))
+/** The device, reachable and with the app running */
+async function findTarget(deviceId: string): Promise<{ baseUrl: string; name: string }> {
+  const { repo } = getCtx()
   let device = repo.listDevices().find((d) => d.id === deviceId)
   if (!device || !device.leitstandRunning) {
     await refreshDeviceList()
@@ -91,9 +85,43 @@ export async function startHandoff(projectId: string, deviceId: string, opts: { 
     await refreshDeviceList().catch(() => undefined)
     throw new Error(t('{product} isn’t running on {device} (or port {port} isn’t reachable)', { product: PRODUCT_NAME, device: device.name, port: peerPort() }))
   })
+  return { baseUrl, name: device.name }
+}
+
+/** Closes question cards of question.ts. An open one must not move along either: over there it would belong to nobody. */
+export function closeOpenQuestions(projectId: string): void {
+  for (const d of getCtx().repo.listDecisions(projectId, true)) if (d.meta?.handoff) cancelDecision(d)
+}
+
+/**
+ * opts.threadIds: with projectId = "Ohne Projekt", the chats that move. With a real project, these chats
+ * without a project additionally move along ("Take everything") – first the project, then the chats.
+ * If something at the target would be lost, it throws HandoffChangesError and nothing happens; opts.replace confirms it.
+ */
+export async function startHandoff(projectId: string, deviceId: string, opts: HandoffOptions = {}): Promise<void> {
+  if (projectId !== INBOX_PROJECT_ID && opts.threadIds?.length) {
+    const { threadIds, replace } = opts
+    // One question for both, before the project is gone
+    const target = await findTarget(deviceId)
+    const deps = { ...getCtx(), home: homedir(), excludeDirs: excludeDirs() }
+    const found: HandoffChanges[] = []
+    for (const [id, chats] of [[projectId, undefined], [INBOX_PROJECT_ID, threadIds]] as const) {
+      const { changes } = await checkTarget(deps, id, target, chats)
+      if (changes) found.push(changes)
+    }
+    if (found.some((c) => !c.states.every((s) => replace?.includes(s)))) throw new HandoffChangesError(mergeChanges(found))
+    await startHandoff(projectId, deviceId, { replace })
+    await startHandoff(INBOX_PROJECT_ID, deviceId, { threadIds, replace })
+    return
+  }
+  const { repo, dataDir, deviceName } = getCtx()
+  if (active.has(projectId)) throw new Error(projectId === INBOX_PROJECT_ID ? t('A device handoff is already running for chats without a project') : t('A device handoff is already running for this project'))
+  // Before the first wait: two starts at the same moment must not both get through
   active.add(projectId)
+  let release: (() => void) | undefined
   try {
-    await performHandoff(
+    const target = await findTarget(deviceId)
+    const move = () => performHandoff(
       {
         repo,
         dataDir,
@@ -104,9 +132,19 @@ export async function startHandoff(projectId: string, deviceId: string, opts: { 
         onStatus: setStatus
       },
       projectId,
-      { baseUrl, name: device.name },
-      projectId === INBOX_PROJECT_ID ? { threadIds: opts.threadIds ?? [] } : {}
+      target,
+      {
+        replace: opts.replace,
+        onChecked: () => {
+          closeOpenQuestions(projectId)
+          opts.onChecked?.()
+        },
+        ...(projectId === INBOX_PROJECT_ID ? { threadIds: opts.threadIds ?? [] } : {})
+      }
     )
+    if (projectId !== INBOX_PROJECT_ID) release = await holdFolder(projectId)
+    // Something changed there during the transfer: start over once, so the check asks about it
+    await move().catch((err: unknown) => (err instanceof PeerHttpError && err.body.movedOn ? move() : Promise.reject(err)))
     // Now running over there: prewarmed processes here (coordinator, threads) would have a stale session state when bringing it back
     if (projectId === INBOX_PROJECT_ID) for (const id of opts.threadIds ?? []) void discardWarmRuns(id)
     else {
@@ -114,6 +152,7 @@ export async function startHandoff(projectId: string, deviceId: string, opts: { 
       for (const t of repo.listThreads(projectId)) void discardWarmRuns(t.id)
     }
   } finally {
+    release?.()
     active.delete(projectId)
     emitUi({ type: 'project.updated', projectId })
     emitUi({ type: 'projects.changed' })
@@ -126,8 +165,16 @@ export function getHandoffStatus(projectId: string): HandoffStatus {
   return statuses.get(projectId) ?? { projectId, phase: 'idle', percent: 0, targetDevice: null, detail: null }
 }
 
+/** The other device checks first; what would be lost here comes back as the same error as when starting from here. */
+async function askBack(baseUrl: string, projectId: string, opts: { threadIds?: string[]; replace?: string[] }): Promise<void> {
+  await requestReturn(baseUrl, projectId, opts).catch((err: unknown) => {
+    if (err instanceof PeerHttpError && err.body.changes) throw new HandoffChangesError(err.body.changes as HandoffChanges)
+    throw err
+  })
+}
+
 /** Bring a locked project back from the device it is currently running on (same path in reverse). */
-export async function reclaimProject(projectId: string): Promise<void> {
+export async function reclaimProject(projectId: string, replace?: string[]): Promise<void> {
   const { repo } = getCtx()
   const project = repo.getProject(projectId)
   if (!project) throw new Error(t('Project not found'))
@@ -135,16 +182,16 @@ export async function reclaimProject(projectId: string): Promise<void> {
   await refreshDeviceList()
   const device = repo.listDevices().find((d) => !d.isSelf && d.name === project.lockedByDevice)
   if (!device?.online || !device.tailscaleIp) throw new Error(t("{device} isn’t reachable right now", { device: project.lockedByDevice }))
-  await requestReturn(peerUrl(device.tailscaleIp, peerPort()), projectId, { timeoutMs: 10_000 })
+  await askBack(peerUrl(device.tailscaleIp, peerPort()), projectId, { replace })
   awaitReturn(projectId, device.name)
 }
 
 /** Continue a project here that belongs to another computer: the same request, only that nothing of it is here yet. */
-export async function bringHere(projectId: string): Promise<void> {
-  if (getCtx().repo.getProject(projectId)?.lockedByDevice) return reclaimProject(projectId)
+export async function bringHere(projectId: string, replace?: string[]): Promise<void> {
+  if (getCtx().repo.getProject(projectId)?.lockedByDevice) return reclaimProject(projectId, replace)
   const there = peers()?.whereIs(projectId)
   if (!there) throw new Error(t('Project not found'))
-  await requestReturn(there.url, projectId, { timeoutMs: 10_000 })
+  await askBack(there.url, projectId, { replace })
   awaitReturn(projectId, there.device.name)
 }
 
@@ -177,7 +224,7 @@ function awaitReturn(projectId: string, from: string): void {
 }
 
 /** Bring chats without a project back from the device they are currently running on (one request per device). */
-export async function reclaimThreads(threadIds: string[]): Promise<void> {
+export async function reclaimThreads(threadIds: string[], replace?: string[]): Promise<void> {
   const { repo } = getCtx()
   const byDevice = new Map<string, string[]>()
   for (const id of new Set(threadIds)) {
@@ -191,7 +238,7 @@ export async function reclaimThreads(threadIds: string[]): Promise<void> {
   for (const [name, ids] of byDevice) {
     const device = repo.listDevices().find((d) => !d.isSelf && d.name === name)
     if (!device?.online || !device.tailscaleIp) throw new Error(t("{device} isn’t reachable right now", { device: name }))
-    await requestReturn(peerUrl(device.tailscaleIp, peerPort()), INBOX_PROJECT_ID, { timeoutMs: 10_000, threadIds: ids })
+    await askBack(peerUrl(device.tailscaleIp, peerPort()), INBOX_PROJECT_ID, { threadIds: ids, replace })
     setStatus({ projectId: INBOX_PROJECT_ID, phase: 'transferring', percent: 5, targetDevice: getCtx().deviceName, detail: t('Requested return from {device}', { device: name }) }, 'receive')
     // As with projects: if the other device doesn't start, don't get stuck at 5 %
     const asked = statuses.get(INBOX_PROJECT_ID)
@@ -422,6 +469,7 @@ async function ensurePeerServer(): Promise<void> {
         subscribe: addUiSink,
         status: remoteStatus,
         enabled: isRemoteEnabled,
+        isSelf: (who) => !who.nodeId || repo.listDevices().some((d) => d.isSelf && d.id === who.nodeId),
         artifactFile: readArtifactForRemote,
         media: { file: phoneMediaPath, open: openMedia },
         artifactRuntime: { open: remoteRuntimeOpen, call: remoteRuntimeCall },
@@ -469,11 +517,11 @@ async function ensurePeerServer(): Promise<void> {
             sourceDevice
           )
         },
-        onReturnRequested: async (projectId, from, threadIds) => {
+        onReturnRequested: async (projectId, from, threadIds, { replace, onChecked }) => {
           await refreshDeviceList()
           const dev = repo.listDevices().find((d) => d.id === from.nodeId) ?? repo.listDevices().find((d) => !d.isSelf && from.nodeName && d.hostname === from.nodeName)
           if (!dev) throw new Error(t('Requesting device not found'))
-          await startHandoff(projectId, dev.id, threadIds ? { threadIds } : {})
+          await startHandoff(projectId, dev.id, { threadIds, replace, onChecked })
         }
       })
       console.log(`[handoff] Peer server on ${server.host}:${server.port}`)

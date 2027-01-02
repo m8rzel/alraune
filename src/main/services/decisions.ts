@@ -88,13 +88,17 @@ export function cancelOpenThreadDecisions(threadId: string): number {
   const t = repo.getThread(threadId)
   if (!t) return 0
   const open = repo.listThreadDecisions(threadId).filter((d) => d.status === 'open')
-  for (const d of open) {
-    repo.answerDecision(d.id, '', 'cancelled')
-    repo.addEvent('decision.cancelled', { decisionId: d.id }, d.projectId, d.threadId)
-    const ws = waiters.get(d.id)
-    waiters.delete(d.id)
-    ws?.forEach((w) => w(''))
-    emitUi({ type: 'decision.updated', projectId: d.projectId, threadId: d.threadId, decisionId: d.id })
-  }
+  open.forEach(cancelDecision)
   return open.length
+}
+
+/** Closes an open card without an answer. */
+export function cancelDecision(d: Decision): void {
+  const repo = getRepo()
+  repo.answerDecision(d.id, '', 'cancelled')
+  repo.addEvent('decision.cancelled', { decisionId: d.id }, d.projectId, d.threadId)
+  const ws = waiters.get(d.id)
+  waiters.delete(d.id)
+  ws?.forEach((w) => w(''))
+  emitUi({ type: 'decision.updated', projectId: d.projectId, threadId: d.threadId, decisionId: d.id })
 }

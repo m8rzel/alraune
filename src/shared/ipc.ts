@@ -100,6 +100,28 @@ export interface HandoffStatus {
   detail: string | null
 }
 
+/** What a device handoff would replace on the target device, because it changed there since the last one */
+export interface HandoffChanges {
+  /** Target device */
+  device: string
+  /** Confirms exactly this state (ReplaceOptions.replace) */
+  states: string[]
+  total: number
+  /** The most important ones: commits first, then files */
+  top: { name: string; kind: 'commits' | 'changed' | 'new' | 'deleted' }[]
+  /** Too little space there to keep a copy of what is replaced */
+  noBackup: boolean
+  neededBytes: number
+  /** Older version there: it can't check, nothing is known */
+  unchecked?: boolean
+}
+
+/** ask: return the changes instead of an error; replace: states the user has confirmed */
+export interface ReplaceOptions {
+  ask?: boolean
+  replace?: string[]
+}
+
 /** State of app updates (src/main/updater.ts) */
 export interface UpdateState {
   /** unsupported: unpackaged/test; none: up to date; ready: downloaded, waiting for restart */
@@ -216,11 +238,12 @@ export interface LeitstandApi extends Phase2Api, BrowserApi, SimulatorApi, Locat
   'remote.enabled': () => boolean
   'remote.setEnabled': (on: boolean) => boolean
   /** opts.threadIds: chats without a project that move along (with a project additionally, "Take everything along"). */
-  'handoff.start': (projectId: string, deviceId: string, opts?: { threadIds?: string[] }) => void
+  /** With opts.ask: returns what would be replaced on the target and does nothing until it is confirmed; null = handed off. */
+  'handoff.start': (projectId: string, deviceId: string, opts?: { threadIds?: string[] } & ReplaceOptions) => HandoffChanges | null
   'handoff.status': (projectId: string) => HandoffStatus
-  'handoff.reclaim': (projectId: string) => void
+  'handoff.reclaim': (projectId: string, opts?: ReplaceOptions) => HandoffChanges | null
   /** Bring back chats without a project that have moved to another device. */
-  'handoff.reclaimThreads': (threadIds: string[]) => void
+  'handoff.reclaimThreads': (threadIds: string[], opts?: ReplaceOptions) => HandoffChanges | null
 }
 
 export type ApiChannel = keyof LeitstandApi
