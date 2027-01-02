@@ -140,6 +140,12 @@ export const COMPUTER_CHANNELS = [
   'files.textHead',
   'attachments.info',
   'attachments.preview',
+  // New project on this computer (projects/set-up.ts), together with the folder channels above; GitHub only lists, with the sign-in here
+  'projects.setUp',
+  'projects.settle',
+  'github.status',
+  'github.repos',
+  'github.owners',
   // Scheduled tasks of this computer (hub/schedule-devices.ts)
   'hub.schedules.host',
   'hub.schedules.save',
@@ -150,10 +156,15 @@ export const COMPUTER_CHANNELS = [
 export type RemoteChannel = (typeof REMOTE_CHANNELS)[number]
 export type PeerChannel = RemoteChannel | (typeof COMPUTER_CHANNELS)[number]
 
+/** Look at folders and create projects: not for devices that Tailscale assigns to a tag instead of a person, they would all count as "the same login". */
+const PERSON_ONLY: ReadonlySet<string> = new Set<PeerChannel>(['projects.folders', 'projects.makeFolder', 'projects.addFolder', 'projects.setUp', 'projects.settle', 'github.status', 'github.repos', 'github.owners'])
+
 /** Relevant changes (not "read" or refreshing the device list): land in the Mac's event log (remote.call). */
 const WRITE_CHANNELS = new Set<PeerChannel>([
   'projects.makeFolder',
   'projects.addFolder',
+  'projects.setUp',
+  'projects.settle',
   'chat.send',
   'chat.stop',
   'threads.start',
@@ -243,6 +254,8 @@ export interface RemoteStatus {
   harnessSwitch: true
   /** Project account selection from the phone. */
   projectAccounts?: true
+  /** Another computer may create a project here (projects.setUp). */
+  newProjects?: true
 }
 
 export interface EventsResponse {
@@ -393,6 +406,11 @@ const idList = (v: unknown, name: string): string[] => {
   if (!Array.isArray(v) || !v.length || v.length > 200) throw new RemoteError(400, t('Invalid value for {name}', { name }))
   return v.map((id) => str(id, name))
 }
+/** ID for a new project; the built-in ones are shorter */
+const projectId = (v: unknown): string => {
+  if (typeof v !== 'string' || !/^prj_[A-Za-z0-9]{12,64}$/.test(v)) throw new RemoteError(400, t('Invalid project ID'))
+  return v
+}
 const THREAD_STATUSES = new Set<unknown>(Object.keys(THREAD_STATUS_LABELS))
 const MEMORY_KINDS = new Set<unknown>(['memory', 'goal', 'instructions', 'routing'] satisfies MemoryDocKind[])
 const ORIENTATIONS = new Set<unknown>(['portrait', 'landscape-left', 'landscape-right', 'portrait-upside-down'] satisfies SimOrientation[])
@@ -496,6 +514,9 @@ export function sanitizeArgs(channel: PeerChannel, args: unknown[]): unknown[] {
     case 'threads.interruptedNotice':
     case 'runa.overview':
     case 'hub.schedules.host':
+    // Without the device ID, as with the scheduled tasks below
+    case 'github.status':
+    case 'github.owners':
       return []
     // Always this computer's own tasks: a device ID from outside is dropped, so nothing is passed on
     case 'hub.schedules.runNow':
@@ -565,6 +586,16 @@ export function sanitizeArgs(channel: PeerChannel, args: unknown[]): unknown[] {
       const o = (args[0] && typeof args[0] === 'object' ? args[0] : {}) as Record<string, unknown>
       return [{ path: str(o.path, 'path', 4096), name: str(o.name, 'name', 200) }]
     }
+    case 'projects.setUp': {
+      const o = record(args[0])
+      if (o.color !== undefined && o.color !== null && (typeof o.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(o.color))) throw new RemoteError(400, t('Invalid value for {name}', { name: 'color' }))
+      const repo = o.repo === undefined || o.repo === null ? null : str(o.repo, 'repo')
+      return [{ id: projectId(o.id), path: str(o.path, 'path', 4096), repo, color: o.color ?? null, ...(repo ? {} : { name: str(o.name, 'name') }) }]
+    }
+    case 'projects.settle':
+      return [projectId(args[0])]
+    case 'github.repos':
+      return [args[0] === undefined || args[0] === null || args[0] === '' ? null : str(args[0], 'owner', 100)]
     case 'routing.rules':
       // Only global rules or those of a project
       return args[0] === undefined || args[0] === null ? [] : [str(args[0], 'projectId')]
@@ -842,6 +873,8 @@ export function createRemoteBridge(deps: RemoteDeps): RemoteBridge {
   async function call(channel: string, args: unknown, who: PeerIdentity): Promise<unknown> {
     if (!allowed.has(channel)) throw new RemoteError(403, t('Not allowed from the iPhone: {channel}', { channel }))
     if (!Array.isArray(args)) throw new RemoteError(400, t('args must be a list'))
+    // Not 403: to another computer that would mean "too old"
+    if (PERSON_ONLY.has(channel) && who.loginName === TAGGED_LOGIN) throw new RemoteError(401, t('In Tailscale this device belongs to a tag, not to a person. New projects can then only be created on the computer itself.'))
     const clean = sanitizeArgs(channel as PeerChannel, args)
     if (channel === 'remote.status') return deps.status()
     if (channel.startsWith('remote.sim.')) {

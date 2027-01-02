@@ -498,7 +498,8 @@ function remoteStatus(): RemoteStatus {
     runningThreads: activeThreads.filter((t) => t.status === 'running').length,
     activeThreads,
     harnessSwitch: true,
-    projectAccounts: true
+    projectAccounts: true,
+    newProjects: true
   }
 }
 
@@ -613,7 +614,7 @@ async function ensurePeerServer(): Promise<void> {
 export async function startHandoffServices(): Promise<void> {
   if (!peers()) {
     const { repo } = getCtx()
-    const hub = createPeerHub({ localProject: (id) => repo.getProject(id), localThread: (id) => repo.getThread(id), pins: createPeerPins(repo, () => emitUi({ type: 'sidebar.updated' })), schedules: createScheduleCache(repo), pinOwn: (id) => pinOwn(id, true), emit: emitToWindows, url: (d) => peerUrl(d.tailscaleIp ?? '', peerPort()) })
+    const hub = createPeerHub({ localProject: (id) => repo.getProject(id), localThread: (id) => repo.getThread(id), pins: createPeerPins(repo, () => emitUi({ type: 'sidebar.updated' })), schedules: createScheduleCache(repo), computers: otherComputers, pinOwn: (id) => pinOwn(id, true), emit: emitToWindows, url: (d) => peerUrl(d.tailscaleIp ?? '', peerPort()) })
     setPeers(hub)
     setPeerRoute(hub.route)
     setSetupSignIn((id) => signInHere(id, false))

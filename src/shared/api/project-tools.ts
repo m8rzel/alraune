@@ -4,6 +4,7 @@
 import type { Artifact, HarnessId, HarnessInfo, Project, Thread } from '../types'
 import type { FolderState } from '../folder-state'
 import type { HarnessLoginHint } from './harness-login'
+import type { ScheduleDevice } from './hub'
 
 // ---------- Move thread ----------
 
@@ -64,7 +65,7 @@ export interface PinnedFile {
 /** Upper limit for .leitstand/icon.png (the UI saves 256 × 256 px). */
 export const PROJECT_ICON_MAX_BYTES = 512 * 1024
 
-// ---------- Folders for a new project from the phone ----------
+// ---------- New project from the phone or another computer ----------
 
 export interface FolderListing {
   path: string
@@ -81,6 +82,21 @@ export interface FolderListing {
   /** Shortcuts: home folder, folders with projects, external drives. */
   places: { name: string; path: string }[]
 }
+
+/** New project on another computer of the user */
+export interface ProjectSetUp {
+  /** Given by the asking computer: the same ID never leads to a second project. */
+  id: string
+  /** The folder itself, or with `repo` the folder to clone into. */
+  path: string
+  /** owner/name on GitHub; the project then has the name of the repo. */
+  repo?: string | null
+  name?: string
+  color?: string | null
+}
+
+/** A computer a new project can be created on. */
+export type ProjectDevice = Pick<ScheduleDevice, 'id' | 'name' | 'state'>
 
 // ---------- Default folder for projects ----------
 
@@ -168,12 +184,22 @@ export interface ProjectToolsApi {
   /** null = back to automatic. */
   'projects.setDefaultDir': (path: string | null) => ProjectsDirSetting
 
-  /** Phone app: folders below `path`; null = where most projects lie. Only names of folders, only in approved places. */
-  'projects.folders': (path: string | null) => FolderListing
-  /** Phone app: create a folder in `parent`; returns its path. */
-  'projects.makeFolder': (parent: string, name: string) => string
+  /** Folders below `path`; null = where most projects lie. Only names of folders, only in approved places. deviceId: on another computer. */
+  'projects.folders': (path: string | null, deviceId?: string) => FolderListing
+  /** Create a folder in `parent`; returns its path. */
+  'projects.makeFolder': (parent: string, name: string, deviceId?: string) => string
   /** Phone app: turn an existing folder into a project (each folder only once). */
   'projects.addFolder': (input: { path: string; name: string }) => Project
+  /** This computer (SCHEDULE_HERE) first, then the user's other ones */
+  'projects.devices': () => ProjectDevice[]
+  /** Called by another computer: create a project here. null = still working on it, ask again with the same ID. */
+  'projects.setUp': (input: ProjectSetUp) => Project | null
+  /** Called by another computer: stop a `setUp` that is still running; returns the project if it was created after all. */
+  'projects.settle': (id: string) => Project | null
+  /** Create a project on another computer. null = the connection broke off, the outcome is unclear: try again with the same ID. */
+  'projects.createOn': (deviceId: string, input: ProjectSetUp) => Project | null
+  /** Clear up such an unclear outcome. Fails while the computer does not answer. */
+  'projects.settleOn': (deviceId: string, id: string) => Project | null
 
   /**
    * Bring the project folder up to date with its remote branch if nothing can be lost (fetches at most once a minute).

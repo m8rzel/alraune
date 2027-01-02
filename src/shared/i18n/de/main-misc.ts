@@ -100,6 +100,7 @@ export default {
   'This folder name does not work. Leave out characters such as / \\ : * ? and a dot at the start or end.': 'Dieser Ordnername geht nicht. Lass Zeichen wie / \\ : * ? und einen Punkt am Anfang oder Ende weg.',
   '“{name}” already exists here.': '„{name}“ gibt es hier schon.',
   'The folder could not be created: {error}': 'Der Ordner konnte nicht erstellt werden: {error}',
+  'This was canceled. Please try again.': 'Das wurde abgebrochen. Versuch es bitte noch einmal.',
   'Choose a folder inside it, not the whole “{name}”.': 'Wähle einen Ordner darin, nicht ganz „{name}“.',
   'This folder already belongs to the archived project “{name}”. Restore it on the computer.': 'Dieser Ordner gehört schon zum archivierten Projekt „{name}“. Stell es am Rechner wieder her.',
   'This folder is already the project “{name}”.': 'Dieser Ordner ist schon das Projekt „{name}“.',

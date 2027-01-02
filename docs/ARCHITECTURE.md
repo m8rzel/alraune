@@ -1084,6 +1084,16 @@ device handoff's peer server (own Tailscale IP, port 47821, `x-leitstand: 1`, no
   `~/Library` and the app's data folder never. Links are resolved first. A folder becomes a project only once, the home folder or a
   whole drive never. `projects.create` (any path) stays reserved for the computer itself. If macOS asks for permission on the Mac, the
   call ends after 10 s with a hint.
+- New project on another computer (dialog "New project", field "Device"): `projects.devices` lists the own computers with the reason why one
+  can't be chosen; `projects.folders`, `projects.makeFolder` and the GitHub channels take a `deviceId` for it (dropped when it comes from
+  outside). `projects.createOn` → `projects.setUp` over there (`src/main/projects/set-up.ts`): the caller gives the project ID, so asking
+  again never creates a second one; the answer is a long poll, `null` = still working. Nobody asks for 60 s → aborted and cleaned up.
+  `projects.settle` clears up an unclear outcome after a broken connection: it says whether the project exists, otherwise a request with that ID that arrives late is refused once.
+  GitHub clones over there, with the sign-in over there, into a hidden folder `.alraune-clone-…` that is renamed only when complete;
+  leftovers are removed at the next start (`sweepClones`). Sign-ins never travel; folder names, paths, repository names and the account name do.
+  Only the person's own devices: on top of `whois`, tagged Tailscale nodes (`TAGGED_LOGIN`) are refused for these channels, since a tag says
+  nothing about whose device it is. `remote.status` says `newProjects: true`; without it the computer counts as too old.
+  Tests: `tests/project-set-up.test.ts`, with two instances `scripts/check-new-project-device.cjs`.
 - Harness, model, effort and account from the phone: `coordinator.effective`/`coordinator.set` for a project, `threads.setModel` and
   `threads.send` with `{harness, switchMode}` for a thread, `accounts.setThread` for its account. Accounts are only chosen; adding and signing
   in stay on the computer. `remote.status` says `harnessSwitch: true`, because older versions silently drop the switch.

@@ -187,6 +187,10 @@ export function Modal({
       if (opener?.isConnected) opener.focus()
     }
   }, [])
+  // Callers pass a new onClose on every render. Registering again each time would put this listener behind the one of
+  // an open list (Escape then closes both) and move the focus back to the first field while the user is typing.
+  const closeRef = useRef(onClose)
+  closeRef.current = onClose
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // Tab stays in the topmost dialog
@@ -212,14 +216,14 @@ export function Modal({
         })
         if (!closes) return
         e.stopPropagation()
-        onClose()
+        closeRef.current()
       }
     }
     window.addEventListener('keydown', onKey, true)
     const first = ref.current?.querySelector<HTMLElement>('input, textarea, button[aria-haspopup="listbox"], button[data-autofocus]')
     first?.focus()
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [onClose])
+  }, [])
   // Portal: otherwise an ancestor with transform (virtual message list) breaks the fixed positioning
   return createPortal(
     <div className={cx('fixed inset-0 z-50 flex justify-center bg-[rgba(20,19,18,0.36)] animate-fade-in', height ? 'items-center' : 'items-start pt-[12vh]')} onMouseDown={onClose}>

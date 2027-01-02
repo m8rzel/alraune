@@ -65,6 +65,7 @@ export default {
   '{count} files transferred': '{count} Dateien übertragen',
   'A device handoff is already running for chats without a project': 'Für Chats ohne Projekt läuft bereits ein Gerätewechsel',
   'That’s this device': 'Das ist dieses Gerät',
+  'In Tailscale this device belongs to a tag, not to a person. New projects can then only be created on the computer itself.': 'In Tailscale gehört dieses Gerät zu einem Tag statt zu einer Person. Neue Projekte gehen dann nur direkt am Rechner.',
   '{device} isn’t reachable right now': '{device} ist gerade nicht erreichbar',
   '{product} isn’t running on {device} (or port {port} isn’t reachable)': 'Auf {device} läuft {product} nicht (oder Port {port} ist nicht erreichbar)',
   'Project isn’t locked. It’s already running here': 'Projekt ist nicht gesperrt – es läuft bereits hier',

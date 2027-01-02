@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { t, tn } from '@shared/i18n'
 import { CircleCheck, FolderOpen, Laptop } from 'lucide-react'
 import { SCHEDULE_HERE } from '@shared/api/hub'
-import type { HarnessId, Project, RoutingResolution, Thread } from '@shared/types'
+import type { HarnessId, RoutingResolution, Thread } from '@shared/types'
 import { HARNESS_LABELS, INBOX_PROJECT_ID, TASK_KINDS, TASK_KIND_LABELS, THREAD_STATUS_LABELS } from '@shared/types'
 import { act, invoke, onUiEvent, useApi } from '../lib/api'
 import { useStore } from '../lib/store'
@@ -12,54 +12,146 @@ import { Button, Field, HarnessBadge, inputCls, Modal, ProgressRing, ProjectIcon
 import { HarnessLoginCard, useLoginHints, useLoginRecheck } from './HarnessLoginCard'
 import { BrandSvg, HarnessLogo, harnessName } from './HarnessLogo'
 import { HarnessModelEffortFields, type HarnessModelEffortValue } from './HarnessModelEffortFields'
-import { Checkbox, Select } from './controls'
+import { Checkbox, confirmDialog, Select } from './controls'
+import { deviceOptions, locked } from './deviceState'
+import { FolderPicker } from './FolderPicker'
 import { projectSchedules } from '../lib/scheduleMove'
 import { startWithConfirm } from './handoffConfirm'
 import { RepoPicker } from './github/RepoPicker'
 import { PRODUCT_NAME } from '@shared/brand'
 
+/** What was chosen for one computer: paths and repos of one mean nothing on another */
+interface Chosen {
+  path?: string
+  parent?: string
+  repo?: string
+}
+/** The connection broke off while creating: whether the project exists over there is open */
+interface Unclear {
+  id: string
+  deviceId: string
+  target: string
+  name: string
+}
+
+const lastPart = (path: string): string => path.split(/[/\\]/).filter(Boolean).pop() ?? ''
+
 export function NewProjectDialog({ onClose, initialPath }: { onClose: () => void; initialPath?: string }) {
   const s = useStore()
   const [mode, setMode] = useState<'folder' | 'github'>('folder')
-  const [name, setName] = useState(() => (initialPath ? (initialPath.split('/').filter(Boolean).pop() ?? '') : ''))
-  const [path, setPath] = useState(initialPath ?? '')
+  const [name, setName] = useState(() => lastPart(initialPath ?? ''))
   const [color, setColor] = useState(PROJECT_COLORS[s.projects.length % PROJECT_COLORS.length])
   const [busy, setBusy] = useState(false)
+  const devices = useApi('projects.devices', [], (e) => e.type === 'peers.updated' || e.type === 'devices.updated').data ?? []
+  const [deviceId, setDeviceId] = useState<string>(SCHEDULE_HERE)
+  const device = devices.find((d) => d.id === deviceId)
+  const deviceName = device?.name ?? ''
+  const elsewhere = deviceId !== SCHEDULE_HERE
+  const there = elsewhere ? { id: deviceId, name: deviceName } : undefined
+  const lock = elsewhere ? (device ? locked(device) : t('Unknown device', undefined, 'handoff')) : null
+  const [chosen, setChosen] = useState<Record<string, Chosen>>({ [SCHEDULE_HERE]: { path: initialPath } })
+  const { path = '', parent, repo } = chosen[deviceId] ?? {}
+  const choose = (patch: Chosen) => setChosen((c) => ({ ...c, [deviceId]: { ...c[deviceId], ...patch } }))
   // From GitHub: choose repo, target folder (suggestion from existing projects), clone → project
-  const [repo, setRepo] = useState<string | null>(null)
-  const defaultDir = useApi('github.defaultCloneDir', mode === 'github' ? [] : null)
-  const [parent, setParent] = useState<string | null>(null)
-  const cloneDir = parent ?? defaultDir.data ?? ''
+  const dirHere = useApi('github.defaultCloneDir', mode === 'github' && !elsewhere ? [] : null)
+  const cloneDir = parent ?? (elsewhere ? undefined : dirHere.data) ?? ''
+  // Suggestion from there, kept with the computer it was asked for: a late answer must not end up with another one, and it must
+  // not vanish when the connection breaks off
+  const askDir = mode === 'github' && elsewhere && !lock && !parent
+  useEffect(() => {
+    if (!askDir) return
+    invoke('projects.folders', null, deviceId).then(
+      (f) => setChosen((c) => (c[deviceId]?.parent ? c : { ...c, [deviceId]: { ...c[deviceId], parent: f.path } })),
+      () => undefined
+    )
+  }, [askDir, deviceId])
+  const [picking, setPicking] = useState(false)
+  const stopPicking = useCallback(() => setPicking(false), [])
+  const unclear = useRef<Unclear | null>(null)
+  const [brokeOff, setBrokeOff] = useState<string | null>(null)
+  /** Created on another computer, not in the list here yet */
+  const [created, setCreated] = useState<string | null>(null)
 
-  const pick = async () => {
-    const res = await act('projects.pickFolder')
-    if (res) {
-      setPath(res)
-      if (!name) setName(res.split('/').filter(Boolean).pop() ?? '')
-    }
+  // Search fresh on opening: the stored list can be up to 60 s old
+  useEffect(() => {
+    void invoke('devices.refresh').catch(() => undefined)
+  }, [])
+
+  const picked = (res: string) => {
+    if (mode === 'github') return choose({ parent: res })
+    choose({ path: res })
+    if (!name) setName(lastPart(res))
   }
-  const opened = (p: Project) => {
-    s.reloadProjects()
+  const pick = async () => {
+    if (elsewhere) return setPicking(true)
+    const res = await act('projects.pickFolder')
+    if (res) picked(res)
+  }
+  const openSoon = (id: string) => {
     onClose()
-    setTimeout(() => s.openProject(p.id), 50)
+    setTimeout(() => s.openProject(id), 50)
+  }
+  useEffect(() => {
+    if (!created) return
+    if (s.peerProjects.some((p) => p.id === created)) return openSoon(created)
+    // The connection went away again right now: it shows up by itself later
+    const timer = setTimeout(onClose, 5000)
+    return () => clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [created, s.peerProjects])
+
+  /** Something else is to be created while the last attempt is still open: clear that up first, otherwise there could be two */
+  const clearUp = async (): Promise<boolean> => {
+    const last = unclear.current
+    if (!last) return true
+    const p = await invoke('projects.settleOn', last.deviceId, last.id).catch(() => undefined)
+    const values = { name: last.name, device: devices.find((d) => d.id === last.deviceId)?.name ?? '' }
+    const go =
+      p === null ||
+      (await confirmDialog(p ? t('“{name}” was created on {device} after all. Create another project anyway?', values) : t('{device} doesn’t answer. “{name}” may already exist there. Create this project anyway?', values), {
+        title: t('Maybe created already'),
+        confirmLabel: t('Create anyway')
+      }))
+    if (go || p) {
+      unclear.current = null
+      setBrokeOff(null)
+    }
+    return go
+  }
+  const createThere = async (target: string) => {
+    const id = unclear.current?.id ?? `prj_${crypto.randomUUID().replace(/-/g, '')}`
+    const title = mode === 'github' ? lastPart(repo ?? '') : name.trim()
+    const p = await act('projects.createOn', deviceId, mode === 'github' ? { id, color, repo, path: cloneDir } : { id, color, name: title, path: path.trim() })
+    if (p === null) {
+      unclear.current = { id, deviceId, target, name: title }
+      setBrokeOff(t('The connection to {device} broke off. Try again: the project is never created twice.', { device: deviceName }))
+    }
+    if (!p) return setBusy(false)
+    toast.success(t('Project “{name}” created on {device}', { name: p.name, device: deviceName }))
+    setCreated(p.id)
+  }
+  const canSubmit = !busy && !lock && (mode === 'folder' ? !!name.trim() && !!path.trim() : !!repo && !!cloneDir)
+  const submit = async () => {
+    if (!canSubmit) return
+    setBusy(true)
+    setBrokeOff(null)
+    const target = JSON.stringify([deviceId, mode, mode === 'github' ? [repo, cloneDir] : path.trim()])
+    if (unclear.current && unclear.current.target !== target && !(await clearUp())) return setBusy(false)
+    if (elsewhere) return createThere(target)
+    const p = mode === 'github' ? await act('github.clone', repo!, cloneDir, color) : await act('projects.create', { name: name.trim(), path: path.trim(), color })
+    setBusy(false)
+    if (!p) return
+    s.reloadProjects()
+    openSoon(p.id)
     toast.success(t('Project “{name}” created', { name: p.name }))
   }
-  const create = async () => {
-    if (!name.trim() || !path.trim()) return
-    setBusy(true)
-    const p = await act('projects.create', { name: name.trim(), path: path.trim(), color })
-    setBusy(false)
-    if (p) opened(p)
-  }
-  const clone = async () => {
-    if (!repo || !cloneDir) return
-    setBusy(true)
-    const p = await act('github.clone', repo, cloneDir, color)
-    setBusy(false)
-    if (p) opened(p)
-  }
-  const canSubmit = mode === 'folder' ? !!name.trim() && !!path.trim() : !!repo && !!cloneDir
+  const deviceField = devices.length > 1 && (
+    <Field label={t('Device')} hint={lock ?? undefined}>
+      <Select label={t('Device')} value={deviceId} onChange={setDeviceId} disabled={busy} options={deviceOptions(devices, deviceId)} />
+    </Field>
+  )
   return (
+    <>
     <Modal
       title={t('New project')}
       onClose={onClose}
@@ -69,7 +161,7 @@ export function NewProjectDialog({ onClose, initialPath }: { onClose: () => void
           <Button variant="ghost" onClick={onClose}>
             {t('Cancel')}
           </Button>
-          <Button variant="primary" disabled={!canSubmit || busy} onClick={mode === 'folder' ? create : clone}>
+          <Button variant="primary" disabled={!canSubmit} onClick={() => void submit()}>
             {busy ? (mode === 'github' ? t('Cloning …') : t('Creating …')) : mode === 'github' ? t('Clone and create') : t('Create project')}
           </Button>
         </>
@@ -77,38 +169,48 @@ export function NewProjectDialog({ onClose, initialPath }: { onClose: () => void
     >
       <div className="flex gap-4 border-b border-line-soft" role="tablist">
         {(['folder', 'github'] as const).map((k) => (
-          <button key={k} role="tab" aria-selected={mode === k} onClick={() => setMode(k)} className={cx('-mb-px flex items-center gap-1.5 border-b-2 py-2 text-[13px]', mode === k ? 'border-ink font-medium text-ink' : 'border-transparent text-muted hover:text-ink')}>
+          <button key={k} role="tab" aria-selected={mode === k} disabled={busy} onClick={() => setMode(k)} className={cx('-mb-px flex items-center gap-1.5 border-b-2 py-2 text-[13px]', mode === k ? 'border-ink font-medium text-ink' : 'border-transparent text-muted hover:text-ink')}>
             {k === 'folder' ? <FolderOpen size={14} /> : <BrandSvg id="github" size={14} />}
-            {k === 'folder' ? t('Folder on this Mac') : t('From GitHub')}
+            {k === 'github' ? t('From GitHub') : devices.length > 1 ? t('Folder') : t('Folder on this Mac')}
           </button>
         ))}
       </div>
       {mode === 'github' ? (
         <div className="flex flex-col gap-4 pt-3">
-          <RepoPicker selected={repo} onSelect={(r) => setRepo(r.nameWithOwner)} />
-          <Field label={t('Clone to')} hint={repo ? t('New folder: {path} – an existing folder is never overwritten.', { path: `${cloneDir}/${repo.split('/')[1]}` }) : t('Uses your gh sign-in; nothing is pushed.')}>
+          {deviceField}
+          {lock && repo && (
+            <div className="flex items-center gap-2 rounded-xl border border-line2 px-3 py-2 text-[13.5px]">
+              <BrandSvg id="github" size={14} /> <span className="truncate">{repo}</span>
+            </div>
+          )}
+          {!lock && <RepoPicker key={deviceId} device={there} selected={repo ?? null} onSelect={(r) => choose({ repo: r.nameWithOwner })} />}
+          <Field
+            label={t('Clone to')}
+            hint={
+              repo
+                ? t('New folder: {path} – an existing folder is never overwritten.', { path: `${cloneDir}/${repo.split('/')[1]}` })
+                : there
+                  ? t('Uses the GitHub sign-in on {device}; nothing is pushed.', { device: deviceName })
+                  : t('Uses your gh sign-in; nothing is pushed.')
+            }
+          >
             <div className="flex gap-2">
               <span className="min-w-0 flex-1 truncate rounded-[9px] border border-line2 bg-raised px-3 py-2 font-mono text-[12.5px] text-text2" title={cloneDir}>
                 {cloneDir || '…'}
               </span>
-              <Button
-                type="button"
-                onClick={async () => {
-                  const res = await act('projects.pickFolder')
-                  if (res) setParent(res)
-                }}
-              >
+              <Button type="button" disabled={!!lock || busy} onClick={() => void pick()}>
                 <FolderOpen size={14} /> {t('Change')}
               </Button>
             </div>
           </Field>
+          <ColorRow color={color} onChange={setColor} />
         </div>
       ) : (
         <form
           className="flex flex-col gap-4 pt-3"
           onSubmit={(e) => {
             e.preventDefault()
-            void create()
+            void submit()
           }}
         >
           <Field label={t('Name')}>
@@ -117,10 +219,11 @@ export function NewProjectDialog({ onClose, initialPath }: { onClose: () => void
               <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder={t('e.g. atelier')} />
             </div>
           </Field>
+          {deviceField}
           <Field label={t('Working folder')} hint={t('Usually a Git repo. Each thread gets its own worktree in it.')}>
             <div className="flex gap-2">
-              <input className={cx(inputCls, 'font-mono text-[13px]')} value={path} onChange={(e) => setPath(e.target.value)} placeholder={t('/Users/…/Projects/name')} />
-              <Button type="button" onClick={pick}>
+              <input className={cx(inputCls, 'font-mono text-[13px]')} value={path} onChange={(e) => choose({ path: e.target.value })} placeholder={there ? t('Choose a folder on {device}', { device: deviceName }) : t('/Users/…/Projects/name')} />
+              <Button type="button" disabled={!!lock || busy} onClick={() => void pick()}>
                 <FolderOpen size={14} /> {t('Choose')}
               </Button>
             </div>
@@ -129,12 +232,25 @@ export function NewProjectDialog({ onClose, initialPath }: { onClose: () => void
           <button type="submit" hidden />
         </form>
       )}
-      {mode === 'github' && (
-        <div className="pt-4">
-          <ColorRow color={color} onChange={setColor} />
+      {brokeOff && (
+        <div role="alert" className="mt-4 rounded-[10px] border border-line bg-raised px-3 py-2.5 text-[13px] leading-normal">
+          {brokeOff}
         </div>
       )}
     </Modal>
+    {picking && there && (
+      <FolderPicker
+        device={there}
+        start={mode === 'github' ? cloneDir : path.trim()}
+        forProject={mode === 'folder'}
+        onPick={(p) => {
+          picked(p)
+          setPicking(false)
+        }}
+        onClose={stopPicking}
+      />
+    )}
+    </>
   )
 }
 

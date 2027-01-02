@@ -34,11 +34,12 @@ export interface GithubBinding {
 }
 
 export interface GithubApi {
-  'github.status': () => GithubStatus
+  // deviceId: on another computer of the user, with the sign-in there
+  'github.status': (deviceId?: string) => GithubStatus
   /** Own repos and those of the organizations (read-only). owner empty = own account. */
-  'github.repos': (owner?: string | null) => GithubRepo[]
+  'github.repos': (owner?: string | null, deviceId?: string) => GithubRepo[]
   /** Organizations of the account (for the selection in the list). */
-  'github.owners': () => string[]
+  'github.owners': (deviceId?: string) => string[]
   /** Clones to <parentDir>/<name> (aborts if the folder already exists) and creates the project. */
   'github.clone': (nameWithOwner: string, parentDir: string, color?: string | null) => Project
   /** GitHub binding of the project folder. */

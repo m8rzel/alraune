@@ -1,15 +1,18 @@
 // GitHub via the user's gh CLI: status, repos (read-only), clone, set origin.
 // Never sign in, never create repos on GitHub, never push – that stays with the user or the threads' PR buttons.
-import { existsSync, mkdirSync, rmSync, statSync } from 'node:fs'
+import { execFile, spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { existsSync, lstatSync, mkdirSync, renameSync, rmSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, isAbsolute, join } from 'node:path'
+import { basename, dirname, isAbsolute, join } from 'node:path'
 import type { GithubBinding, GithubRepo, GithubStatus } from '@shared/api/github'
 import type { Project } from '@shared/types'
 import { emitUi } from '../bus'
 import { getRepo } from '../context'
 import { chosenProjectsDir } from '../projects/default-dir'
 import { GH_LOGIN_COMMAND, ghBinary, githubRemote, isGithubUrl } from '../review/gh'
-import { git, runCmd } from '../review/git'
+import { git, runCmd, type GitResult } from '../review/git'
+import { childPathEnv } from '../harness/util'
 import { isInbox } from '../threads/inbox'
 import { PRODUCT_NAME } from '@shared/brand'
 import { t } from '@shared/i18n'
@@ -90,21 +93,88 @@ export async function listOwners(): Promise<string[]> {
   return r.out.split('\n').map((s) => s.trim()).filter((s) => /^[A-Za-z0-9][A-Za-z0-9-]*$/.test(s))
 }
 
-/** Clones into <parentDir>/<name>. Aborts if the target folder already exists (nothing is overwritten). */
-export async function cloneRepo(nameWithOwner: string, parentDir: string): Promise<string> {
+const CLONING_KEY = 'github.cloning'
+const TEMP_RE = /^\.alraune-clone-[0-9a-f]{12}$/
+
+function noteClone(path: string, running: boolean): void {
+  const rest = getRepo().getSetting<string[]>(CLONING_KEY, []).filter((p) => p !== path)
+  getRepo().setSetting(CLONING_KEY, running ? [...rest, path] : rest)
+}
+
+/** At the start: remove what clones left behind that were running when the app quit. */
+export function sweepClones(): void {
+  for (const path of getRepo().getSetting<string[]>(CLONING_KEY, [])) {
+    // Drive not connected right now: try again at the next start
+    if (!existsSync(dirname(path))) continue
+    try {
+      if (TEMP_RE.test(basename(path))) rmSync(path, { recursive: true, force: true })
+      noteClone(path, false)
+    } catch (err) {
+      console.warn('[github] Unfinished clone:', err)
+    }
+  }
+}
+
+/** Like runCmd, but when it ends early everything it started ends with it: gh leaves the work to git. */
+function runClone(args: string[], cwd: string, signal?: AbortSignal): Promise<GitResult> {
+  return new Promise((resolve) => {
+    const win = process.platform === 'win32'
+    const child = spawn(gh(), args, { cwd, detached: !win, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, ...GH_ENV, GIT_TERMINAL_PROMPT: '0', PATH: childPathEnv() } })
+    let err = ''
+    child.stderr.on('data', (d: Buffer) => {
+      if (err.length < 8000) err += d.toString()
+    })
+    const stop = (): void => {
+      try {
+        if (child.pid && win) execFile('taskkill', ['/pid', String(child.pid), '/t', '/f'], () => undefined)
+        else if (child.pid) process.kill(-child.pid, 'SIGKILL')
+      } catch {
+        /* already ended */
+      }
+    }
+    const timer = setTimeout(stop, CLONE_TIMEOUT_MS)
+    signal?.addEventListener('abort', stop)
+    process.once('exit', stop)
+    const end = (code: number, problem = ''): void => {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', stop)
+      process.off('exit', stop)
+      resolve({ ok: code === 0, code, out: '', err: err.trim() || problem })
+    }
+    child.on('error', (e) => end(1, e.message))
+    child.on('close', (code) => end(code ?? 1))
+  })
+}
+
+/**
+ * Clones into <parentDir>/<name>. Aborts if the target folder already exists (nothing is overwritten).
+ * The folder gets its name only when everything is there, so an interrupted clone never looks like a finished one.
+ */
+export async function cloneRepo(nameWithOwner: string, parentDir: string, signal?: AbortSignal): Promise<string> {
   if (!validRepoName(nameWithOwner)) throw new Error(t('Invalid repo name (expected: owner/name)'))
   if (!parentDir || !isAbsolute(parentDir)) throw new Error(t('The target folder must be an absolute path'))
   if (!existsSync(parentDir)) mkdirSync(parentDir, { recursive: true })
   if (!statSync(parentDir).isDirectory()) throw new Error(t('The target folder is not a folder'))
   const dest = join(parentDir, nameWithOwner.split('/')[1])
-  if (existsSync(dest)) throw new Error(t('“{path}” already exists – choose another target folder or open the existing repo as a project.', { path: dest }))
-  const r = await runCmd(gh(), ['repo', 'clone', nameWithOwner, dest, '--', '--quiet'], { cwd: parentDir, env: { ...GH_ENV, GIT_TERMINAL_PROMPT: '0' }, timeoutMs: CLONE_TIMEOUT_MS })
-  if (!r.ok || !existsSync(join(dest, '.git'))) {
-    // Remove the half-created folder again – it did not exist before (checked above), so nothing foreign is lost
-    rmSync(dest, { recursive: true, force: true })
-    throw r.ok ? new Error(t('Clone failed: no repo in the target folder')) : ghError(t('Clone failed'), r)
+  const assertFree = (): void => {
+    if (lstatSync(dest, { throwIfNoEntry: false })) throw new Error(t('“{path}” already exists – choose another target folder or open the existing repo as a project.', { path: dest }))
   }
-  return dest
+  assertFree()
+  const temp = join(parentDir, `.alraune-clone-${randomUUID().replace(/-/g, '').slice(0, 12)}`)
+  noteClone(temp, true)
+  try {
+    const r = await runClone(['repo', 'clone', nameWithOwner, temp, '--', '--quiet'], parentDir, signal)
+    signal?.throwIfAborted()
+    if (!r.ok) throw ghError(t('Clone failed'), r)
+    if (!existsSync(join(temp, '.git'))) throw new Error(t('Clone failed: no repo in the target folder'))
+    assertFree()
+    renameSync(temp, dest)
+    return dest
+  } finally {
+    rmSync(temp, { recursive: true, force: true, maxRetries: 3 })
+    // Drive gone in the middle: stays noted for sweepClones
+    if (existsSync(parentDir)) noteClone(temp, false)
+  }
 }
 
 /** Clone and immediately create it as a local project (name = repo name). */

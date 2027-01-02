@@ -1,4 +1,4 @@
-// Create projects from the phone app: browse folders of this computer, make a new folder, turn a folder into a project.
+// Create projects from the phone app and the user's other computers: browse folders of this computer, make a new folder, turn a folder into a project.
 // Only names of folders leave the computer, and only below the home folder, external drives and the places where projects
 // already lie. Everything is resolved via realpath, so links cannot lead out of there.
 import { lstat, mkdir, readdir, realpath, stat } from 'node:fs/promises'
@@ -22,6 +22,14 @@ export interface FolderDeps {
   /** Default folder for projects chosen on this computer: may be browsed even outside the home folder. */
   projectsDir?: () => string | null
   timeoutMs?: number
+}
+
+export interface NewProjectFolder {
+  path: string
+  name: string
+  id?: string
+  color?: string
+  signal?: AbortSignal
 }
 
 const MAX_FOLDERS = 500
@@ -165,13 +173,17 @@ export function createFolderTools(deps: FolderDeps) {
     return (await real(dir)) ?? dir
   }
 
-  async function add(input: { path: string; name: string }): Promise<Project> {
-    const s = await scope()
-    const path = await check(s, input.path)
+  async function add(input: NewProjectFolder): Promise<Project> {
+    // Only the looking can hang; whoever was told that it failed must not find a project later on
+    const { s, path } = await limited(
+      scope().then(async (s) => ({ s, path: await check(s, input.path) })),
+      ms
+    )
+    input.signal?.throwIfAborted()
     if (tooWide(s, path)) throw new Error(t('Choose a folder inside it, not the whole “{name}”.', { name: basename(path) }))
-    const own = s.projects.get(path)
+    const own = s.projects.get(path) ?? localProjects().find((p) => p.path === path)
     if (own) throw new Error(own.archived ? t('This folder already belongs to the archived project “{name}”. Restore it on the computer.', { name: own.name }) : t('This folder is already the project “{name}”.', { name: own.name }))
-    const p = repo.createProject({ name: input.name.trim() || basename(path), path })
+    const p = repo.createProject({ id: input.id, name: input.name.trim() || basename(path), path, color: input.color })
     repo.addEvent('project.created', { name: p.name, path: p.path }, p.id)
     return p
   }
@@ -179,6 +191,8 @@ export function createFolderTools(deps: FolderDeps) {
   return {
     list: (path: string | null) => limited(list(path), ms),
     make: (parent: string, name: string) => limited(make(parent, name), ms),
-    add: (input: { path: string; name: string }) => limited(add(input), ms)
+    add,
+    /** Real path of a folder something may be put into, e.g. a clone */
+    check: (path: string) => limited(scope().then((s) => check(s, path)), ms)
   }
 }

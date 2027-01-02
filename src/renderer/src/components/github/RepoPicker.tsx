@@ -10,26 +10,45 @@ import { IconButton, Spinner } from '../ui'
 import { PRODUCT_NAME } from '@shared/brand'
 import { t } from '@shared/i18n'
 
+/** Another computer whose gh sign-in is used; left out = this one */
+type RepoDevice = { id: string; name: string }
+
 /** Hint when gh is missing or not signed in; otherwise null. Leitstand never signs in by itself. */
-export function GithubStatusHint() {
-  const st = useApi('github.status', [])
+export function GithubStatusHint({ device }: { device?: RepoDevice }) {
+  const st = useApi('github.status', device ? [device.id] : [])
   if (st.loading && !st.data) return <div className="flex items-center gap-2 text-[13px] text-muted"><Spinner /> {t('Checking GitHub CLI …')}</div>
+  if (st.error) return <div role="alert" className="text-[13px] text-danger">{st.error}</div>
   if (!st.data || (st.data.installed && st.data.loggedIn)) return null
   return (
     <div className="flex flex-col gap-1 rounded-xl border border-line2 bg-raised px-3.5 py-3 text-[13px]">
-      <b className="font-medium">{st.data.installed ? t('GitHub CLI not signed in') : t('GitHub CLI missing')}</b>
-      <span className="text-text2">{st.data.hint}</span>
+      <b className="font-medium">
+        {device
+          ? st.data.installed
+            ? t('Not signed in to GitHub on {device}', { device: device.name })
+            : t('The GitHub CLI is missing on {device}', { device: device.name })
+          : st.data.installed
+            ? t('GitHub CLI not signed in')
+            : t('GitHub CLI missing')}
+      </b>
+      <span className="text-text2">
+        {!device
+          ? st.data.hint
+          : st.data.installed
+            ? t('Run “gh auth login” in the terminal there.')
+            : t('Install it there (e.g. “brew install gh”), then run “gh auth login” in the terminal there.')}
+      </span>
       <span className="text-muted">{t('Then click “Reload” here – {product} only uses your existing sign-in.', { product: PRODUCT_NAME })}</span>
     </div>
   )
 }
 
-export function RepoPicker({ selected, onSelect, maxHeight = 300 }: { selected: string | null; onSelect: (r: GithubRepo) => void; maxHeight?: number }) {
-  const status = useApi('github.status', [])
+export function RepoPicker({ selected, onSelect, maxHeight = 300, device }: { selected: string | null; onSelect: (r: GithubRepo) => void; maxHeight?: number; device?: RepoDevice }) {
+  const at = device ? [device.id] as const : [] as const
+  const status = useApi('github.status', [...at])
   const ready = !!status.data?.installed && !!status.data?.loggedIn
-  const owners = useApi('github.owners', ready ? [] : null)
+  const owners = useApi('github.owners', ready ? [...at] : null)
   const [owner, setOwner] = useState('')
-  const repos = useApi('github.repos', ready ? [owner || null] : null)
+  const repos = useApi('github.repos', ready ? [owner || null, ...at] : null)
   const [q, setQ] = useState('')
   const list = useMemo(() => {
     const terms = q.toLowerCase().split(/\s+/).filter(Boolean)
@@ -39,7 +58,7 @@ export function RepoPicker({ selected, onSelect, maxHeight = 300 }: { selected: 
   if (!ready)
     return (
       <div className="flex flex-col gap-2">
-        <GithubStatusHint />
+        <GithubStatusHint key={String(status.loading)} device={device} />
         {!status.loading && (
           <button className="self-start text-[13px] text-muted underline hover:text-ink" onClick={() => status.reload()}>
             {t('Reload')}

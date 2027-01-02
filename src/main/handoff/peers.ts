@@ -5,19 +5,20 @@ import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { basename, isAbsolute } from 'node:path'
 import type { AttachmentImport } from '@shared/api/ui'
-import type { ScheduleDevice, ScheduleDeviceState, ScheduleHost } from '@shared/api/hub'
+import { SCHEDULE_HERE, type ScheduleDevice, type ScheduleDeviceState, type ScheduleHost } from '@shared/api/hub'
 import { peerInboxDevice, peerInboxId, type PeerChat, type PeerProject } from '@shared/api/peers'
 import { splitAttachments } from '@shared/attachments'
 import { PRODUCT_NAME } from '@shared/brand'
 import { t } from '@shared/i18n'
 import type { ThreadDetail } from '@shared/ipc'
 import { INBOX_PROJECT_ID, type Device, type Message, type PeerDevice, type Project, type Thread, type UiEvent } from '@shared/types'
+import type { ProjectDevice, ProjectSetUp } from '@shared/api/project-tools'
 import { NOT_THERE } from '../ipc/handle'
 import { fetchLock } from './transfer'
 import { isListedHere, runsThere, type LocalProject, type PeerPin, type PeerPins } from './peer-pins'
 import { PEER_VIEWS, peerView } from './peer-artifacts'
 import type { ScheduleCache } from './peer-schedules'
-import { ARTIFACT_PREVIEW_PREFIX, ATTACHMENT_CHUNK_BYTES, type EventsResponse, type PeerChannel } from './remote'
+import { ARTIFACT_PREVIEW_PREFIX, ATTACHMENT_CHUNK_BYTES, type EventsResponse, type PeerChannel, type RemoteStatus } from './remote'
 
 export interface PeerDeps {
   /** This computer's own state decides who a project belongs to: active here = here, handed off = there. */
@@ -27,6 +28,8 @@ export interface PeerDeps {
   pins: PeerPins
   /** Last known scheduled tasks of the other computers */
   schedules: ScheduleCache
+  /** The user's other computers the app has been seen on, also while they are off */
+  computers?: () => PeerDevice[]
   /** The project has a row of its own here by now: pin that one */
   pinOwn: (id: string) => void
   /** Only to the windows: these events must not reach the phone, sync or listeners of this computer */
@@ -36,6 +39,7 @@ export interface PeerDeps {
   retryMs?: number
   offMs?: number
   graceMs?: number
+  lostMs?: number
 }
 
 /** Answered by the other computer when the project, chat or file belongs to it */
@@ -133,6 +137,11 @@ interface Session {
   icons: Record<string, string>
   /** null = not loaded yet, false = version over there doesn't know the call */
   schedules: ScheduleHost | false | null
+  /** Projects can be created there from here; null and false as above */
+  newProjects: boolean | null
+  /** Number of the last request for the projects, and of the one the list is from */
+  asked: number
+  loaded: number
   /** Failed attempts in a row */
   failed: number
   /** Control by other computers is turned off over there */
@@ -152,6 +161,8 @@ interface Owner {
 
 export type ScheduleChannel = Extract<PeerChannel, `hub.schedules.${string}`>
 
+export type ProjectChannel = Extract<PeerChannel, 'projects.folders' | 'projects.makeFolder' | 'projects.setUp' | 'projects.settle' | `github.${string}`>
+
 export interface PeerHub {
   /** Current device list: connects to new computers and lets go of those that are gone */
   sync(devices: Device[]): void
@@ -166,6 +177,14 @@ export interface PeerHub {
   schedule<T>(deviceId: string, channel: ScheduleChannel, args: unknown[]): Promise<T>
   /** Ask that computer for its tasks again; false = no answer, what is known here may be outdated */
   reloadSchedules(deviceId: string): Promise<boolean>
+  /** Where a new project can be created, unreachable computers included */
+  projectDevices(): ProjectDevice[]
+  /** Ask that computer something for a new project there */
+  ask<T>(deviceId: string, channel: ProjectChannel, args: unknown[]): Promise<T>
+  /** Create a project there; it is in projects() afterwards. null = the connection broke off, nobody knows how it ended. */
+  createProject(deviceId: string, input: ProjectSetUp): Promise<Project | null>
+  /** After that: stop it if it is still running, and say whether the project exists */
+  settleProject(deviceId: string, id: string): Promise<Project | null>
   /** Forget the last known tasks of all computers that aren't among these */
   keepSchedulesOf(deviceIds: string[]): void
   /** Address and name of the computer a project runs on, null = not on another one */
@@ -201,6 +220,7 @@ export function createPeerHub(deps: PeerDeps): PeerHub {
   const retryMs = deps.retryMs ?? 5000
   const offMs = deps.offMs ?? 60_000
   const graceMs = deps.graceMs ?? 90_000
+  const lostMs = deps.lostMs ?? 30_000
   const sessions = new Map<string, Session>()
   /** Threads, messages, decisions, artifacts … seen from there */
   const ids = new Map<string, Owner>()
@@ -343,9 +363,9 @@ export function createPeerHub(deps: PeerDeps): PeerHub {
     return out as T
   }
 
-  async function call<T>(s: Session, channel: PeerChannel, args: unknown[] = []): Promise<T> {
+  async function call<T>(s: Session, channel: PeerChannel, args: unknown[] = [], timeoutMs = LONG_CALLS.has(channel) ? LONG_CALL_MS : CALL_MS): Promise<T> {
     try {
-      return (await json<{ result: T }>(s, '/leitstand/remote/call', { channel, args }, LONG_CALLS.has(channel) ? LONG_CALL_MS : CALL_MS)).result
+      return (await json<{ result: T }>(s, '/leitstand/remote/call', { channel, args }, timeoutMs)).result
     } catch (err) {
       // Version over there doesn't know this call from another computer yet
       if (err instanceof PeerCallError && err.status === 403) throw new PeerCallError(403, tooOld(s.device.name))
@@ -354,7 +374,11 @@ export function createPeerHub(deps: PeerDeps): PeerHub {
   }
 
   async function loadProjects(s: Session): Promise<void> {
+    const turn = ++s.asked
     const [list, icons] = await Promise.all([call<Project[]>(s, 'projects.list'), call<Record<string, string>>(s, 'projects.icons').catch(() => null)])
+    // Overtaken by a newer request: the older answer may not know a project that was just created
+    if (turn < s.loaded) return
+    s.loaded = turn
     // Archived, or itself only a locked copy of a project that runs elsewhere
     s.projects = list.filter((p) => !p.archived && !p.lockedByDevice)
     s.icons = icons ?? s.icons
@@ -419,9 +443,29 @@ export function createPeerHub(deps: PeerDeps): PeerHub {
     }
   }
 
-  const scheduleState = (s: Session): ScheduleDeviceState => (s.off ? 'off' : s.schedules === false ? 'outdated' : s.failed > 1 || !s.schedules ? 'offline' : 'ready')
+  async function loadStatus(s: Session): Promise<void> {
+    try {
+      s.newProjects = !!(await call<RemoteStatus>(s, 'remote.status')).newProjects
+    } catch {
+      later(s, 'status', Math.max(retryMs, 100))
+    }
+  }
 
-  const LOAD = { projects: loadProjects, chats: loadChats, schedules: loadSchedules }
+  /** has: what the version there offers, false = too old, null = not known yet */
+  const stateOf = (s: Session, has: unknown): ScheduleDeviceState => (s.off ? 'off' : has === false ? 'outdated' : s.failed > 1 || !has ? 'offline' : 'ready')
+  const scheduleState = (s: Session): ScheduleDeviceState => stateOf(s, s.schedules)
+
+  /** A computer that can be worked with right now, otherwise the reason */
+  function ready(deviceId: string, state: (s: Session) => ScheduleDeviceState): Session {
+    const s = sessions.get(deviceId)
+    const now = s && state(s)
+    if (!s || now === 'offline') throw unreachable(nameOf(deviceId))
+    if (now === 'outdated') throw new Error(tooOld(s.device.name))
+    return s
+  }
+  const forProjects = (deviceId: string): Session => ready(deviceId, (s) => stateOf(s, s.newProjects))
+
+  const LOAD = { projects: loadProjects, chats: loadChats, schedules: loadSchedules, status: loadStatus }
   /** Reload shortly after an event, many events at once only one time */
   function later(s: Session, what: keyof typeof LOAD, ms: number): void {
     if (s.timers.has(what) || s.closed) return
@@ -489,10 +533,11 @@ export function createPeerHub(deps: PeerDeps): PeerHub {
 
   /** Tell the windows when the scheduled tasks over there can be changed again or no longer */
   function reachable(s: Session, failed: number, off: boolean): void {
-    const before = scheduleState(s)
+    const both = (): string => `${scheduleState(s)} ${stateOf(s, s.newProjects)}`
+    const before = both()
     s.failed = failed
     s.off = off
-    if (scheduleState(s) !== before) deps.emit({ type: 'peers.updated' })
+    if (both() !== before) deps.emit({ type: 'peers.updated' })
   }
 
   async function run(s: Session): Promise<void> {
@@ -501,11 +546,12 @@ export function createPeerHub(deps: PeerDeps): PeerHub {
     while (!s.closed) {
       try {
         // Without a position the answer is a reset with the current one: old events don't matter
-        const q = seq === null ? `after=${Number.MAX_SAFE_INTEGER}` : `after=${seq}&boot=${boot}&wait=20`
+        // After a failure without waiting: the computer counts as reachable again right away, not only with the next event
+        const q = seq === null ? `after=${Number.MAX_SAFE_INTEGER}` : `after=${seq}&boot=${boot}&wait=${s.failed ? 0 : 20}`
         const r: EventsResponse = await json(s, `/leitstand/remote/events?${q}`, undefined, 40_000)
         if (s.closed) return
         if (r.reset || seq === null) {
-          await Promise.all([loadProjects(s), loadChats(s), loadSchedules(s)])
+          await Promise.all([loadProjects(s), loadChats(s), loadSchedules(s), loadStatus(s)])
           if (s.closed) return
           resync(s)
         } else for (const e of r.events) onEvent(s, e)
@@ -630,7 +676,7 @@ export function createPeerHub(deps: PeerDeps): PeerHub {
         }
         if (s && s.url === url && s.device.name === d.name) continue
         if (s) end(s)
-        const fresh: Session = { device: { id: d.id, name: d.name }, url, projects: s?.projects ?? [], chats: s?.chats ?? [], icons: s?.icons ?? {}, schedules: s?.schedules ?? null, failed: 0, off: false, lastOk: Date.now(), closed: false, abort: new AbortController(), wake: () => undefined, timers: new Map() }
+        const fresh: Session = { device: { id: d.id, name: d.name }, url, projects: s?.projects ?? [], chats: s?.chats ?? [], icons: s?.icons ?? {}, schedules: s?.schedules ?? null, newProjects: s?.newProjects ?? null, asked: 0, loaded: 0, failed: 0, off: false, lastOk: Date.now(), closed: false, abort: new AbortController(), wake: () => undefined, timers: new Map() }
         sessions.set(d.id, fresh)
         void run(fresh)
       }
@@ -672,9 +718,7 @@ export function createPeerHub(deps: PeerDeps): PeerHub {
       return shown.sort((a, b) => a.name.localeCompare(b.name))
     },
     async schedule(deviceId, channel, args) {
-      const s = sessions.get(deviceId)
-      if (!s || scheduleState(s) === 'offline') throw unreachable(nameOf(deviceId))
-      if (s.schedules === false) throw new Error(tooOld(s.device.name))
+      const s = ready(deviceId, scheduleState)
       const r = await call(s, channel, args)
       await loadSchedules(s)
       deps.emit({ type: 'peers.updated' })
@@ -684,6 +728,41 @@ export function createPeerHub(deps: PeerDeps): PeerHub {
       const s = sessions.get(deviceId)
       return s ? loadSchedules(s) : false
     },
+    projectDevices() {
+      const known = new Map([...deps.schedules.all().map((x) => x.device), ...(deps.computers?.() ?? [])].map((d) => [d.id, d.name]))
+      const out: ProjectDevice[] = [...sessions.values()].map((s) => ({ id: s.device.id, name: s.device.name, state: stateOf(s, s.newProjects) })).filter((d) => d.state !== 'offline' || known.has(d.id))
+      for (const [id, name] of known) if (!sessions.has(id)) out.push({ id, name, state: 'offline' })
+      return out.sort((a, b) => a.name.localeCompare(b.name))
+    },
+    ask: async (deviceId, channel, args) => call(forProjects(deviceId), channel, args),
+    async createProject(deviceId, input) {
+      forProjects(deviceId)
+      let begun = false
+      for (let answered = Date.now(); ; ) {
+        // Looked up again every time: after a short absence the connection may be a new one
+        const s = sessions.get(deviceId)
+        try {
+          if (!s) throw unreachable(nameOf(deviceId))
+          const p = await call<Project | null>(s, 'projects.setUp', [input], 30_000)
+          answered = Date.now()
+          begun = true
+          if (!p) continue
+          await loadProjects(s).catch(() => undefined)
+          if (!s.projects.some((x) => x.id === p.id)) s.projects = [p, ...s.projects]
+          remember(known, p.id, s.device)
+          deps.emit({ type: 'peers.updated' })
+          return p
+        } catch (err) {
+          // A clear answer from there; everything else is a connection that may come back. Once it may have begun, so is being
+          // turned away (Tailscale over there has no answer for a moment): the work goes on there.
+          if (err instanceof PeerCallError && !(begun && (err.status === 403 || err.status === 404))) throw err
+          begun = true
+          if (Date.now() - answered >= lostMs) return null
+          await new Promise((r) => setTimeout(r, Math.min(retryMs, 2000)))
+        }
+      }
+    },
+    settleProject: async (deviceId, id) => call(forProjects(deviceId), 'projects.settle', [id], 20_000),
     keepSchedulesOf: (deviceIds) => deps.schedules.keep(deviceIds),
     whereIs(projectId) {
       const hit = projectsBy().get(projectId)
@@ -712,4 +791,11 @@ let current: PeerHub | null = null
 export const setPeers = (hub: PeerHub | null): void => void (current = hub)
 /** Connections to the other computers; null before the start and in tests */
 export const peers = (): PeerHub | null => current
+
+/** A question for a new project: answered by the computer it is meant for. Without a device ID, always so for calls from outside, by this one. */
+export async function onDevice<T>(deviceId: string | undefined, channel: ProjectChannel, args: unknown[], here: () => T | Promise<T>): Promise<T> {
+  if (!deviceId || deviceId === SCHEDULE_HERE) return here()
+  if (!current) throw new Error(t('Unknown device', undefined, 'handoff'))
+  return current.ask<T>(deviceId, channel, args)
+}
 

@@ -13,6 +13,7 @@ import { cx, relTime } from '../lib/format'
 import { useStore } from '../lib/store'
 import { toast } from '../lib/toast'
 import { confirmDialog, Select, TimeSelect } from '../components/controls'
+import { deviceOptions, locked } from '../components/deviceState'
 import { PRODUCT_NAME } from '@shared/brand'
 import { localeTag, t } from '@shared/i18n'
 
@@ -42,14 +43,6 @@ function when(iso: string | null, timeZone: string): string {
 }
 
 const MY_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone
-
-/** Why the tasks of a computer can't be changed right now; null = they can */
-function locked(d: ScheduleDevice): string | null {
-  if (d.state === 'offline') return t('{device} isn’t reachable right now', { device: d.name })
-  if (d.state === 'outdated') return t('{product} on {device} is too old for this. Please update it there.', { product: PRODUCT_NAME, device: d.name })
-  if (d.state === 'off') return t('Control by other computers is turned off on {device}.', { device: d.name })
-  return null
-}
 
 const hasProject = (d: ScheduleDevice | undefined, projectId: string): boolean => !!d?.projects.some((p) => p.id === projectId)
 
@@ -133,13 +126,7 @@ function ScheduleDialog({ edited, devices, onClose, onSaved }: { edited: Edited;
                 label={t('Device')}
                 value={deviceId}
                 onChange={setDeviceId}
-                options={devices.map((d) => ({
-                  value: d.id,
-                  label: d.name,
-                  icon: <StateDot device={d} />,
-                  description: locked(d) ?? (d.id === SCHEDULE_HERE ? t('This computer') : t('Online')),
-                  disabled: d.id === edited.deviceId ? undefined : (locked(d) ?? undefined)
-                }))}
+                options={deviceOptions(devices, edited.deviceId)}
               />
             </Field>
           )}
@@ -227,10 +214,6 @@ function ScheduleDialog({ edited, devices, onClose, onSaved }: { edited: Edited;
       </div>
     </Modal>
   )
-}
-
-function StateDot({ device }: { device: ScheduleDevice }) {
-  return <span className="h-[7px] w-[7px] rounded-full" style={{ background: device.state === 'ready' ? 'var(--c-ok)' : device.state === 'offline' ? 'var(--c-line3)' : 'var(--c-warn)' }} />
 }
 
 /** Empty template for a new task: the open project on its computer, otherwise the first one here. */

@@ -4,16 +4,19 @@ import { BrowserWindow, clipboard, dialog, type OpenDialogOptions } from 'electr
 import type { ArtifactLookup } from '@shared/api/project-tools'
 import { emitUi } from '../bus'
 import { getCtx, getRepo } from '../context'
-import { defaultCloneDir } from '../github/service'
+import { cloneRepo, defaultCloneDir } from '../github/service'
+import { onDevice, peers, type PeerHub } from '../handoff/peers'
 import { applyBinaryOverrides, binaryStates, isHarnessId, setCustomBinary } from '../harness/binaries'
 import { LOGIN_COMMANDS } from '../harness/login'
 import { openTerminal } from '../harness/open-terminal'
 import { refreshHarnesses } from '../harness/registry'
 import { HARNESS_LABELS } from '@shared/types'
+import { SCHEDULE_HERE } from '@shared/api/hub'
 import { handle } from '../ipc/handle'
 import { chosenProjectsDir, projectsDirSetting, setProjectsDir } from './default-dir'
 import { syncProject } from './folder-sync'
 import { createFolderTools } from './folders'
+import { createSetUps } from './set-up'
 import { moveTargets, moveThread } from './move-thread'
 import { addPin, listPins, removePin } from './pins'
 import { getNotifyPrefs, setNotifyPrefs } from './notify-prefs'
@@ -48,15 +51,26 @@ export function registerProjectToolsIpc(): void {
   handle('projects.notify.set', (projectId, patch) => setNotifyPrefs(projectId, patch))
   handle('projects.defaultDir', () => projectsDirSetting(getRepo()))
   handle('projects.setDefaultDir', (path) => setProjectsDir(getRepo(), getCtx().dataDir, path))
-  // New project from the phone app (handoff/remote.ts)
+  // New project from the phone app or another computer (handoff/remote.ts), and from here on another computer
   const folders = createFolderTools({ repo: getRepo(), dataDir: getCtx().dataDir, start: defaultCloneDir, projectsDir: () => chosenProjectsDir(getRepo()) })
-  handle('projects.folders', (path) => folders.list(path))
-  handle('projects.makeFolder', (parent, name) => folders.make(parent, name))
+  handle('projects.folders', (path, deviceId) => onDevice(deviceId, 'projects.folders', [path], () => folders.list(path)))
+  handle('projects.makeFolder', (parent, name, deviceId) => onDevice(deviceId, 'projects.makeFolder', [parent, name], () => folders.make(parent, name)))
   handle('projects.addFolder', async (input) => {
     const p = await folders.add(input)
     emitUi({ type: 'projects.changed' })
     return p
   })
+  const setUps = createSetUps({ repo: getRepo(), folders, clone: cloneRepo, changed: () => emitUi({ type: 'projects.changed' }) })
+  handle('projects.setUp', (input) => setUps.setUp(input))
+  handle('projects.settle', (id) => setUps.settle(id))
+  const hub = (): PeerHub => {
+    const h = peers()
+    if (!h) throw new Error(t('Unknown device', undefined, 'handoff'))
+    return h
+  }
+  handle('projects.devices', () => [{ id: SCHEDULE_HERE, name: getRepo().listDevices().find((d) => d.isSelf)?.name || getCtx().deviceName, state: 'ready' }, ...(peers()?.projectDevices() ?? [])])
+  handle('projects.createOn', (deviceId, input) => hub().createProject(deviceId, input))
+  handle('projects.settleOn', (deviceId, id) => hub().settleProject(deviceId, id))
   handle('projects.folderSync', (projectId) => syncProject(projectId))
   handle('projects.updateFolder', async (projectId) => void (await syncProject(projectId, { minGapMs: 0, byUser: true })))
   handle('projects.pins.list', (projectId) => listPins(projectId))
