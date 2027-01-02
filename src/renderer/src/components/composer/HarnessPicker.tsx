@@ -51,6 +51,10 @@ export interface HarnessPickerProps {
   /** An account is fixed: back to following the default account. */
   onDefaultAccount?: () => void
   accountNote?: string
+  /** The accounts are on this other computer: switching works from here, signing in only there */
+  accountDevice?: string
+  /** Why the accounts of that computer can't be read right now */
+  accountError?: string | null
 }
 
 export function HarnessPicker(p: HarnessPickerProps) {
@@ -220,20 +224,21 @@ function PickerBody(p: HarnessPickerProps & { onLogin: (a: HarnessAccountInfo) =
               const hi = harnessInfoFor(info!, a.id)
               const st = harnessState(hi, quotaFor(p.quotas, p.harness, a.id))
               const click = accountClick(a, accountId)
+              const loginThere = click === 'login' && !!p.accountDevice
               const sub = [st === 'connected' ? null : harnessStateLabel(hi, st), accountSub(a)].filter(Boolean).join(' · ')
               return (
                 <button
                   key={a.id}
                   aria-pressed={a.id === accountId}
-                  disabled={!p.onAccount}
+                  disabled={!p.onAccount || loginThere}
                   title={sub || undefined}
                   onClick={() => (click === 'login' ? p.onLogin(a) : click === 'switch' && p.onAccount?.(a.id))}
-                  className={cx('flex items-center gap-2 rounded-lg px-2.5 py-[6px] text-left text-[14px]', p.onAccount && 'hover:bg-hover')}
+                  className={cx('flex items-center gap-2 rounded-lg px-2.5 py-[6px] text-left text-[14px]', p.onAccount && !loginThere && 'hover:bg-hover')}
                 >
                   <HarnessStateDot state={st} />
                   <span className="truncate">{a.label}</span>
                   <span className="min-w-0 flex-1 truncate text-xs text-muted">{sub}</span>
-                  {p.onAccount && click === 'login' && <span className="flex-none text-xs font-medium">{t('Sign in')}</span>}
+                  {p.onAccount && click === 'login' && !loginThere && <span className="flex-none text-xs font-medium">{t('Sign in')}</span>}
                   {a.id === accountId && <Check size={15} className="flex-none" />}
                 </button>
               )
@@ -243,10 +248,14 @@ function PickerBody(p: HarnessPickerProps & { onLogin: (a: HarnessAccountInfo) =
               {t('Back to the default account ({account})', { account: accounts.find((a) => a.isDefault)?.label ?? '' })}
             </button>
           )}
+          {p.accountDevice && accounts.some((a) => a.status === 'not_logged_in') && (
+            <div className="px-2.5 pb-1 text-xs leading-snug text-muted">{t('Sign in to signed-out accounts on {device} itself.', { device: p.accountDevice })}</div>
+          )}
           {p.accountNote && <div className="px-2.5 pb-1 text-xs leading-snug text-muted">{p.accountNote}</div>}
         </>
       )}
-      {!accounts.length && p.onAccount && info?.installed && supportsAccounts(p.harness) && (
+      {p.accountError && <div className="px-2.5 pt-1 pb-1 text-xs leading-snug text-warn">{p.accountError}</div>}
+      {!accounts.length && p.onAccount && !p.accountDevice && info?.installed && supportsAccounts(p.harness) && (
         <>
           <div className="mx-1.5 my-1 h-px bg-line" />
           <div className="px-2.5 pt-1 pb-1 text-xs text-muted">{t('Accounts')}</div>

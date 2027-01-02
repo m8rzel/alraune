@@ -62,6 +62,8 @@ const FORWARD: ReadonlySet<string> = new Set([
   'threads.sessions',
   'accounts.thread',
   'accounts.project',
+  'accounts.setThread',
+  'accounts.setProject',
   'coordinator.effective',
   'coordinator.set',
   'messages.react',
@@ -99,7 +101,7 @@ const QUIET: ReadonlySet<string> = new Set(['chat.prewarm', 'threads.prewarm', '
 const REFUSE = /^(chat|threads|messages|decisions|memory|files|attachments|artifacts|coordinator|accounts|pty|sim|routing\.preview|hub\.(artifacts|design|docs|runtime|workdir|models|connectors\.(forPick|setForPick)|skills\.(forPick|setForPick)|plugins\.(forPick|setForPick)))(\.|$)/
 
 /** Named by the ID of a thread */
-const BY_THREAD = /^(threads\.(?!list$|start$|prewarmNew$)|accounts\.thread$|files\.(ofThread|inText)$)/
+const BY_THREAD = /^(threads\.(?!list$|start$|prewarmNew$)|accounts\.(thread|setThread)$|files\.(ofThread|inText)$)/
 
 /** These name a file by its path instead of an ID */
 const BY_PATH = /^(files\.(info|thumbnail|textHead|fetch|reveal|open|menu|saveTo|copyToProject)|attachments\.(info|preview|open|reveal))$/
@@ -457,6 +459,7 @@ export function createPeerHub(deps: PeerDeps): PeerHub {
   /** After a gap nothing is certain: open views reload */
   function resync(s: Session): void {
     deps.emit({ type: 'peers.updated' })
+    deps.emit({ type: 'harness.updated' })
     for (const p of s.projects) {
       if (!projectThere(p.id, s.device)) continue
       deps.emit({ type: 'project.updated', projectId: p.id })

@@ -35,11 +35,15 @@ import { loginHintFor } from '../src/main/harness/login'
 import { listHarnesses, recheckHarnesses, setAdapterForTests } from '../src/main/harness/registry'
 import type { HarnessAdapter, HarnessEvent, HarnessRunInput } from '../src/main/harness/types'
 import { AsyncQueue } from '../src/main/harness/util'
+import { registerHarnessAccountsIpc } from '../src/main/harness/accounts-ipc'
+import { localHandler } from '../src/main/ipc/handle'
 import { setMcpEndpointResolver } from '../src/main/mcp/endpoint'
 import { listQuotas, restoreLimits, storeSnapshot } from '../src/main/quota/service'
 import { clearHarnessLimit, getHarnessAvailability, harnessLimitedUntil, markHarnessLimited } from '../src/main/routing/availability'
 import { recordRoutingFeedback } from '../src/main/routing/service'
 import { chooseThreadAccount, currentThreadAccount, sendToThread, startThread, waitForThreadIdle } from '../src/main/threads/manager'
+
+vi.mock('electron', () => ({ ipcMain: { handle: () => undefined }, clipboard: { writeText: () => undefined }, app: { isPackaged: false, getPath: () => tmpdir() }, shell: {} }))
 
 const keep = { claude: process.env.CLAUDE_CONFIG_DIR, codex: process.env.CODEX_HOME }
 let home: string
@@ -656,5 +660,30 @@ describe('coordinator', () => {
     expect(accountClick(work, work.id)).toBe('login')
     expect(accountClick(main, work.id)).toBe('switch')
     expect(accountClick(main, 'main')).toBeNull()
+  })
+})
+
+describe('project or chat handed off to another computer', () => {
+  it('refuses a choice in the locked copy instead of saving it without effect', () => {
+    registerHarnessAccountsIpc()
+    const repo = getRepo()
+    const a = addAccount('claude-code', 'Work')
+    const p = project()
+    const t = repo.createThread({ projectId: p.id, title: 'T', harness: 'claude-code' })
+    const setProject = () => localHandler('accounts.setProject')!(p.id, 'claude-code', a.id)
+    const setThread = (id: string) => localHandler('accounts.setThread')!(id, 'claude-code', a.id)
+    repo.db.prepare('UPDATE projects SET locked_by_device = ? WHERE id = ?').run('Mac mini', p.id)
+    expect(setProject).toThrow(/Mac mini/)
+    expect(() => setThread(t.id)).toThrow(/Mac mini/)
+    expect([projectAccounts(p.id), resolveAccount('claude-code', { threadId: t.id }).source]).toEqual([{}, 'default'])
+    // A chat handed off on its own
+    const chat = repo.createThread({ projectId: project().id, title: 'C', harness: 'claude-code' })
+    repo.db.prepare('UPDATE threads SET locked_by_device = ? WHERE id = ?').run('MacBook', chat.id)
+    expect(() => setThread(chat.id)).toThrow(/MacBook/)
+    // Brought back: possible again
+    repo.db.prepare('UPDATE projects SET locked_by_device = NULL WHERE id = ?').run(p.id)
+    setThread(t.id)
+    setProject()
+    expect(projectAccounts(p.id)).toEqual({ 'claude-code': a.id })
   })
 })

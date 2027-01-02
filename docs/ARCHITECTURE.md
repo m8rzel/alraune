@@ -1129,7 +1129,8 @@ device handoff's peer server (own Tailscale IP, port 47821, `x-leitstand: 1`, no
 
 - Every computer shows the projects and chats without a project of the user's other reachable computers and controls them, without a
   handoff. It is the same bridge the phone uses: calls go to `/leitstand/remote/call` over there, live events come by long poll. The
-  other computer checks and answers; nothing is copied, runs stay there. Off over there (`remote.enabled`) → not visible here.
+  other computer checks and answers; nothing is copied, runs stay there. Switching accounts (`accounts.setProject`, `accounts.setThread`) is refused for
+  devices that Tailscale assigns to a tag: they all count as the same login. Off over there (`remote.enabled`) → not visible here.
 - `COMPUTER_CHANNELS` in `remote.ts` are allowed in addition to the phone's `REMOTE_CHANNELS`; `mobile/src/api/contract.ts` doesn't know them.
 - **Who owns a project:** active here = this computer. Not here, or locked here for that device (`lockedByDevice`) = the other one. IDs stay
   the same on both sides; only "No project" exists everywhere under one ID and is called `prj_inbox@<deviceId>` here (`src/shared/api/peers.ts`).
@@ -1140,7 +1141,7 @@ device handoff's peer server (own Tailscale IP, port 47821, `x-leitstand: 1`, no
   Artifacts and videos come through the usual schemes (`leitstand-artifact://`, `leitstand-attachment://media/`), passed on from there.
 - Events from there go only to the windows (`emitToWindows`), not to the phone or sync. `peers.updated` = the lists have changed.
 - In the UI `project.device` marks such a project. `s.projects` stays purely local, `s.peerProjects` has the others. Only over there: harness
-  or account of a running thread, terminal, Finder, simulator, project settings, sharing, editing artifacts, live data of pages.
+  of a running thread, signing in to accounts, terminal, Finder, simulator, project settings, sharing, editing artifacts, live data of pages.
 - "Bring here" (`peers.bringHere`) starts the normal device handoff from the receiving side.
 - **Pinned here** (`peers.pin`, `handoff/peer-pins.ts`, settings `peers.pins` and `peers.pinIcon.<id>`): only on this computer, the other one is not
   told. Name, color, image and device are kept, so the entry stays in place as `device.offline` while the computer is unreachable. A project

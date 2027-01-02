@@ -13,6 +13,9 @@ export default {
   'Fixed for this project: applies to the coordinator and all its threads.': 'Fest für dieses Projekt: gilt für den Koordinator und alle Threads.',
   'Back to the default account ({account})': 'Zurück zum Standard-Account ({account})',
   'Add another account': 'Weiteren Account hinzufügen',
+  'Sign in to signed-out accounts on {device} itself.': 'Abgemeldete Accounts meldest du direkt an {device} an.',
+  'In Tailscale this device belongs to a tag, not to a person. Accounts can then only be switched on the computer itself.':
+    'In Tailscale gehört dieses Gerät zu einem Tag statt zu einer Person. Accounts lassen sich dann nur direkt am Computer wechseln.',
   'Coordinator account: {account}': 'Account des Koordinators: {account}',
   'Account · applies from the next message': 'Account · gilt ab der nächsten Nachricht',
   'Settings → Harnesses shows how to sign the account in.': 'Einstellungen → Harnesses zeigt, wie du den Account anmeldest.',

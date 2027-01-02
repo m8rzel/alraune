@@ -10,7 +10,7 @@ import { HARNESS_IDS, THREAD_STATUS_LABELS, type HarnessId, type MemoryDocKind, 
 import { RUNA_RIGHTS, RUNA_ROLES, RUNA_TONES } from '@shared/api/runa'
 import type { SimInput, SimOrientation } from '@shared/api/simulator'
 import { SIM_STREAM_PREFIX, type PictureSink, type SimulatorRemote } from '../simulator/remote'
-import type { PeerIdentity } from './types'
+import { TAGGED_LOGIN, type PeerIdentity } from './types'
 import type { MediaPart } from '../threads/media'
 import type { ArtifactShareRemote } from './artifact-share'
 import { t } from '@shared/i18n'
@@ -854,6 +854,9 @@ export function createRemoteBridge(deps: RemoteDeps): RemoteBridge {
       const id = clean[0] as string
       return channel === 'remote.artifact.link' ? deps.artifactShare.link(id) : deps.artifactShare.options(id)
     }
+    // All devices with a tag count as "the same login", whoever they belong to. Not 403: to another computer that would mean "too old"
+    if ((channel === 'accounts.setProject' || channel === 'accounts.setThread') && who.loginName === TAGGED_LOGIN)
+      throw new RemoteError(401, t('In Tailscale this device belongs to a tag, not to a person. Accounts can then only be switched on the computer itself.'))
     const fn = deps.handler(channel)
     if (!fn) throw new RemoteError(503, t('{channel} isn’t available on this Mac right now', { channel }))
     // Plugins with hooks, MCP or LSP run commands: turning on only on the Mac with its warning; turning off works

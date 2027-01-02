@@ -58,17 +58,17 @@ export function CoordinatorFooter({ project, disabled }: { project: Project | un
         list={list}
         quotas={levels}
         accountId={pinned}
-        onAccount={project?.device || !pins.data ? undefined : setAccount}
-        onDefaultAccount={pinned && !project?.device ? () => setAccount(null) : undefined}
+        onAccount={!pins.data ? undefined : setAccount}
+        onDefaultAccount={pinned ? () => setAccount(null) : undefined}
         accountNote={
-          project?.device
-            ? t('Can only be switched on {device}', { device: project.device.name })
-            : remoteThreads
-              ? t('Applies to this project’s coordinator. Its threads use the login of their work location.')
-              : pinned
-                ? t('Fixed for this project: applies to the coordinator and all its threads.')
-                : t('Your default account. Another choice applies to the coordinator and all threads of this project.')
+          remoteThreads
+            ? t('Applies to this project’s coordinator. Its threads use the login of their work location.')
+            : pinned
+              ? t('Fixed for this project: applies to the coordinator and all its threads.')
+              : t('Your default account. Another choice applies to the coordinator and all threads of this project.')
         }
+        accountDevice={project?.device?.name}
+        accountError={project?.device ? (pins.error ?? harness.error) : null}
         disabled={disabled || !project}
         note={
           choice.data?.inherited

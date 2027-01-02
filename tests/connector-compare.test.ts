@@ -513,7 +513,20 @@ describe('sign-ins: the one that is there stays', () => {
     await control({ single: true })
     const c = await mail('book')
     queueFor(c.id, MINI, true)
-    await signInForOther(c.id, MINI, { open: async (u) => void (await browser(u), setTimeout(() => signOutConnector(c.id), 5)) }).catch(() => undefined)
+    // With the first request of the check, not after a fixed time: a fast computer would be done before
+    const real = globalThis.fetch
+    let armed = false
+    let signedOut = 0
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+      if (armed && String(init?.body ?? '').includes('grant_type=refresh_token')) (armed = false), signedOut++, signOutConnector(c.id)
+      return real(input, init)
+    })
+    try {
+      await signInForOther(c.id, MINI, { open: async (u) => void (await browser(u), (armed = true)) }).catch(() => undefined)
+    } finally {
+      spy.mockRestore()
+    }
+    expect(signedOut).toBe(1)
     expect(signedIn('book', c.id)).toBe(false)
   })
 

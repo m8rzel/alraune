@@ -204,4 +204,6 @@ export interface PeerIdentity {
   nodeId: string | null
   nodeName: string | null
 }
+/** What Tailscale gives as login for all devices that have a tag: it says nothing about whose they are */
+export const TAGGED_LOGIN = 'tagged-devices'
 export type PeerVerifier = (remoteIp: string) => Promise<PeerIdentity | null>

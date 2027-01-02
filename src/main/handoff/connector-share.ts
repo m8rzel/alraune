@@ -14,7 +14,7 @@ import { isSignIn, packConnector, type ReceiveResult } from '../hub/connector-tr
 import { getConnector, listConnectors } from '../hub/connectors'
 import { openFrom, ownDeviceKey, sealFor } from './pairing'
 import type { TailnetStatus } from './tailscale'
-import type { PeerIdentity } from './types'
+import { TAGGED_LOGIN, type PeerIdentity } from './types'
 
 /** In the answer of /leitstand/hello; missing = the version over there cannot take connectors yet */
 export const CONNECTOR_FEATURE = 'connectors'
@@ -33,7 +33,7 @@ export interface Route {
 export function routeTo(status: TailnetStatus, deviceId: string): Route | null {
   const self = status.self
   // Devices with a tag belong to no person: the same "login" would say nothing there
-  if (status.backendState !== 'Running' || !self?.ipv4 || !self.userId || !status.selfLogin || status.selfLogin === 'tagged-devices') return null
+  if (status.backendState !== 'Running' || !self?.ipv4 || !self.userId || !status.selfLogin || status.selfLogin === TAGGED_LOGIN) return null
   const peer = status.peers.find((p) => p.id === deviceId)
   return peer?.online && peer.ipv4 && peer.userId === self.userId ? { from: self.ipv4, to: peer.ipv4 } : null
 }

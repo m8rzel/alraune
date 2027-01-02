@@ -254,7 +254,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
   const inbox = isLooseChat(s, project.id)
   const back = inbox ? () => s.go('home') : s.closeThread
   const detail = useApi('threads.get', [threadId], (e) => (e.type === 'thread.updated' || e.type === 'checklist.updated' || e.type === 'decision.updated' || e.type === 'message.created') && 'threadId' in e && e.threadId === threadId)
-  // On another computer: its harnesses and levels; changing harness or account, terminal, Finder and moving only over there
+  // On another computer: its harnesses, accounts and levels; changing the harness, terminal, Finder and moving only over there
   const there = project.device
   const harness = useApi('harness.list', there ? [project.id] : [], (e) => e.type === 'harness.updated')
   const quotas = useApi('quota.list', there ? [project.id] : [], (e) => e.type === 'harness.updated')
@@ -475,7 +475,9 @@ export function ThreadView({ threadId }: { threadId: string }) {
   // Limit message: go on with another account of the same harness – only on click, never on its own
   const continueWith = async (h: HarnessId, accountId: string) => {
     stick.current = true
-    if (!(await run('threads.send', threadId, t('Continue where you left off.'), { harness: h, accountId }))) return
+    // The other computer takes the account on its own, not with the message
+    if (there && !(await run('accounts.setThread', threadId, h, accountId))) return
+    if (!(await run('threads.send', threadId, t('Continue where you left off.'), there ? undefined : { harness: h, accountId }))) return
     accounts.reload()
     detail.reload()
   }
@@ -604,7 +606,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
       return (
         <div key={m.id} className="selectable rounded-xl border border-[#F1D2CD] bg-[#FDF6F5] px-3 py-2.5 read-[13px] text-[#A33A31]">
           {content}
-          {m.id === lastLimitId && !there && <LimitAccounts message={m} current={th.harness} harness={harness.data} fixed={accounts.data} onPick={continueWith} />}
+          {m.id === lastLimitId && (!there || th.harness === m.meta.harness) && <LimitAccounts message={m} current={th.harness} harness={harness.data} fixed={accounts.data} onPick={continueWith} />}
         </div>
       )
     // Task or message from the coordinator: as input on the right, marked, with the user's words to expand
@@ -867,8 +869,10 @@ export function ThreadView({ threadId }: { threadId: string }) {
                 list={harnessList}
                 quotas={levels}
                 accountId={accountIds[nextHarness]}
-                onAccount={there || accountFixed || remoteLogin ? undefined : (id) => void run('accounts.setThread', th.id, nextHarness, id).then((ok) => ok && accounts.reload())}
-                accountNote={there ? t('Can only be switched on {device}', { device: there.name }) : remoteLogin ? t('Remote work locations use the login there.') : accountFixed ? t('Fixed for this project. You can change it in the project chat or the project settings.') : undefined}
+                onAccount={!accounts.data || accountFixed || remoteLogin ? undefined : (id) => void run('accounts.setThread', th.id, nextHarness, id).then((ok) => ok && accounts.reload())}
+                accountDevice={there?.name}
+                accountError={there ? (accounts.error ?? harness.error) : null}
+                accountNote={remoteLogin ? t('Remote work locations use the login there.') : accountFixed ? t('Fixed for this project. You can change it in the project chat or the project settings.') : undefined}
                 disabled={!!lockedBy}
                 unavailable={remoteUnavailable}
                 projectId={project.id}

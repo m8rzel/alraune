@@ -8,6 +8,7 @@ import { t } from '@shared/i18n'
 import { emitUi } from '../bus'
 import { getRepo } from '../context'
 import { handle } from '../ipc/handle'
+import { assertProjectUnlocked, assertThreadUnlocked } from '../services/locks'
 import { accountInUse, chooseThreadAccount, currentThreadAccount, prewarmThread } from '../threads/manager'
 import { accountEnv, accountLoginCommand, addAccount, codexCredentialArgs, extraAccounts, projectAccounts, removeAccount, renameAccount, setDefaultAccount, setProjectAccount } from './accounts'
 import { LOGIN_COMMANDS } from './login'
@@ -57,6 +58,8 @@ export function registerHarnessAccountsIpc(): void {
   handle('accounts.project', (projectId) => projectAccounts(projectId))
   handle('accounts.setProject', (projectId, harness, accountId) => {
     if (!getRepo().getProject(projectId)) throw new Error(t('Project not found'))
+    // Saved in the locked copy here, the choice would have no effect
+    assertProjectUnlocked(projectId)
     setProjectAccount(projectId, harness, accountId)
     emitUi({ type: 'project.updated', projectId })
   })
@@ -68,6 +71,10 @@ export function registerHarnessAccountsIpc(): void {
     return out
   })
   handle('accounts.setThread', (threadId, harness, accountId) => {
+    // A handed-off project locks only its own row, a chat without a project the thread's
+    const thread = getRepo().getThread(threadId)
+    if (thread) assertProjectUnlocked(thread.projectId)
+    assertThreadUnlocked(threadId)
     chooseThreadAccount(threadId, harness, accountId)
     void prewarmThread(threadId)
   })

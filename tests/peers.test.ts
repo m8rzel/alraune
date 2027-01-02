@@ -42,7 +42,7 @@ async function until(what: () => unknown, ms = 4000): Promise<void> {
 }
 
 /** The MacBook with its handlers, and a hub as it runs on the Mac mini */
-async function setup(over: Record<string, (...a: unknown[]) => unknown> = {}) {
+async function setup(over: Record<string, (...a: unknown[]) => unknown> = {}, login = 'test@example.com') {
   const root = tempRoot()
   cleanup.push(() => rmSync(root, { recursive: true, force: true }))
   const dev = makeDevice(root, 'macbook')
@@ -78,7 +78,7 @@ async function setup(over: Record<string, (...a: unknown[]) => unknown> = {}) {
       return file ? { body: Buffer.from(file[1]), contentType: file[0], csp: "default-src 'self'" } : null
     }
   })
-  const verifier = async () => ({ loginName: 'test@example.com', nodeId: 'n-mini', nodeName: 'mini' })
+  const verifier = async () => ({ loginName: login, nodeId: 'n-mini', nodeName: 'mini' })
   const server: PeerServer = await startPeerServer({ host: '127.0.0.1', port: 0, repo: dev.repo, dataDir: dev.dataDir, home: dev.home, deviceName: 'MacBook', verifier, remote: bridge })
   cleanup.push(() => server.close(), () => bridge.close())
 
@@ -486,5 +486,83 @@ describe('arguments from other computers (remote.ts)', () => {
       await expect(x.hub.schedule('n-book', 'hub.schedules.delete', ['sch_1'])).rejects.toThrow()
       expect(x.calls.some((c) => c.channel === 'hub.schedules.delete')).toBe(false)
     })
+  })
+})
+
+describe('accounts of the other computer', () => {
+  /** The MacBook with two accounts for Claude Code, as its own handlers would answer */
+  const withAccounts = () => {
+    const pins: Record<string, string> = {}
+    const chosen: Record<string, string> = {}
+    return {
+      pins,
+      chosen,
+      handlers: {
+        'harness.list': () => [{ id: 'claude-code', accounts: [{ id: 'main', status: 'connected' }, { id: 'work', status: 'connected' }, { id: 'old', status: 'not_logged_in' }] }],
+        'accounts.project': () => ({ ...pins }),
+        'accounts.setProject': (_p: unknown, h: unknown, id: unknown) => void (id === null ? delete pins[h as string] : (pins[h as string] = id as string)),
+        'accounts.setThread': (id: unknown, _h: unknown, account: unknown) => void (chosen[id as string] = account as string)
+      }
+    }
+  }
+
+  it('lists them all, switches over there and goes back to the default', async () => {
+    const a = withAccounts()
+    const x = await setup(a.handlers)
+    await x.connect()
+    const [info] = (await x.hub.route('harness.list', ['p-book'])) as { accounts: { id: string }[] }[]
+    expect(info.accounts.map((y) => y.id)).toEqual(['main', 'work', 'old'])
+    await x.hub.route('accounts.setProject', ['p-book', 'claude-code', 'work'])
+    expect(await x.hub.route('accounts.project', ['p-book'])).toEqual({ 'claude-code': 'work' })
+    await x.hub.route('accounts.setProject', ['p-book', 'claude-code', null])
+    expect(a.pins).toEqual({})
+    await x.hub.route('threads.list', ['p-book'])
+    await x.hub.route('accounts.setThread', ['t-book', 'claude-code', 'work'])
+    expect(a.chosen).toEqual({ 't-book': 'work' })
+    // A project of this computer stays here
+    expect(x.hub.route('accounts.setProject', ['p-mine', 'claude-code', 'work'])).toBeNull()
+  })
+
+  it('signing in, adding and the default of that computer stay over there', async () => {
+    const x = await setup({ ...withAccounts().handlers, 'accounts.login': () => undefined, 'accounts.add': () => undefined, 'accounts.setDefault': () => undefined })
+    await x.connect()
+    for (const channel of ['accounts.login', 'accounts.add', 'accounts.setDefault', 'accounts.remove']) {
+      const res = await fetch(`http://127.0.0.1:${x.server.port}/leitstand/remote/call`, { method: 'POST', headers: { 'x-leitstand': '1', 'content-type': 'application/json' }, body: JSON.stringify({ channel, args: ['claude-code', 'old'] }) })
+      expect(res.status).toBe(403)
+    }
+    expect(x.calls.some((c) => /^accounts\.(login|add|setDefault|remove)$/.test(c.channel))).toBe(false)
+  })
+
+  it('unreachable: says so and changes nothing', async () => {
+    const a = withAccounts()
+    const x = await setup(a.handlers)
+    await x.connect()
+    await x.server.close()
+    await expect(x.hub.route('accounts.setProject', ['p-book', 'claude-code', 'work'])).rejects.toThrow('MacBook ist gerade nicht erreichbar')
+    await until(() => (x.hub.sync([{ ...x.device, online: false }]), !x.hub.projects().length))
+    await expect(x.hub.route('accounts.setProject', ['p-book', 'claude-code', 'work'])).rejects.toThrow('MacBook ist gerade nicht erreichbar')
+    expect(a.pins).toEqual({})
+  })
+
+  it('an older version there: says that it has to be updated', async () => {
+    const a = withAccounts()
+    const x = await setup(a.handlers)
+    await x.connect()
+    const real = globalThis.fetch
+    cleanup.push(() => void (globalThis.fetch = real))
+    // It answers calls it doesn't know with 403
+    globalThis.fetch = (async (url: string, init?: RequestInit) => (String(init?.body ?? '').includes('accounts.setProject') ? new Response(JSON.stringify({ error: 'Not allowed' }), { status: 403 }) : real(url, init))) as typeof fetch
+    await expect(x.hub.route('accounts.setProject', ['p-book', 'claude-code', 'work'])).rejects.toThrow(/auf MacBook ist dafür zu alt/)
+    expect(a.pins).toEqual({})
+  })
+
+  it('devices with a Tailscale tag may not switch: the login says nothing about whose they are', async () => {
+    const a = withAccounts()
+    const x = await setup(a.handlers, 'tagged-devices')
+    await x.connect()
+    await x.hub.route('threads.list', ['p-book'])
+    await expect(x.hub.route('accounts.setProject', ['p-book', 'claude-code', 'work'])).rejects.toThrow(/Tag/)
+    await expect(x.hub.route('accounts.setThread', ['t-book', 'claude-code', 'work'])).rejects.toThrow(/Tag/)
+    expect([a.pins, a.chosen]).toEqual([{}, {}])
   })
 })
