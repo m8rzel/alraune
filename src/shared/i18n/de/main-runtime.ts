@@ -332,6 +332,8 @@ export default {
   'Something changed on {device} in the meantime. Nothing was replaced, please try again.': 'Auf {device} hat sich inzwischen etwas geändert. Es wurde nichts ersetzt, bitte versuche es noch einmal.',
   'There are changes on {device} that would be replaced. {source} has an older version that can’t ask about it. Please update {product} there and try again.': 'Auf {device} gibt es Änderungen, die ersetzt würden. {source} hat eine ältere Version, die nicht nachfragen kann. Bitte aktualisiere {product} dort und versuche es noch einmal.',
   'The handoff didn’t work: {error}': 'Der Wechsel hat nicht geklappt: {error}',
+  'Nothing was moved. Only an answer from the card goes on; start the handoff again for that.': 'Es wurde nichts übertragen. Nur eine Antwort der Karte zählt; starte den Wechsel dafür neu.',
+  'Leave here': 'Hier lassen',
   'Nothing was moved. Only “Replace anyway” on the card starts the handoff.': 'Es wurde nichts übertragen. Nur „Trotzdem ersetzen“ auf der Karte startet den Wechsel.',
   'Answer this card in the app.': 'Beantworte diese Karte in der App.',
   'Backup of the replaced files: {path}': 'Sicherung der ersetzten Dateien: {path}',

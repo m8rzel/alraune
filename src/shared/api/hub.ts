@@ -467,6 +467,8 @@ export const SCHEDULE_MIN_INTERVAL_MINUTES = 5
 
 export interface ScheduleInput {
   id?: string
+  /** ID for a new task. Trying again after a lost answer overwrites the first attempt instead of creating a second task. */
+  newId?: string
   projectId: string
   title: string
   frequency: ScheduleFrequency
@@ -486,7 +488,7 @@ export interface ScheduleInput {
   enabled?: boolean
 }
 
-export interface ScheduledTask extends Required<Omit<ScheduleInput, 'id' | 'harness' | 'model' | 'intervalMinutes' | 'targetThreadId'>> {
+export interface ScheduledTask extends Required<Omit<ScheduleInput, 'id' | 'newId' | 'harness' | 'model' | 'intervalMinutes' | 'targetThreadId'>> {
   id: string
   intervalMinutes: number | null
   targetThreadId: string | null
@@ -504,6 +506,34 @@ export interface ScheduledTask extends Required<Omit<ScheduleInput, 'id' | 'harn
   lastError: string | null
   createdAt: string
   updatedAt: string
+}
+
+/** This computer in ScheduleDevice.id and wherever a device is asked for */
+export const SCHEDULE_HERE = 'here'
+
+export interface HostedTask extends ScheduledTask {
+  projectName: string
+  /** The project runs on this other computer right now: the task keeps its own computer and is paused until the project is back or the task moves. */
+  waitsFor: string | null
+}
+
+/** Scheduled tasks of one computer, as it tells the user's other computers */
+export interface ScheduleHost {
+  /** Times of day apply in this time zone */
+  timeZone: string
+  /** Projects that run there, i.e. where a task can run */
+  projects: { id: string; name: string }[]
+  tasks: HostedTask[]
+}
+
+/** ready = can be changed; offline = last known state; outdated = version there doesn't know this yet; off = control by other computers is turned off there */
+export type ScheduleDeviceState = 'ready' | 'offline' | 'outdated' | 'off'
+
+export interface ScheduleDevice extends ScheduleHost {
+  /** SCHEDULE_HERE or the ID of the other computer */
+  id: string
+  name: string
+  state: ScheduleDeviceState
 }
 
 // ---------- Connectors ----------
@@ -1158,10 +1188,17 @@ export interface HubApi {
   'hub.library.importLocal': (input: { pins?: { key: string; type: string; at: string }[]; folders?: Record<string, string> }) => number
 
   'hub.schedules.list': (projectId?: string | null) => ScheduledTask[]
-  'hub.schedules.save': (input: ScheduleInput) => ScheduledTask
-  'hub.schedules.setEnabled': (id: string, enabled: boolean) => ScheduledTask
-  'hub.schedules.runNow': (id: string) => ScheduledTask
-  'hub.schedules.delete': (id: string) => void
+  /** This computer's tasks and projects, also asked for by the other computers */
+  'hub.schedules.host': () => ScheduleHost
+  /** This computer first, then the others with their tasks; unreachable ones with their last known state */
+  'hub.schedules.devices': () => ScheduleDevice[]
+  // deviceId: the computer the task belongs to; left out = this one
+  'hub.schedules.save': (input: ScheduleInput, deviceId?: string) => ScheduledTask
+  'hub.schedules.setEnabled': (id: string, enabled: boolean, deviceId?: string) => ScheduledTask
+  'hub.schedules.runNow': (id: string, deviceId?: string) => ScheduledTask
+  'hub.schedules.delete': (id: string, deviceId?: string) => void
+  /** Save a task and give it to another computer: created there first, removed from the old one last */
+  'hub.schedules.move': (input: ScheduleInput, from: string, to: string) => boolean
 
   'hub.connectors.list': () => ConnectorView[]
   'hub.connectors.save': (input: ConnectorInput) => ConnectorView

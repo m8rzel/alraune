@@ -239,9 +239,10 @@ export interface LeitstandApi extends Phase2Api, BrowserApi, SimulatorApi, Locat
   'remote.setEnabled': (on: boolean) => boolean
   /** opts.threadIds: chats without a project that move along (with a project additionally, "Take everything along"). */
   /** With opts.ask: returns what would be replaced on the target and does nothing until it is confirmed; null = handed off. */
-  'handoff.start': (projectId: string, deviceId: string, opts?: { threadIds?: string[] } & ReplaceOptions) => HandoffChanges | null
+  /** moveSchedules: the project's scheduled tasks change to that computer too; otherwise they stay with this one and pause. */
+  'handoff.start': (projectId: string, deviceId: string, opts?: { threadIds?: string[]; moveSchedules?: boolean } & ReplaceOptions) => HandoffChanges | null
   'handoff.status': (projectId: string) => HandoffStatus
-  'handoff.reclaim': (projectId: string, opts?: ReplaceOptions) => HandoffChanges | null
+  'handoff.reclaim': (projectId: string, opts?: ReplaceOptions & { moveSchedules?: boolean }) => HandoffChanges | null
   /** Bring back chats without a project that have moved to another device. */
   'handoff.reclaimThreads': (threadIds: string[], opts?: ReplaceOptions) => HandoffChanges | null
 }

@@ -324,6 +324,23 @@ describe('Device handoff end-to-end', () => {
     expect(A.repo.getProject(src.projectId)!.lockedByDevice).toBeNull()
   })
 
+  it('an older source still sends its scheduled tasks: accepted, and they stay there', async () => {
+    const root = tempRoot()
+    const A = makeDevice(root, 'MacBook')
+    const B = makeDevice(root, 'Mac-mini')
+    const src = setupSource(A)
+    const bundle = await exportBundle({ repo: A.repo, projectId: src.projectId, dataDir: A.dataDir, home: A.home, deviceName: A.name })
+    const data = { ...bundle.data, tables: { ...bundle.data.tables, hub_schedules: [{ id: 'sch_old', project_id: src.projectId, enabled: 1 }] } }
+    expect(schemaGaps(B.repo, data as typeof bundle.data)).toEqual([])
+    const serverB = await serve(B)
+    const res = await fetch(`${serverB.url}/leitstand/handoff/offer`, {
+      method: 'POST',
+      headers: { 'x-leitstand': '1', 'content-type': 'application/json' },
+      body: JSON.stringify({ transferId: 't1', data, manifest: bundle.manifest })
+    })
+    expect(res.status).toBe(200)
+  })
+
   it('target with an older schema rejects the offer instead of silently discarding fields', async () => {
     const root = tempRoot()
     const A = makeDevice(root, 'MacBook')

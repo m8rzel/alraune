@@ -34,5 +34,5 @@ export interface PeersApi {
   /** Pin or unpin a project of another computer in the sidebar here; nothing changes over there */
   'peers.pin': (projectId: string, pinned: boolean) => void
   /** Continue a project of another computer here (device handoff started from the receiving side) */
-  'peers.bringHere': (projectId: string, opts?: ReplaceOptions) => HandoffChanges | null
+  'peers.bringHere': (projectId: string, opts?: ReplaceOptions & { moveSchedules?: boolean }) => HandoffChanges | null
 }

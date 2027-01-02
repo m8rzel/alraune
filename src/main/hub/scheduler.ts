@@ -2,9 +2,9 @@
 // new thread per run or a message to an existing thread (followup, e.g. "check every 10 minutes …" from a chat).
 // Tick in the main process. Missed runs (app was off) are caught up exactly once on start;
 // a compare-and-set on next_run_at prevents duplicate runs.
-// Schedules only fire on the device where the project is currently running: if it has been handed over to another
-// device (projects.locked_by_device), the schedule rests here (next_run_at = NULL) and is recalculated from now on
-// after fetching it back or importing – the time in between is not caught up.
+// A task belongs to the device it was created for and only runs there (schedule-devices.ts shows and changes those of the
+// other devices). If its project has been handed over to another device (projects.locked_by_device), the task stays here
+// and rests (next_run_at = NULL) until the project is back; the time in between is not caught up.
 import { SCHEDULE_MIN_INTERVAL_MINUTES, type ScheduledTask, type ScheduleInput } from '@shared/api/hub'
 import { HARNESS_IDS, type HarnessId } from '@shared/types'
 import { getRepo } from '../context'
@@ -113,10 +113,18 @@ export function listSchedules(projectId?: string | null): ScheduledTask[] {
   return (rows as Row[]).map(mapTask)
 }
 
+const exists = (id: string): boolean => !!db().prepare('SELECT 1 FROM hub_schedules WHERE id = ?').get(id)
+
 export function saveSchedule(input: ScheduleInput, now = new Date(), createdBy: string | null = null): ScheduledTask {
   validateSchedule(input)
+  if (input.newId !== undefined && !/^sch_[a-z0-9]{12,40}$/i.test(input.newId)) throw new Error(t('Invalid value for {name}', { name: 'newId' }))
+  // Second attempt after a lost answer
+  if (!input.id && input.newId && exists(input.newId)) input = { ...input, id: input.newId }
   const repo = getRepo()
-  if (!repo.getProject(input.projectId)) throw new Error(t('Project not found'))
+  const project = repo.getProject(input.projectId)
+  if (!project) throw new Error(t('Project not found'))
+  // A new task for a project that runs elsewhere would never run
+  if (!input.id && project.lockedByDevice) throw new Error(t('The project is running on {device} right now.', { device: project.lockedByDevice }))
   const targetThreadId = input.mode === 'followup' ? input.targetThreadId! : null
   if (targetThreadId) {
     const th = repo.getThread(targetThreadId)
@@ -141,7 +149,7 @@ export function saveSchedule(input: ScheduleInput, now = new Date(), createdBy: 
     emitUi({ type: 'schedules.updated', projectId: input.projectId })
     return getSchedule(input.id)
   }
-  const id = newId('sch')
+  const id = input.newId ?? newId('sch')
   db()
     .prepare(
       `INSERT INTO hub_schedules (id, project_id, title, frequency, time, weekdays, interval_minutes, mode, target_thread_id, prompt, harness, model, enabled, next_run_at, created_by, created_at, updated_at)
@@ -242,9 +250,11 @@ export async function tickSchedules(now = new Date()): Promise<string[]> {
 
 /** Run immediately, without shifting the regular next occurrence. */
 export async function runScheduleNow(id: string, now = new Date()): Promise<ScheduledTask> {
-  const t = getSchedule(id)
+  const task = getSchedule(id)
+  const elsewhere = getRepo().getProject(task.projectId)?.lockedByDevice
+  if (elsewhere) throw new Error(t('The project is running on {device} right now.', { device: elsewhere }))
   db().prepare('UPDATE hub_schedules SET last_run_at = ? WHERE id = ?').run(now.toISOString(), id)
-  await execute(t, now)
+  await execute(task, now)
   return getSchedule(id)
 }
 

@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { startPeerServer, type PeerServer } from '../src/main/handoff/peer-server'
 import { createPeerPins, type SettingsStore } from '../src/main/handoff/peer-pins'
+import { createScheduleCache } from '../src/main/handoff/peer-schedules'
 import { createPeerHub, type PeerHub } from '../src/main/handoff/peers'
 import { createRemoteBridge, sanitizeArgs, type RemoteBridge, type RemoteStatus } from '../src/main/handoff/remote'
 import { NOT_THERE } from '../src/main/ipc/handle'
@@ -88,6 +89,7 @@ async function setup(over: Record<string, (...a: unknown[]) => unknown> = {}) {
   const store = { getSetting: (k: string, fallback: unknown) => settings.get(k) ?? fallback, setSetting: (k: string, v: unknown) => void settings.set(k, structuredClone(v)), deleteSetting: (k: string) => void settings.delete(k) } as SettingsStore
   const start = (): PeerHub => createPeerHub({
     pins: createPeerPins(store),
+    schedules: createScheduleCache(store),
     pinOwn: (id) => here.projects.set(id, { ...here.projects.get(id)!, pinned: true }),
     localProject: (id) => here.projects.get(id) ?? null,
     localThread: (id) => here.threads.get(id) ?? null,
@@ -419,5 +421,70 @@ describe('arguments from other computers (remote.ts)', () => {
     expect(() => sanitizeArgs('threads.setReminder', ['t1', 'soon'])).toThrow()
     expect(sanitizeArgs('memory.save', ['d1', ''])).toEqual(['d1', ''])
     expect(() => sanitizeArgs('files.info', ['/etc/passwd'])).toThrow()
+  })
+
+  describe('scheduled tasks', () => {
+    const host = (title: string) => ({ timeZone: 'Europe/London', projects: [{ id: 'p-book', name: 'Shop' }], tasks: [{ id: 'sch_1', projectId: 'p-book', title }] })
+
+    it('shows those over there, follows changes and sends changes there', async () => {
+      let title = 'Bericht'
+      const x = await setup({ 'hub.schedules.host': () => host(title), 'hub.schedules.setEnabled': () => ((title = 'Pausiert'), { id: 'sch_1' }) })
+      await x.connect()
+      await until(() => x.hub.schedules()[0]?.state === 'ready')
+      expect(x.hub.schedules()).toMatchObject([{ id: 'n-book', name: 'MacBook', timeZone: 'Europe/London', tasks: [{ title: 'Bericht' }] }])
+      title = 'Neu'
+      x.emit({ type: 'schedules.updated', projectId: 'p-book' })
+      await until(() => x.hub.schedules()[0].tasks[0].title === 'Neu')
+      await x.hub.schedule('n-book', 'hub.schedules.setEnabled', ['sch_1', false])
+      expect(x.calls.some((c) => c.channel === 'hub.schedules.setEnabled' && c.args[1] === false)).toBe(true)
+      // The list is up to date as soon as the change is through
+      expect(x.hub.schedules()[0].tasks[0].title).toBe('Pausiert')
+    })
+
+    it('keeps the last known state over a restart while the computer is off', async () => {
+      const x = await setup({ 'hub.schedules.host': () => host('Bericht') })
+      await x.connect()
+      await until(() => x.hub.schedules()[0]?.state === 'ready')
+      await x.server.close()
+      await until(() => x.hub.schedules()[0].state === 'offline')
+      await expect(x.hub.schedule('n-book', 'hub.schedules.delete', ['sch_1'])).rejects.toThrow('MacBook')
+      x.hub.close()
+      const again = x.start()
+      cleanup.push(() => again.close())
+      expect(again.schedules()).toMatchObject([{ id: 'n-book', name: 'MacBook', state: 'offline', tasks: [{ title: 'Bericht' }] }])
+    })
+
+    it('a computer that left the tailnet goes, an unreachable one stays', async () => {
+      const x = await setup({ 'hub.schedules.host': () => host('Bericht') })
+      await x.connect()
+      await until(() => x.hub.schedules()[0]?.state === 'ready')
+      x.hub.close()
+      const again = x.start()
+      cleanup.push(() => again.close())
+      again.keepSchedulesOf(['n-book', 'n-other'])
+      expect(again.schedules()).toHaveLength(1)
+      again.keepSchedulesOf(['n-other'])
+      expect(again.schedules()).toEqual([])
+    })
+
+    it('an older version there: says update, projects and chats still show', async () => {
+      const x = await setup({ 'hub.schedules.host': () => { throw Object.assign(new Error('Not allowed'), { status: 403 }) } })
+      await x.connect()
+      await until(() => x.hub.schedules()[0]?.state === 'outdated')
+      expect(x.hub.projects().length).toBeGreaterThan(0)
+      await expect(x.hub.schedule('n-book', 'hub.schedules.save', [{}])).rejects.toThrow(/aktualisieren|update/)
+    })
+
+    it('turned off over there: no change possible, last known state stays', async () => {
+      const x = await setup({ 'hub.schedules.host': () => host('Bericht') })
+      await x.connect()
+      await until(() => x.hub.schedules()[0]?.state === 'ready')
+      x.state.on = false
+      x.emit({ type: 'projects.changed' })
+      await until(() => x.hub.schedules()[0].state === 'off')
+      expect(x.hub.schedules()[0].tasks).toHaveLength(1)
+      await expect(x.hub.schedule('n-book', 'hub.schedules.delete', ['sch_1'])).rejects.toThrow()
+      expect(x.calls.some((c) => c.channel === 'hub.schedules.delete')).toBe(false)
+    })
   })
 })

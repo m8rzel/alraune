@@ -16,7 +16,7 @@ const MODE_LABELS: Record<Mode, string> = { html: 'HTML file', file: 'File', lin
 
 export const selectCls = inputCls + ' appearance-none pr-8'
 
-export function ProjectSelect({ projects, value, onChange, label }: { projects: Project[]; value: string; onChange: (id: string) => void; label?: string }) {
+export function ProjectSelect({ projects, value, onChange, label }: { projects: Pick<Project, 'id' | 'name'>[]; value: string; onChange: (id: string) => void; label?: string }) {
   return (
     <Field label={label ?? t('Project')}>
       <Select label={t('Project')} value={value} onChange={onChange} options={projects.map((p) => ({ value: p.id, label: p.name }))} />

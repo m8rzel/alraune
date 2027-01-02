@@ -3,7 +3,7 @@
 import { cpus, freemem, homedir, loadavg, totalmem } from 'node:os'
 import { app } from 'electron'
 import type { HandoffChanges, HandoffStatus } from '@shared/ipc'
-import { INBOX_PROJECT_ID, type Device } from '@shared/types'
+import { INBOX_PROJECT_ID, type Device, type PeerDevice } from '@shared/types'
 import { addUiSink, emitToWindows, emitUi } from '../bus'
 import { localHandler, setPeerRoute } from '../ipc/handle'
 import { getCtx } from '../context'
@@ -14,6 +14,9 @@ import { cancelDecision } from '../services/decisions'
 import { recheckHarnesses } from '../harness/registry'
 import { createPeerPins, isListedHere } from './peer-pins'
 import { createPeerHub, peers, setPeers } from './peers'
+import { createScheduleCache } from './peer-schedules'
+import { moveProjectSchedules } from '../hub/schedule-devices'
+import { SCHEDULE_HERE } from '@shared/api/hub'
 import { startPeerServer, type PeerServer } from './peer-server'
 import { createRemoteBridge, type RemoteBridge, type RemoteStatus } from './remote'
 import { openMedia, phoneMediaPath } from '../threads/media'
@@ -40,7 +43,7 @@ import { setSetupSignIn } from '../hub/connector-setup'
 import { listForComparing, type Offer } from '../hub/connector-match'
 import { assertNoHandoffNote, checkConnector, getConnector, listConnectors } from '../hub/connectors'
 import type { ConnectorBring, ConnectorBrought, ConnectorComparison, ConnectorOffer, ConnectorShareResult, ConnectorView } from '@shared/api/hub'
-import { t } from '@shared/i18n'
+import { t, tn } from '@shared/i18n'
 
 const statuses = new Map<string, HandoffStatus>()
 /** How long the other device may take after a return request until its offer arrives. */
@@ -66,6 +69,20 @@ function setStatus(s: HandoffStatus, role: 'send' | 'receive' = 'send'): void {
 /** Excluded folders: setting `handoff.excludeDirs`, otherwise the default list. */
 function excludeDirs(): string[] {
   return getCtx().repo.getSetting<string[]>('handoff.excludeDirs', DEFAULT_EXCLUDE_DIRS)
+}
+
+/** Adds to what the finished handoff says (e.g. where the backup is) */
+function addToStatus(projectId: string, device: string | null, note: string, role: 'send' | 'receive'): void {
+  setStatus({ projectId, phase: 'done', percent: 100, targetDevice: device, detail: [getHandoffStatus(projectId).detail, note].filter(Boolean).join('. ') }, role)
+}
+
+/** What would stop a handoff right away, before the user is asked anything */
+export async function assertCanStart(projectId: string, deviceId: string): Promise<void> {
+  const project = getCtx().repo.getProject(projectId)
+  if (!project) throw new Error(t('Project not found'))
+  if (active.has(projectId)) throw new Error(t('A device handoff is already running for this project'))
+  if (project.lockedByDevice) throw new Error(t('Project is running on {device} right now. Bring it back first', { device: project.lockedByDevice }))
+  await findTarget(deviceId)
 }
 
 /** The device, reachable and with the app running */
@@ -100,7 +117,7 @@ export function closeOpenQuestions(projectId: string): void {
  */
 export async function startHandoff(projectId: string, deviceId: string, opts: HandoffOptions = {}): Promise<void> {
   if (projectId !== INBOX_PROJECT_ID && opts.threadIds?.length) {
-    const { threadIds, replace } = opts
+    const { threadIds, replace, moveSchedules } = opts
     // One question for both, before the project is gone
     const target = await findTarget(deviceId)
     const deps = { ...getCtx(), home: homedir(), excludeDirs: excludeDirs() }
@@ -110,7 +127,7 @@ export async function startHandoff(projectId: string, deviceId: string, opts: Ha
       if (changes) found.push(changes)
     }
     if (found.some((c) => !c.states.every((s) => replace?.includes(s)))) throw new HandoffChangesError(mergeChanges(found))
-    await startHandoff(projectId, deviceId, { replace })
+    await startHandoff(projectId, deviceId, { replace, moveSchedules })
     await startHandoff(INBOX_PROJECT_ID, deviceId, { threadIds, replace })
     return
   }
@@ -150,6 +167,10 @@ export async function startHandoff(projectId: string, deviceId: string, opts: Ha
     else {
       void discardWarmRuns(`coordinator:${projectId}`)
       for (const t of repo.listThreads(projectId)) void discardWarmRuns(t.id)
+      if (opts.moveSchedules) {
+        const left = await moveProjectSchedules(projectId, SCHEDULE_HERE, deviceId)
+        if (left) addToStatus(projectId, target.name, tn(left, '{count} scheduled task couldn’t move along and is paused here', '{count} scheduled tasks couldn’t move along and are paused here'), 'send')
+      }
     }
   } finally {
     release?.()
@@ -165,16 +186,25 @@ export function getHandoffStatus(projectId: string): HandoffStatus {
   return statuses.get(projectId) ?? { projectId, phase: 'idle', percent: 0, targetDevice: null, detail: null }
 }
 
+interface BringOptions {
+  replace?: string[]
+  /** The project's scheduled tasks change to this computer as well */
+  moveSchedules?: boolean
+}
+
 /** The other device checks first; what would be lost here comes back as the same error as when starting from here. */
-async function askBack(baseUrl: string, projectId: string, opts: { threadIds?: string[]; replace?: string[] }): Promise<void> {
+async function askBack(baseUrl: string, projectId: string, opts: { threadIds?: string[]; replace?: string[] }, from?: PeerDevice, moveSchedules?: boolean): Promise<void> {
+  // An earlier wish must not apply to this attempt; the new one only counts once the other device has agreed
+  followers.delete(projectId)
   await requestReturn(baseUrl, projectId, opts).catch((err: unknown) => {
     if (err instanceof PeerHttpError && err.body.changes) throw new HandoffChangesError(err.body.changes as HandoffChanges)
     throw err
   })
+  if (moveSchedules && from) followers.set(projectId, { id: from.id, name: from.name })
 }
 
 /** Bring a locked project back from the device it is currently running on (same path in reverse). */
-export async function reclaimProject(projectId: string, replace?: string[]): Promise<void> {
+export async function reclaimProject(projectId: string, opts: BringOptions = {}): Promise<void> {
   const { repo } = getCtx()
   const project = repo.getProject(projectId)
   if (!project) throw new Error(t('Project not found'))
@@ -182,16 +212,16 @@ export async function reclaimProject(projectId: string, replace?: string[]): Pro
   await refreshDeviceList()
   const device = repo.listDevices().find((d) => !d.isSelf && d.name === project.lockedByDevice)
   if (!device?.online || !device.tailscaleIp) throw new Error(t("{device} isn’t reachable right now", { device: project.lockedByDevice }))
-  await askBack(peerUrl(device.tailscaleIp, peerPort()), projectId, { replace })
+  await askBack(peerUrl(device.tailscaleIp, peerPort()), projectId, { replace: opts.replace }, { id: device.id, name: device.name }, opts.moveSchedules)
   awaitReturn(projectId, device.name)
 }
 
 /** Continue a project here that belongs to another computer: the same request, only that nothing of it is here yet. */
-export async function bringHere(projectId: string, replace?: string[]): Promise<void> {
-  if (getCtx().repo.getProject(projectId)?.lockedByDevice) return reclaimProject(projectId, replace)
+export async function bringHere(projectId: string, opts: BringOptions = {}): Promise<void> {
+  if (getCtx().repo.getProject(projectId)?.lockedByDevice) return reclaimProject(projectId, opts)
   const there = peers()?.whereIs(projectId)
   if (!there) throw new Error(t('Project not found'))
-  await askBack(there.url, projectId, { replace })
+  await askBack(there.url, projectId, { replace: opts.replace }, there.device, opts.moveSchedules)
   awaitReturn(projectId, there.device.name)
 }
 
@@ -212,6 +242,32 @@ function pinOwn(projectId: string, pinned: boolean): void {
   emitUi({ type: 'projects.changed' })
 }
 
+/** Projects asked for from here whose scheduled tasks change to this computer as well: project → computer they come from */
+const followers = new Map<string, PeerDevice & { retried?: boolean }>()
+
+/** The wish belongs to this one attempt; the other device's single new start after a change here is still part of it */
+function schedulesStay(projectId: string, retry = false): void {
+  const from = followers.get(projectId)
+  if (!from || !retry || from.retried) return void followers.delete(projectId)
+  from.retried = true
+  // The new start may end in a question over there, and then nothing arrives here anymore
+  setTimeout(() => {
+    if (followers.get(projectId) === from && getHandoffStatus(projectId).phase === 'failed') followers.delete(projectId)
+  }, RETURN_START_TIMEOUT_MS).unref?.()
+}
+
+/** The project has arrived and says so: now its tasks follow, if the user wanted that */
+function schedulesFollow(projectId: string): void {
+  const from = followers.get(projectId)
+  if (!from) return
+  followers.delete(projectId)
+  void moveProjectSchedules(projectId, from.id, SCHEDULE_HERE)
+    .then((left) => {
+      if (left) addToStatus(projectId, getCtx().deviceName, tn(left, '{count} scheduled task couldn’t move along and is paused on {device}', '{count} scheduled tasks couldn’t move along and are paused on {device}', { device: from.name }), 'receive')
+    })
+    .catch((err) => console.error('[handoff] Scheduled tasks:', err))
+}
+
 function awaitReturn(projectId: string, from: string): void {
   setStatus({ projectId, phase: 'transferring', percent: 5, targetDevice: getCtx().deviceName, detail: t('Requested return from {device}', { device: from }) }, 'receive')
   // If the other device refuses before sending (e.g. it considers this one too old), no offer ever arrives here:
@@ -219,6 +275,7 @@ function awaitReturn(projectId: string, from: string): void {
   const asked = statuses.get(projectId)
   setTimeout(() => {
     if (statuses.get(projectId) !== asked) return
+    schedulesStay(projectId)
     setStatus({ projectId, phase: 'failed', percent: 0, targetDevice: getCtx().deviceName, detail: t("{device} didn’t start sending it back. Open {product} there and check the handoff from that device.", { device: from, product: PRODUCT_NAME }) }, 'receive')
   }, RETURN_START_TIMEOUT_MS).unref?.()
 }
@@ -254,6 +311,8 @@ export async function refreshDeviceList(): Promise<Device[]> {
   devicesHint = r.hint
   if (r.hint) console.warn('[handoff]', r.hint)
   peers()?.sync(r.devices)
+  // Signed out of the tailnet for good: its last known tasks go as well. Without an answer from Tailscale nothing is known.
+  if (r.status?.backendState === 'Running' && r.status.self) peers()?.keepSchedulesOf(r.status.peers.map((p) => p.id))
   if (!r.hint && r.status?.self?.userId) {
     const own = new Set(r.status.peers.filter((p) => p.userId === r.status!.self!.userId).map((p) => p.id))
     noteComputers(r.devices.filter((d) => !d.isSelf && own.has(d.id)).map((d) => ({ id: d.id, name: d.name, running: d.leitstandRunning, key: r.keys?.[d.id] })))
@@ -489,7 +548,11 @@ async function ensurePeerServer(): Promise<void> {
         excludeDirs: excludeDirs(),
         projectsDir: () => chosenProjectsDir(repo),
         verifier: tailscaleVerifier(st.selfLogin),
-        onProgress: (projectId, phase, percent, detail) => setStatus({ projectId, phase, percent, targetDevice: deviceName, detail: detail ?? null }, 'receive'),
+        onProgress: (projectId, phase, percent, detail, retry) => {
+          if (phase === 'failed') schedulesStay(projectId, retry)
+          setStatus({ projectId, phase, percent, targetDevice: deviceName, detail: detail ?? null }, 'receive')
+          if (phase === 'done') schedulesFollow(projectId)
+        },
         onImported: async (result, _from, sourceDevice) => {
           repo.addEvent('handoff.received', { source: sourceDevice, threads: result.resumeThreadIds, warnings: result.warnings }, result.projectId)
           emitUi({ type: 'projects.changed' })
@@ -550,7 +613,7 @@ async function ensurePeerServer(): Promise<void> {
 export async function startHandoffServices(): Promise<void> {
   if (!peers()) {
     const { repo } = getCtx()
-    const hub = createPeerHub({ localProject: (id) => repo.getProject(id), localThread: (id) => repo.getThread(id), pins: createPeerPins(repo, () => emitUi({ type: 'sidebar.updated' })), pinOwn: (id) => pinOwn(id, true), emit: emitToWindows, url: (d) => peerUrl(d.tailscaleIp ?? '', peerPort()) })
+    const hub = createPeerHub({ localProject: (id) => repo.getProject(id), localThread: (id) => repo.getThread(id), pins: createPeerPins(repo, () => emitUi({ type: 'sidebar.updated' })), schedules: createScheduleCache(repo), pinOwn: (id) => pinOwn(id, true), emit: emitToWindows, url: (d) => peerUrl(d.tailscaleIp ?? '', peerPort()) })
     setPeers(hub)
     setPeerRoute(hub.route)
     setSetupSignIn((id) => signInHere(id, false))

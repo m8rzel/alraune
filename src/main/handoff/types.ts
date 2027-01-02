@@ -109,7 +109,6 @@ export const TABLE_ORDER = [
   'hub_docs',
   'hub_doc_versions',
   'hub_doc_comments',
-  'hub_schedules',
   // only the thread-related keys (threads.fallback.<id>, threads.nextModel.<id>)
   'settings'
 ] as const
@@ -125,6 +124,7 @@ export const HANDOFF_EXCLUDED_TABLES: Record<string, string> = {
   harness_quota: 'Quotas belong to the account/device, not to the project',
   location_checks: 'Check results only apply to the device that ran the check (reachability, Docker, SSH keys)',
   location_containers: 'Containers only exist in the source device’s Docker',
+  hub_schedules: 'A task belongs to the device chosen for it; it only moves when asked for (hub/schedule-devices.ts)',
   hub_connectors: 'Connectors are device setup (values in the keychain), not part of the project',
   hub_skills: 'Skills are the device’s library (files in the data folder), not part of the project',
   hub_plugins: 'Plugins are the device’s library (files in the data folder), not part of the project',

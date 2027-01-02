@@ -5,6 +5,7 @@ import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { basename, isAbsolute } from 'node:path'
 import type { AttachmentImport } from '@shared/api/ui'
+import type { ScheduleDevice, ScheduleDeviceState, ScheduleHost } from '@shared/api/hub'
 import { peerInboxDevice, peerInboxId, type PeerChat, type PeerProject } from '@shared/api/peers'
 import { splitAttachments } from '@shared/attachments'
 import { PRODUCT_NAME } from '@shared/brand'
@@ -15,6 +16,7 @@ import { NOT_THERE } from '../ipc/handle'
 import { fetchLock } from './transfer'
 import { isListedHere, runsThere, type LocalProject, type PeerPin, type PeerPins } from './peer-pins'
 import { PEER_VIEWS, peerView } from './peer-artifacts'
+import type { ScheduleCache } from './peer-schedules'
 import { ARTIFACT_PREVIEW_PREFIX, ATTACHMENT_CHUNK_BYTES, type EventsResponse, type PeerChannel } from './remote'
 
 export interface PeerDeps {
@@ -23,6 +25,8 @@ export interface PeerDeps {
   localThread: (id: string) => Pick<Thread, 'lockedByDevice'> | null
   /** Projects of the other computers pinned here */
   pins: PeerPins
+  /** Last known scheduled tasks of the other computers */
+  schedules: ScheduleCache
   /** The project has a row of its own here by now: pin that one */
   pinOwn: (id: string) => void
   /** Only to the windows: these events must not reach the phone, sync or listeners of this computer */
@@ -106,7 +110,7 @@ const MAX_IDS = 50_000
 const CALL_MS = 60_000
 /** Applying changes or a slow preview may take longer */
 const LONG_CALL_MS = 5 * 60_000
-const LONG_CALLS: ReadonlySet<string> = new Set(['threads.merge', 'threads.discard', 'threads.mergePreview', 'chat.send', 'threads.send', 'threads.start'])
+const LONG_CALLS: ReadonlySet<string> = new Set(['threads.merge', 'threads.discard', 'threads.mergePreview', 'chat.send', 'threads.send', 'threads.start', 'hub.schedules.runNow'])
 /** Tokens for previews and videos are valid for 10 min over there */
 const TOKEN_MS = 8 * 60_000
 
@@ -125,6 +129,12 @@ interface Session {
   projects: Project[]
   chats: Thread[]
   icons: Record<string, string>
+  /** null = not loaded yet, false = version over there doesn't know the call */
+  schedules: ScheduleHost | false | null
+  /** Failed attempts in a row */
+  failed: number
+  /** Control by other computers is turned off over there */
+  off: boolean
   lastOk: number
   closed: boolean
   abort: AbortController
@@ -138,6 +148,8 @@ interface Owner {
   threadId: string | null
 }
 
+export type ScheduleChannel = Extract<PeerChannel, `hub.schedules.${string}`>
+
 export interface PeerHub {
   /** Current device list: connects to new computers and lets go of those that are gone */
   sync(devices: Device[]): void
@@ -146,6 +158,14 @@ export interface PeerHub {
   /** Pin on this computer, only for projects without an own row here */
   pin(projectId: string, pinned: boolean): void
   icons(): Record<string, string>
+  /** Scheduled tasks of the other computers, unreachable ones with their last known state */
+  schedules(): ScheduleDevice[]
+  /** Change a scheduled task over there; the list is up to date again afterwards. Throws if that isn't possible right now. */
+  schedule<T>(deviceId: string, channel: ScheduleChannel, args: unknown[]): Promise<T>
+  /** Ask that computer for its tasks again; false = no answer, what is known here may be outdated */
+  reloadSchedules(deviceId: string): Promise<boolean>
+  /** Forget the last known tasks of all computers that aren't among these */
+  keepSchedulesOf(deviceIds: string[]): void
   /** Address and name of the computer a project runs on, null = not on another one */
   whereIs(projectId: string): { url: string; device: PeerDevice } | null
   /** null = the call belongs to this computer */
@@ -303,6 +323,7 @@ export function createPeerHub(deps: PeerDeps): PeerHub {
 
   // ---------- Connection ----------
 
+  const tooOld = (device: string): string => t('{product} on {device} is too old for this. Please update it there.', { product: PRODUCT_NAME, device })
   const unreachable = (name: string): Error => new Error(t("{device} isn’t reachable right now", { device: name }))
 
   async function http(s: Session, path: string, init: RequestInit, timeoutMs: number): Promise<Response> {
@@ -325,7 +346,7 @@ export function createPeerHub(deps: PeerDeps): PeerHub {
       return (await json<{ result: T }>(s, '/leitstand/remote/call', { channel, args }, LONG_CALLS.has(channel) ? LONG_CALL_MS : CALL_MS)).result
     } catch (err) {
       // Version over there doesn't know this call from another computer yet
-      if (err instanceof PeerCallError && err.status === 403) throw new Error(t('{product} on {device} is too old for this. Please update it there.', { product: PRODUCT_NAME, device: s.device.name }))
+      if (err instanceof PeerCallError && err.status === 403) throw new PeerCallError(403, tooOld(s.device.name))
       throw err
     }
   }
@@ -381,13 +402,31 @@ export function createPeerHub(deps: PeerDeps): PeerHub {
     learn(s, 'threads.list', [], s.chats)
   }
 
+  /** Never fails: projects and chats must show even if this doesn't work */
+  async function loadSchedules(s: Session): Promise<boolean> {
+    try {
+      const host = await call<ScheduleHost>(s, 'hub.schedules.host')
+      if (s.closed) return false
+      s.schedules = host
+      deps.schedules.save(s.device, host)
+      return true
+    } catch (err) {
+      if (err instanceof PeerCallError && err.status === 403) s.schedules = false
+      else later(s, 'schedules', Math.max(retryMs, 100))
+      return false
+    }
+  }
+
+  const scheduleState = (s: Session): ScheduleDeviceState => (s.off ? 'off' : s.schedules === false ? 'outdated' : s.failed > 1 || !s.schedules ? 'offline' : 'ready')
+
+  const LOAD = { projects: loadProjects, chats: loadChats, schedules: loadSchedules }
   /** Reload shortly after an event, many events at once only one time */
-  function later(s: Session, what: 'projects' | 'chats', ms: number): void {
+  function later(s: Session, what: keyof typeof LOAD, ms: number): void {
     if (s.timers.has(what) || s.closed) return
     const timer = setTimeout(() => {
       s.timers.delete(what)
       if (s.closed) return
-      void (what === 'projects' ? loadProjects(s) : loadChats(s)).then(
+      void LOAD[what](s).then(
         () => !s.closed && deps.emit({ type: 'peers.updated' }),
         () => undefined
       )
@@ -398,6 +437,9 @@ export function createPeerHub(deps: PeerDeps): PeerHub {
 
   function onEvent(s: Session, e: UiEvent): void {
     if (e.type === 'harness.updated') return deps.emit(e)
+    if (e.type === 'schedules.updated') return later(s, 'schedules', 100)
+    // Tasks name their project and rest while it runs elsewhere
+    if (e.type === 'projects.changed' || e.type === 'project.updated') later(s, 'schedules', 1000)
     if (e.type === 'projects.changed') return later(s, 'projects', 200)
     if (!PASS_ON.has(e.type) || !('projectId' in e) || typeof e.projectId !== 'string') return
     const threadId = 'threadId' in e && typeof e.threadId === 'string' ? e.threadId : null
@@ -442,6 +484,14 @@ export function createPeerHub(deps: PeerDeps): PeerHub {
     deps.emit({ type: 'peers.updated' })
   }
 
+  /** Tell the windows when the scheduled tasks over there can be changed again or no longer */
+  function reachable(s: Session, failed: number, off: boolean): void {
+    const before = scheduleState(s)
+    s.failed = failed
+    s.off = off
+    if (scheduleState(s) !== before) deps.emit({ type: 'peers.updated' })
+  }
+
   async function run(s: Session): Promise<void> {
     let seq: number | null = null
     let boot = ''
@@ -452,17 +502,19 @@ export function createPeerHub(deps: PeerDeps): PeerHub {
         const r: EventsResponse = await json(s, `/leitstand/remote/events?${q}`, undefined, 40_000)
         if (s.closed) return
         if (r.reset || seq === null) {
-          await Promise.all([loadProjects(s), loadChats(s)])
+          await Promise.all([loadProjects(s), loadChats(s), loadSchedules(s)])
           if (s.closed) return
           resync(s)
         } else for (const e of r.events) onEvent(s, e)
         seq = r.seq
         boot = r.bootId
         s.lastOk = Date.now()
+        reachable(s, 0, false)
       } catch (err) {
         if (s.closed) return
         // Turned off over there: gone at once, ask again now and then
         const off = err instanceof PeerCallError && err.status === 404
+        reachable(s, s.failed + 1, off)
         if (off || Date.now() - s.lastOk > graceMs) {
           forget(s)
           // The lists are gone: load them again on the next answer, even if nothing happened over there
@@ -525,7 +577,7 @@ export function createPeerHub(deps: PeerDeps): PeerHub {
   const artifactFile = (s: Session, id: string, rel: string): Promise<Response> =>
     address(s, 'artifact', id).then((base) => http(s, (base.startsWith(ARTIFACT_PREVIEW_PREFIX) ? base : ARTIFACT_PREVIEW_PREFIX) + rel, {}, CALL_MS))
 
-  const nameOf = (deviceId: string): string => sessions.get(deviceId)?.device.name ?? [...known.values(), ...deps.pins.all().map((x) => x.device)].find((d) => d.id === deviceId)?.name ?? t('The other computer')
+  const nameOf = (deviceId: string): string => sessions.get(deviceId)?.device.name ?? deps.schedules.get(deviceId)?.device.name ?? [...known.values(), ...deps.pins.all().map((x) => x.device)].find((d) => d.id === deviceId)?.name ?? t('The other computer')
 
   function route(channel: string, args: unknown[]): Promise<unknown> | null {
     const forward = FORWARD.has(channel)
@@ -575,7 +627,7 @@ export function createPeerHub(deps: PeerDeps): PeerHub {
         }
         if (s && s.url === url && s.device.name === d.name) continue
         if (s) end(s)
-        const fresh: Session = { device: { id: d.id, name: d.name }, url, projects: s?.projects ?? [], chats: s?.chats ?? [], icons: s?.icons ?? {}, lastOk: Date.now(), closed: false, abort: new AbortController(), wake: () => undefined, timers: new Map() }
+        const fresh: Session = { device: { id: d.id, name: d.name }, url, projects: s?.projects ?? [], chats: s?.chats ?? [], icons: s?.icons ?? {}, schedules: s?.schedules ?? null, failed: 0, off: false, lastOk: Date.now(), closed: false, abort: new AbortController(), wake: () => undefined, timers: new Map() }
         sessions.set(d.id, fresh)
         void run(fresh)
       }
@@ -609,6 +661,27 @@ export function createPeerHub(deps: PeerDeps): PeerHub {
       })
       return Object.fromEntries([...kept, ...[...online.values()].flatMap(({ s, p }) => (s.icons[p.id] ? [[p.id, s.icons[p.id]]] : []))])
     },
+    schedules() {
+      const out = [...sessions.values()].map((s) => ({ ...(s.schedules || deps.schedules.get(s.device.id)?.host || { timeZone: '', projects: [], tasks: [] }), id: s.device.id, name: s.device.name, state: scheduleState(s) }))
+      // Never seen before and not reachable yet: nothing to show or choose
+      const shown = out.filter((d) => d.state !== 'offline' || deps.schedules.get(d.id))
+      for (const { device, host } of deps.schedules.all()) if (!sessions.has(device.id)) shown.push({ ...host, ...device, state: 'offline' })
+      return shown.sort((a, b) => a.name.localeCompare(b.name))
+    },
+    async schedule(deviceId, channel, args) {
+      const s = sessions.get(deviceId)
+      if (!s || scheduleState(s) === 'offline') throw unreachable(nameOf(deviceId))
+      if (s.schedules === false) throw new Error(tooOld(s.device.name))
+      const r = await call(s, channel, args)
+      await loadSchedules(s)
+      deps.emit({ type: 'peers.updated' })
+      return r as never
+    },
+    async reloadSchedules(deviceId) {
+      const s = sessions.get(deviceId)
+      return s ? loadSchedules(s) : false
+    },
+    keepSchedulesOf: (deviceIds) => deps.schedules.keep(deviceIds),
     whereIs(projectId) {
       const hit = projectsBy().get(projectId)
       return hit ? { url: hit.s.url, device: hit.s.device } : null

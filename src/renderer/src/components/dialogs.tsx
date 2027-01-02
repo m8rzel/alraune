@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { t, tn } from '@shared/i18n'
 import { CircleCheck, FolderOpen, Laptop } from 'lucide-react'
+import { SCHEDULE_HERE } from '@shared/api/hub'
 import type { HarnessId, Project, RoutingResolution, Thread } from '@shared/types'
 import { HARNESS_LABELS, INBOX_PROJECT_ID, TASK_KINDS, TASK_KIND_LABELS, THREAD_STATUS_LABELS } from '@shared/types'
 import { act, invoke, onUiEvent, useApi } from '../lib/api'
@@ -12,6 +13,7 @@ import { HarnessLoginCard, useLoginHints, useLoginRecheck } from './HarnessLogin
 import { BrandSvg, HarnessLogo, harnessName } from './HarnessLogo'
 import { HarnessModelEffortFields, type HarnessModelEffortValue } from './HarnessModelEffortFields'
 import { Checkbox, Select } from './controls'
+import { projectSchedules } from '../lib/scheduleMove'
 import { startWithConfirm } from './handoffConfirm'
 import { RepoPicker } from './github/RepoPicker'
 import { PRODUCT_NAME } from '@shared/brand'
@@ -211,7 +213,11 @@ export function HandoffDialog({ projectId, threadIds, onClose }: { projectId: st
       else next.add(id)
       return next
     })
+  const scheduleDevices = useApi('hub.schedules.devices', onlyChats ? null : [], (e) => e.type === 'schedules.updated' || e.type === 'peers.updated').data
+  const tasks = projectSchedules(scheduleDevices, projectId, SCHEDULE_HERE)
+  const [moveTasks, setMoveTasks] = useState(false)
   const [target, setTarget] = useState<string | null>(null)
+  const tooOld = scheduleDevices?.find((d) => d.id === target && d.state === 'outdated')
   const pickedRef = useRef<string[]>([])
   /** Result of the project while the chats still move (says where the backup is) */
   const projectDone = useRef<string | undefined>(undefined)
@@ -241,7 +247,8 @@ export function HandoffDialog({ projectId, threadIds, onClose }: { projectId: st
     if (!target || (onlyChats && !ids.length)) return
     pickedRef.current = onlyChats ? [] : ids
     setProgress({ phase: 'checking', percent: 0 })
-    const ok = await startWithConfirm((o) => invoke('handoff.start', projectId, target, ids.length ? { ...o, threadIds: ids } : o), true)
+    const more = { ...(ids.length ? { threadIds: ids } : {}), ...(moveTasks && !tooOld && tasks.length ? { moveSchedules: true } : {}) }
+    const ok = await startWithConfirm((o) => invoke('handoff.start', projectId, target, { ...o, ...more }), true)
     if (!ok) setProgress(null)
   }
   const running = progress && progress.phase !== 'failed' && progress.phase !== 'done'
@@ -361,6 +368,14 @@ export function HandoffDialog({ projectId, threadIds, onClose }: { projectId: st
             )
           })}
         </div>
+        {tasks.length > 0 && (
+          <label data-testid="move-schedules" className="flex cursor-pointer items-start gap-2 text-[13px] leading-normal">
+            <Checkbox checked={moveTasks && !tooOld} disabled={!!tooOld || !!running || progress?.phase === 'done'} onChange={setMoveTasks} className="mt-[3px]" />
+            <span>
+              {tn(tasks.length, 'Move the scheduled task along?', 'Move {count} scheduled tasks along?')} <span className="text-muted">{tooOld ? t('{product} on {device} is too old for this. Please update it there.', { product: PRODUCT_NAME, device: tooOld.name }) : t('Otherwise paused until the project is back here.')}</span>
+            </span>
+          </label>
+        )}
         {progress && (
           <div className="flex flex-col gap-2 rounded-xl bg-[#F5F4F0] p-3.5">
             <div className="flex items-center gap-2 text-[13px]">

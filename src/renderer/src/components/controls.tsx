@@ -473,17 +473,22 @@ interface ConfirmRequest {
   text: ReactNode
   title?: string
   confirmLabel?: string
+  cancelLabel?: string
   danger?: boolean
   /** Enter cancels: for questions nobody should click away */
   cancelFirst?: boolean
-  resolve: (ok: boolean) => void
+  /** null = closed without an answer */
+  resolve: (ok: boolean | null) => void
 }
 let pushConfirm: ((r: ConfirmRequest) => void) | null = null
 
 /** Replacement for window.confirm: its own dialog, returns true on "Confirm". */
-export function confirmDialog(text: ReactNode, opts: { title?: string; confirmLabel?: string; danger?: boolean; cancelFirst?: boolean } = {}): Promise<boolean> {
+export const confirmDialog = (text: ReactNode, opts: { title?: string; confirmLabel?: string; danger?: boolean; cancelFirst?: boolean } = {}): Promise<boolean> => choiceDialog(text, opts).then((ok) => !!ok)
+
+/** Two answers that both go on (true/false); closing the dialog is neither (null). */
+export function choiceDialog(text: ReactNode, opts: Omit<ConfirmRequest, 'text' | 'resolve'> = {}): Promise<boolean | null> {
   return new Promise((resolve) => {
-    if (!pushConfirm) return resolve(false)
+    if (!pushConfirm) return resolve(null)
     pushConfirm({ text, ...opts, resolve })
   })
 }
@@ -497,7 +502,7 @@ export function ConfirmHost() {
       back.current = document.activeElement as HTMLElement | null
       // A question still open counts as cancelled
       setReq((prev) => {
-        prev?.resolve(false)
+        prev?.resolve(null)
         return r
       })
     }
@@ -506,7 +511,7 @@ export function ConfirmHost() {
     }
   }, [])
   if (!req) return null
-  const done = (ok: boolean) => {
+  const done = (ok: boolean | null) => {
     req.resolve(ok)
     setReq(null)
     // Focus back to the trigger
@@ -516,13 +521,13 @@ export function ConfirmHost() {
     <>
       <Modal
         title={req.title ?? t('Please confirm')}
-        onClose={() => done(false)}
+        onClose={() => done(null)}
         width={420}
         confirm
         footer={
           <>
             <Button data-autofocus={req.cancelFirst || undefined} onClick={() => done(false)}>
-              {t('Cancel')}
+              {req.cancelLabel ?? t('Cancel')}
             </Button>
             <Button variant={req.danger ? 'danger' : 'primary'} data-autofocus={!req.cancelFirst || undefined} onClick={() => done(true)}>
               {req.confirmLabel ?? t('Confirm')}

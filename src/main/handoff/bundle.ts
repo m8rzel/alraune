@@ -44,6 +44,7 @@ import {
   DEFAULT_EXCLUDE_DIRS,
   FREE_SPACE_RESERVE,
   HANDOFF_PROTOCOL,
+  HANDOFF_EXCLUDED_TABLES,
   TABLE_ORDER,
   type BundleData,
   type BundleRoot,
@@ -283,7 +284,6 @@ export function readTables(repo: Repo, projectId: string): Record<TableName, Row
     hub_docs: hubDocs,
     hub_doc_versions: all('SELECT * FROM hub_doc_versions WHERE doc_id IN (SELECT value FROM json_each(?))', hubDocIds),
     hub_doc_comments: all('SELECT * FROM hub_doc_comments WHERE doc_id IN (SELECT value FROM json_each(?))', hubDocIds),
-    hub_schedules: all('SELECT * FROM hub_schedules WHERE project_id = ?', projectId),
     settings: all(
       `SELECT * FROM settings WHERE ${SETTINGS_SCOPE_V3.replace(/json_each\(@pidThreads\)/g, 'json_each(@ids)')}`,
       // Library: pin and folder per artifact or doc ("doc:<id>"), see hub/library-prefs.ts
@@ -619,6 +619,8 @@ export function schemaGaps(repo: Repo, data: BundleData): string[] {
   const known = new Set<string>(TABLE_ORDER)
   for (const [table, rows] of Object.entries(data.tables ?? {})) {
     if (!Array.isArray(rows) || !rows.length) continue
+    // Older versions still send tables that stay on their computer by now (scheduled tasks): left out on purpose, not a gap
+    if (Object.hasOwn(HANDOFF_EXCLUDED_TABLES, table)) continue
     if (!known.has(table) || !/^[a-z_]+$/.test(table)) {
       gaps.push(table)
       continue
@@ -869,7 +871,6 @@ const PROJECT_SCOPED: Partial<Record<TableName, string>> = {
   hub_docs: 'project_id = @pid',
   hub_doc_versions: `doc_id IN (${HUB_DOC_IDS})`,
   hub_doc_comments: `doc_id IN (${HUB_DOC_IDS})`,
-  hub_schedules: 'project_id = @pid',
   settings: `key IN (SELECT 'threads.fallback.' || id FROM threads WHERE project_id = @pid UNION SELECT 'threads.nextModel.' || id FROM threads WHERE project_id = @pid
     UNION SELECT 'library.pin.' || k FROM (${LIBRARY_KEYS}) UNION SELECT 'library.folder.' || k FROM (${LIBRARY_KEYS}))`
 }
@@ -1009,8 +1010,6 @@ function isJson(s: string): boolean {
 function transformRow(t: TableName, raw: Row, plan: ImportPlan): Row {
   const row: Row = { ...raw }
   for (const c of PATH_COLUMNS[t] ?? []) if (typeof row[c] === 'string') row[c] = rewritePath(row[c] as string, plan.rules)
-  // Recompute schedules at the target from now on (the tick fills in next_run_at) – no catching up on missed runs
-  if (t === 'hub_schedules') row.next_run_at = null
   for (const c of JSON_COLUMNS[t] ?? []) {
     if (typeof row[c] !== 'string') continue
     try {

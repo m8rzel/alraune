@@ -11,6 +11,7 @@ import { withKeys } from '../../lib/shortcuts'
 import { isLooseChat, useCurrentProject, useStore, type RightTab } from '../../lib/store'
 import { cx } from '../../lib/format'
 import { toast } from '../../lib/toast'
+import { askMoveSchedules } from '../../lib/scheduleMove'
 import { ChatPane } from './ChatPane'
 import { ContextTab } from './ContextTab'
 import { ProjectDataProvider, useProjectData } from './ProjectData'
@@ -106,13 +107,17 @@ function LockedBanner() {
       </div>
     )
   if (!project.lockedByDevice) return null
+  const takeBack = async () => {
+    const moveSchedules = await askMoveSchedules(project.id, project.lockedByDevice)
+    if (moveSchedules !== null && (await startWithConfirm((o) => invoke('handoff.reclaim', project.id, { ...o, moveSchedules })))) toast.info(t('Taking the project back …'))
+  }
   return (
     <div className="flex items-center gap-3 border-b border-[#E6D3A8] bg-[#FFFBF0] px-4 py-2.5 text-[13px]">
       <span className="h-[7px] w-[7px] rounded-full bg-faint" />
       <span className="flex-1">
         <b className="font-medium">{t('Now running on {device}.', { device: project.lockedByDevice })}</b> <span className="text-muted">{t('The project is locked here so that two devices never work on the same state.')}</span>
       </span>
-      <Button size="sm" onClick={() => void startWithConfirm((o) => invoke('handoff.reclaim', project.id, o)).then((ok) => ok && toast.info(t('Taking the project back …')))}>
+      <Button size="sm" onClick={() => void takeBack()}>
         {t('Take back')}
       </Button>
     </div>

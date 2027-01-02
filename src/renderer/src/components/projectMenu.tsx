@@ -5,6 +5,7 @@ import type { Project } from '@shared/types'
 import { act, invoke, run } from '../lib/api'
 import { getPref, PREF, setPref } from '../lib/prefs'
 import { toast } from '../lib/toast'
+import { askMoveSchedules } from '../lib/scheduleMove'
 import type { DialogState } from '../lib/store'
 import { startWithConfirm } from './handoffConfirm'
 import type { MenuEntry } from './Menu'
@@ -80,7 +81,9 @@ export function peerProjectMenuItems(p: Project, ctx: Ctx): MenuEntry[] {
 }
 
 export async function bringProjectHere(p: Project): Promise<void> {
-  if (await startWithConfirm((o) => invoke('peers.bringHere', p.id, o))) toast.info(t('Fetching the project from {device} …', { device: p.device?.name ?? '' }))
+  const moveSchedules = await askMoveSchedules(p.id, p.device?.name)
+  if (moveSchedules === null) return
+  if (await startWithConfirm((o) => invoke('peers.bringHere', p.id, { ...o, moveSchedules }))) toast.info(t('Fetching the project from {device} …', { device: p.device?.name ?? '' }))
 }
 
 export function projectMenuItems(p: Project, ctx: Ctx): MenuEntry[] {

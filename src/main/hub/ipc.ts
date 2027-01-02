@@ -96,7 +96,8 @@ import { askSavePath, downloadFileName, downloadToProjectFolder, projectZip, pro
 import { DOWNLOAD_FORMATS } from '@shared/download'
 import { previewSizes, resizable, saveSizes } from '../cad/sizes'
 import { getLibraryPrefs, importLocalLibraryPrefs, setLibraryFolder, setLibraryPin } from './library-prefs'
-import { deleteSchedule, listSchedules, runScheduleNow, saveSchedule, setScheduleEnabled } from './scheduler'
+import { listSchedules } from './scheduler'
+import { deleteScheduleOn, moveSchedule, runScheduleOn, saveScheduleOn, scheduleDevices, scheduleHost, setScheduleEnabledOn } from './schedule-devices'
 import { adoptWorkdirArtifactAny, listWorkdirArtifactsAny } from './workdir-remote'
 
 /** Encrypt connector values via the keychain (safeStorage). */
@@ -253,11 +254,14 @@ export function registerHubIpc(): void {
 
   // ---------- Scheduled tasks ----------
   handle('hub.schedules.list', (projectId) => listSchedules(projectId))
-  handle('hub.schedules.save', (input) => saveSchedule(input))
-  handle('hub.schedules.setEnabled', (id, enabled) => setScheduleEnabled(id, enabled))
-  handle('hub.schedules.runNow', (id) => runScheduleNow(id))
-  handle('hub.schedules.delete', (id) => {
-    deleteSchedule(id)
+  handle('hub.schedules.host', () => scheduleHost())
+  handle('hub.schedules.devices', () => scheduleDevices())
+  handle('hub.schedules.save', (input, deviceId) => saveScheduleOn(deviceId, input))
+  handle('hub.schedules.setEnabled', (id, enabled, deviceId) => setScheduleEnabledOn(deviceId, id, enabled))
+  handle('hub.schedules.runNow', (id, deviceId) => runScheduleOn(deviceId, id))
+  handle('hub.schedules.move', (input, from, to) => moveSchedule(input, from, to))
+  handle('hub.schedules.delete', async (id, deviceId) => {
+    await deleteScheduleOn(deviceId, id)
   })
 
   // ---------- Connectors ----------

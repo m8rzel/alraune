@@ -49,6 +49,8 @@ export interface HandoffOptions {
   threadIds?: string[]
   /** States of the target the user has seen and wants replaced (HandoffChanges.states) */
   replace?: string[]
+  /** The project's scheduled tasks change to that computer as well; otherwise they stay here and pause */
+  moveSchedules?: boolean
   /** Nothing speaks against it, the handoff starts now. */
   onChecked?: () => void
 }

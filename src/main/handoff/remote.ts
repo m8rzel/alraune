@@ -5,8 +5,8 @@
 // Contract for the app: mobile/src/api/contract.ts – keep changes there in sync.
 import { randomUUID } from 'node:crypto'
 import type { ApiChannel } from '@shared/ipc'
-import { pluginRunsCommands, type PluginView } from '@shared/api/hub'
-import { HARNESS_IDS, THREAD_STATUS_LABELS, type MemoryDocKind, type Thread, type UiEvent } from '@shared/types'
+import { pluginRunsCommands, type PluginView, type ScheduleInput } from '@shared/api/hub'
+import { HARNESS_IDS, THREAD_STATUS_LABELS, type HarnessId, type MemoryDocKind, type Thread, type UiEvent } from '@shared/types'
 import { RUNA_RIGHTS, RUNA_ROLES, RUNA_TONES } from '@shared/api/runa'
 import type { SimInput, SimOrientation } from '@shared/api/simulator'
 import { SIM_STREAM_PREFIX, type PictureSink, type SimulatorRemote } from '../simulator/remote'
@@ -139,7 +139,13 @@ export const COMPUTER_CHANNELS = [
   'files.info',
   'files.textHead',
   'attachments.info',
-  'attachments.preview'
+  'attachments.preview',
+  // Scheduled tasks of this computer (hub/schedule-devices.ts)
+  'hub.schedules.host',
+  'hub.schedules.save',
+  'hub.schedules.setEnabled',
+  'hub.schedules.runNow',
+  'hub.schedules.delete'
 ] as const satisfies readonly ApiChannel[]
 export type RemoteChannel = (typeof REMOTE_CHANNELS)[number]
 export type PeerChannel = RemoteChannel | (typeof COMPUTER_CHANNELS)[number]
@@ -193,7 +199,11 @@ const WRITE_CHANNELS = new Set<PeerChannel>([
   'threads.merge',
   'threads.discard',
   'memory.save',
-  'memory.create'
+  'memory.create',
+  'hub.schedules.save',
+  'hub.schedules.setEnabled',
+  'hub.schedules.runNow',
+  'hub.schedules.delete'
 ])
 
 /** UiEvents that go to the app (not window, menu and sync internals). */
@@ -215,7 +225,9 @@ const FORWARDED_EVENTS = new Set<UiEvent['type']>([
   // Pinned artifacts are part of the sidebar
   'library.updated',
   // Only the notice, never an image
-  'sim.updated'
+  'sim.updated',
+  // For the other computers; the phone app ignores it
+  'schedules.updated'
 ])
 
 export interface RemoteStatus {
@@ -347,9 +359,11 @@ const text = (v: unknown): string => {
 }
 /** Model and effort end up as CLI arguments to the harness: only plain names, nothing that looks like a flag. */
 const OPTION_RE = /^[A-Za-z0-9][\w.:\[\]-]{0,79}$/
-const option = (v: unknown, name: string): string | undefined => {
+/** OpenCode names its models "provider/model" */
+const MODEL_RE = /^[A-Za-z0-9][\w.:\[\]\/-]{0,119}$/
+const option = (v: unknown, name: string, re = OPTION_RE): string | undefined => {
   if (v === undefined || v === null || v === '') return undefined
-  if (typeof v !== 'string' || !OPTION_RE.test(v)) throw new RemoteError(400, t('Invalid value for {name}', { name }))
+  if (typeof v !== 'string' || !re.test(v)) throw new RemoteError(400, t('Invalid value for {name}', { name }))
   return v
 }
 const HARNESSES = new Set<string>(HARNESS_IDS)
@@ -413,6 +427,28 @@ function simInputs(v: unknown): SimInput[] {
     }
   })
 }
+/** Only the known fields; ranges and combinations are checked by saveSchedule. */
+function scheduleInput(v: unknown): ScheduleInput {
+  const o = record(v)
+  const optional = (k: string): string | undefined => (o[k] === undefined || o[k] === null ? undefined : str(o[k], k))
+  if (!Array.isArray(o.weekdays) || o.weekdays.length > 7) throw new RemoteError(400, t('Invalid value for {name}', { name: 'weekdays' }))
+  return {
+    id: optional('id'),
+    newId: optional('newId'),
+    projectId: str(o.projectId, 'projectId'),
+    title: str(o.title, 'title', 300),
+    frequency: oneOf(['daily', 'weekly', 'interval'], o.frequency, 'frequency'),
+    time: optional('time') ?? '00:00',
+    weekdays: o.weekdays.map((d) => int(d, 'weekdays')),
+    intervalMinutes: o.intervalMinutes === undefined || o.intervalMinutes === null ? null : int(o.intervalMinutes, 'intervalMinutes'),
+    mode: oneOf(['coordinator', 'thread', 'followup'], o.mode, 'mode'),
+    targetThreadId: optional('targetThreadId') ?? null,
+    prompt: text(o.prompt),
+    harness: o.harness === undefined || o.harness === null ? null : (harnessId(o.harness) as HarnessId),
+    model: option(o.model, 'model', MODEL_RE) ?? null,
+    enabled: o.enabled === undefined ? true : bool(o.enabled)
+  }
+}
 /** Raw size of an attachment chunk; as Base64 including the JSON wrapper it stays safely below the body limit of 256 KiB. */
 export const ATTACHMENT_CHUNK_BYTES = 128 * 1024
 const MAX_CHUNK_B64 = Math.ceil(ATTACHMENT_CHUNK_BYTES / 3) * 4
@@ -459,7 +495,16 @@ export function sanitizeArgs(channel: PeerChannel, args: unknown[]): unknown[] {
     case 'sidebar.view':
     case 'threads.interruptedNotice':
     case 'runa.overview':
+    case 'hub.schedules.host':
       return []
+    // Always this computer's own tasks: a device ID from outside is dropped, so nothing is passed on
+    case 'hub.schedules.runNow':
+    case 'hub.schedules.delete':
+      return [str(args[0], 'id')]
+    case 'hub.schedules.setEnabled':
+      return [str(args[0], 'id'), bool(args[1])]
+    case 'hub.schedules.save':
+      return [scheduleInput(args[0])]
     case 'coordinator.effective':
     case 'accounts.project':
     case 'files.ofProject':

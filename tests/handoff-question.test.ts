@@ -17,6 +17,10 @@ import { peerUrl } from '../src/main/handoff/transfer'
 import { registerCoreIpc } from '../src/main/ipc/core'
 import { localHandler } from '../src/main/ipc/handle'
 import { recheckOpenPermissionCards } from '../src/main/mcp/tools'
+import { setPeers, type PeerHub } from '../src/main/handoff/peers'
+import { setDispatcherForTests } from '../src/main/hub/dispatch'
+import { scheduleHost } from '../src/main/hub/schedule-devices'
+import { deleteSchedule, listSchedules, saveSchedule, setScheduleEnabled, tickSchedules } from '../src/main/hub/scheduler'
 import { makeDevice, tempRoot, threadStub, type Device } from './handoff-fixture'
 
 vi.mock('electron', () => ({ ipcMain: { handle: () => undefined }, app: { getVersion: () => '1', getPath: () => '/tmp' }, dialog: {}, shell: {}, BrowserWindow: class {}, nativeImage: {}, net: {}, session: {}, safeStorage: {} }))
@@ -201,5 +205,158 @@ describe('Question before a handoff started without a window', () => {
     await call('decisions.answer', [d.id, label(d, YES)])
     await vi.waitFor(() => expect(getRepo().listMessages(projectId, null, 50).some((m) => m.kind === 'error' && /Wechsel hat nicht geklappt/.test(m.content))).toBe(true), 15000)
     expect(getCtx().repo.getProject(projectId)!.lockedByDevice).toBeNull()
+  })
+})
+
+describe('Project with a scheduled task and changes at the target', () => {
+  const MOVE = 'Mit umziehen'
+  const LEAVE = 'Hier lassen'
+  const runs: string[] = []
+  let day = 0
+  let state: 'ready' | 'outdated'
+
+  /** The context is one per process: point it at the Mac mini for the time of a call */
+  async function onMini<T>(fn: () => T | Promise<T>): Promise<T> {
+    const cur = getCtx()
+    const saved = { ...cur }
+    Object.assign(cur, { repo: mini.repo, dataDir: mini.dataDir, deviceName: 'Mac mini' })
+    try {
+      return await fn()
+    } finally {
+      Object.assign(cur, saved)
+    }
+  }
+  const change: Record<string, (...a: never[]) => unknown> = { 'hub.schedules.save': saveSchedule, 'hub.schedules.setEnabled': setScheduleEnabled, 'hub.schedules.delete': deleteSchedule }
+
+  beforeEach(async () => {
+    day = 0
+    saveSchedule({ projectId, title: 'Bericht', frequency: 'daily', time: '08:00', weekdays: [], mode: 'coordinator', prompt: 'Stand?' })
+    let seen = await onMini(scheduleHost)
+    const reload = async () => !!(seen = await onMini(scheduleHost))
+    state = 'ready'
+    setPeers({
+      schedules: () => [{ ...seen, id: 'mini', name: 'Mac mini', state }],
+      reloadSchedules: reload,
+      schedule: async (_id: string, channel: string, args: unknown[]) => {
+        const r = await onMini(() => change[channel](...(args as never[])))
+        await reload()
+        return r
+      },
+      sync: () => undefined,
+      keepSchedulesOf: () => undefined
+    } as unknown as PeerHub)
+    setDispatcherForTests({ sendChat: async () => void runs.push(getCtx().deviceName), sendToThread: async () => undefined, startThread: async () => { throw new Error('unexpected') } })
+  })
+  afterEach(() => {
+    setPeers(null)
+    setDispatcherForTests()
+  })
+
+  /** Which computers run the task when both pass eight o'clock on the next day */
+  async function morning(): Promise<string[]> {
+    const at = new Date()
+    at.setDate(at.getDate() + ++day)
+    at.setHours(8, 0, 20, 0)
+    runs.length = 0
+    await tickSchedules(at)
+    await onMini(() => tickSchedules(at))
+    return [...runs]
+  }
+  const answer = async (d: Decision, text: string) => void (await call('decisions.answer', [d.id, label(d, text)]))
+  const next = async (before: Decision): Promise<Decision> => {
+    await vi.waitFor(() => expect(openCard().id).not.toBe(before.id), 10000)
+    return openCard()
+  }
+  const moved = () => vi.waitFor(() => expect(getRepo().getProject(projectId)!.lockedByDevice).toBe('Mac mini'), 10000)
+  const starts = { phone: () => call('handoff.start', [projectId, 'mini']), coordinator: byCoordinator }
+
+  for (const from of ['phone', 'coordinator'] as const) {
+    it(`${from}: first the tasks, then the changes, and only then everything moves; it runs once`, async () => {
+      await starts[from]()
+      const tasks = openCard()
+      expect(tasks.options.map((o) => o.label)).toEqual([MOVE, LEAVE, NO])
+      untouched()
+      await answer(tasks, MOVE)
+      const changes = await next(tasks)
+      expect(changes.question).toMatch(/angebot\.md/)
+      untouched()
+      expect(await morning()).toEqual(['MacBook'])
+      await answer(changes, YES)
+      await moved()
+      await vi.waitFor(() => expect(listSchedules()).toEqual([]), 5000)
+      expect(await morning()).toEqual(['Mac mini'])
+    })
+
+    it(`${from}: canceled at either question, nothing has moved`, async () => {
+      for (const at of ['tasks', 'changes']) {
+        await starts[from]()
+        let d = openCard()
+        if (at === 'changes') {
+          await answer(d, MOVE)
+          d = await next(d)
+        }
+        await answer(d, NO)
+        await settled()
+        expect(cards().some((x) => x.status === 'open')).toBe(false)
+        untouched()
+        expect(await onMini(() => listSchedules())).toEqual([])
+        expect(await morning()).toEqual(['MacBook'])
+      }
+    })
+  }
+
+  it('left here: the task pauses, nobody runs it, and own words are no answer', async () => {
+    await starts.phone()
+    await call('decisions.answer', [openCard().id, 'ja, mit umziehen'])
+    await settled()
+    untouched()
+    await starts.phone()
+    const tasks = openCard()
+    await answer(tasks, LEAVE)
+    await answer(await next(tasks), YES)
+    await moved()
+    await settled()
+    expect(listSchedules()).toHaveLength(1)
+    expect(await onMini(() => listSchedules())).toEqual([])
+    expect(await morning()).toEqual([])
+  })
+
+  it('more changed there after the answers: asks about that again, not about the tasks', async () => {
+    await starts.phone()
+    const tasks = openCard()
+    await answer(tasks, MOVE)
+    const first = await next(tasks)
+    writeFileSync(join(there, 'neu.md'), 'inzwischen\n')
+    await answer(first, YES)
+    const second = await next(first)
+    expect(second.question).toMatch(/neu\.md/)
+    untouched()
+    await answer(second, YES)
+    await moved()
+    await vi.waitFor(async () => expect(await morning()).toEqual(['Mac mini']), 5000)
+  })
+
+  it('window: the changes come back before anything moves, and the wish is kept', async () => {
+    const start = localHandler('handoff.start')!
+    const changes = (await start(projectId, 'mini', { ask: true, moveSchedules: true })) as { states: string[] }
+    untouched()
+    expect(await morning()).toEqual(['MacBook'])
+    expect(await start(projectId, 'mini', { ask: true, moveSchedules: true, replace: changes.states })).toBeNull()
+    expect(await morning()).toEqual(['Mac mini'])
+  })
+
+  it('the other computer can’t take tasks: only the changes are asked about, and the chat says that the task pauses', async () => {
+    state = 'outdated'
+    await starts.phone()
+    await answer(openCard(), YES)
+    await moved()
+    await vi.waitFor(() => expect(getRepo().listMessages(projectId, null, 50).some((m) => /1 geplante Aufgabe konnte nicht mit umziehen/.test(m.content))).toBe(true), 5000)
+    expect(await morning()).toEqual([])
+  })
+
+  it('target unreachable: says so right away instead of asking first', async () => {
+    await servers.shift()!.close()
+    expect((await starts.phone()).status).not.toBe(200)
+    expect(cards()).toEqual([])
   })
 })

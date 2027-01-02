@@ -4,13 +4,15 @@
 // which ends with the process and stays invisible in Alraune).
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
-import { SCHEDULE_MIN_INTERVAL_MINUTES, type ScheduledTask, type ScheduleInput, type ScheduleMode } from '@shared/api/hub'
+import { SCHEDULE_HERE, SCHEDULE_MIN_INTERVAL_MINUTES, type HostedTask, type ScheduleDevice, type ScheduledTask, type ScheduleInput, type ScheduleMode } from '@shared/api/hub'
 import { PRODUCT_NAME } from '@shared/brand'
-import { HARNESS_IDS, type HarnessId } from '@shared/types'
+import { HARNESS_IDS, INBOX_PROJECT_ID, type HarnessId } from '@shared/types'
 import { localeTag } from '@shared/i18n'
 import { getRepo } from '../context'
 import { ToolError } from '../mcp/tools'
-import { deleteSchedule, getSchedule, listSchedules, saveSchedule } from './scheduler'
+import { newId } from '../db/db'
+import { resolveDevice } from '../handoff/devices'
+import { deleteScheduleOn, saveScheduleOn, scheduleDevices } from './schedule-devices'
 
 export const SCHEDULE_TOOL_NAMES = ['schedule_create', 'schedule_list', 'schedule_delete'] as const
 
@@ -24,9 +26,9 @@ export interface ScheduleToolDef {
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
 const text = (t: string): CallToolResult => ({ content: [{ type: 'text', text: t }] })
-async function run(fn: () => CallToolResult): Promise<CallToolResult> {
+async function run(fn: () => Promise<CallToolResult>): Promise<CallToolResult> {
   try {
-    return fn()
+    return await fn()
   } catch (err) {
     return { content: [{ type: 'text', text: err instanceof Error ? err.message : String(err) }], isError: true }
   }
@@ -43,17 +45,18 @@ export function rhythmText(t: Pick<ScheduledTask, 'frequency' | 'time' | 'weekda
   return `${[1, 2, 3, 4, 5, 6, 0].filter((d) => t.weekdays.includes(d)).map((d) => DAY_NAMES[d]).join(', ')} at ${t.time}`
 }
 
-function local(iso: string | null): string {
+function local(iso: string | null, timeZone?: string): string {
   if (!iso) return '–'
-  return new Date(iso).toLocaleString(localeTag(), { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+  return new Date(iso).toLocaleString(localeTag(), { ...(timeZone ? { timeZone } : {}), weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 }
 
-function line(t: ScheduledTask): string {
+function line(t: HostedTask, d: ScheduleDevice): string {
   const target =
     t.mode === 'coordinator' ? 'to the coordinator' : t.mode === 'followup' ? `as a message to thread ${t.targetThreadId}` : 'a new thread per run'
-  const state = t.enabled ? `next run ${local(t.nextRunAt)}` : 'turned off'
-  const last = t.lastRunAt ? `, last ${local(t.lastRunAt)}${t.lastStatus === 'error' ? ` (error: ${t.lastError})` : ''}` : ''
-  return `- ${t.id}: "${t.title}", ${rhythmText(t)}, ${target}; ${state}${last}\n  Task: ${t.prompt}`
+  const state = !t.enabled ? 'turned off' : t.waitsFor ? `paused, because the project runs on ${t.waitsFor} now` : `next run ${local(t.nextRunAt, d.timeZone)}`
+  const where = d.id === SCHEDULE_HERE ? 'this computer' : d.state === 'ready' ? d.name : `${d.name} (not reachable, last known state)`
+  const last = t.lastRunAt ? `, last ${local(t.lastRunAt, d.timeZone)}${t.lastStatus === 'error' ? ` (error: ${t.lastError})` : ''}` : ''
+  return `- ${t.id}: "${t.title}", ${rhythmText(t)}, ${target}, runs on ${where}; ${state}${last}\n  Task: ${t.prompt}`
 }
 
 /** Schedule fields for the tool: either every_minutes or time (+ weekdays). */
@@ -87,7 +90,7 @@ function timingInput(a: Timing): Pick<ScheduleInput, 'frequency' | 'time' | 'wee
   return { frequency: 'weekly', time: a.time, weekdays: days, intervalMinutes: null }
 }
 
-function created(t: ScheduledTask): CallToolResult {
+function created(t: ScheduledTask, d: ScheduleDevice): CallToolResult {
   const how =
     t.mode === 'followup'
       ? 'On every run the thread gets the task as a message and works on it.'
@@ -95,24 +98,53 @@ function created(t: ScheduledTask): CallToolResult {
         ? 'Every run starts a new thread.'
         : 'On every run the task goes to the coordinator in the project chat.'
   return text(
-    `Scheduled task created (${t.id}): "${t.title}", ${rhythmText(t)}. Next run: ${local(t.nextRunAt)}. ${how}\n` +
-      `It runs in the ${PRODUCT_NAME} scheduler while the app is open (missed runs are caught up once at the next start), ` +
+    `Scheduled task created (${t.id}): "${t.title}", ${rhythmText(t)}. Next run: ${local(t.nextRunAt, d.timeZone)}. ${how}\n` +
+      `It runs on ${d.id === SCHEDULE_HERE ? 'this computer' : d.name}, and only there, in the ${PRODUCT_NAME} scheduler while the app is open there (missed runs are caught up once at the next start), ` +
       `and is listed under Library › Scheduled tasks, where the user can pause, change or delete it. Tell them that briefly.`
   )
 }
 
-function ownSchedule(projectId: string, id: string): ScheduledTask {
-  let t: ScheduledTask
-  try {
-    t = getSchedule(id)
-  } catch {
-    throw new ToolError(`No scheduled task ${id}. Check with schedule_list.`)
-  }
-  if (t.projectId !== projectId) throw new ToolError(`No scheduled task ${id} in this project.`)
-  return t
+/** Tasks of this project on every computer. Chats without a project exist on each of them under the same ID: only the own ones. */
+const projectTasks = (projectId: string): { task: HostedTask; device: ScheduleDevice }[] =>
+  scheduleDevices()
+    .filter((d) => projectId !== INBOX_PROJECT_ID || d.id === SCHEDULE_HERE)
+    .flatMap((device) => device.tasks.filter((x) => x.projectId === projectId).map((task) => ({ task, device })))
+
+const deviceShape = {
+  device: z
+    .string()
+    .min(1)
+    .optional()
+    .describe('Computer the task runs on: name, part of the name (e.g. "Mac mini") or ID. Only when the user names one; left out = this computer. The project has to be on that computer. Times are local time there.')
 }
 
-const LIST_DESCRIPTION = "Lists this project's scheduled tasks (rhythm, target, next and last run, task)."
+/** Computer from the user's words, with the reason if a task can't be created there right now */
+function chooseDevice(query: string | undefined): ScheduleDevice {
+  const [here, ...others] = scheduleDevices()
+  if (!query) return here
+  const known = getRepo().listDevices()
+  const own = known.find((d) => d.isSelf) ?? { id: SCHEDULE_HERE, name: here.name, hostname: here.name, tailscaleIp: null, os: null, isSelf: true, online: true, leitstandRunning: true, lastSeen: null }
+  const m = resolveDevice([{ ...own, isSelf: false }, ...known.filter((d) => !d.isSelf)], query)
+  if ('error' in m) throw new ToolError(m.error)
+  if (m.device.id === own.id) return here
+  const d = others.find((x) => x.id === m.device.id)
+  if (d?.state === 'ready') return d
+  if (d?.state === 'outdated') throw new ToolError(`${PRODUCT_NAME} on ${m.device.name} is too old for scheduled tasks from another computer. The user has to update it there. Nothing was created.`)
+  if (d?.state === 'off') throw new ToolError(`Control by other computers is turned off on ${m.device.name} (Settings > Devices there). Nothing was created.`)
+  throw new ToolError(`${m.device.name} isn't reachable right now, so the task can't be created there. Nothing was created. Offer to create it on this computer or to try again later.`)
+}
+
+async function create(input: ScheduleInput, device: string | undefined, createdBy: string, by: 'thread' | 'mcp' | 'coordinator', threadId?: string): Promise<CallToolResult> {
+  const d = chooseDevice(device)
+  const there = d.id !== SCHEDULE_HERE
+  if (there && input.projectId === INBOX_PROJECT_ID) throw new ToolError(`This chat has no project, so its task can only run on this computer. For ${d.name} the user can create it under Library › Scheduled tasks for a project there.`)
+  if (there && input.mode === 'followup') throw new ToolError(`The thread is on this computer. On ${d.name} choose target "new_thread" or "coordinator".`)
+  const task = await saveScheduleOn(d.id, { ...input, newId: newId('sch') }, createdBy)
+  getRepo().addEvent('schedule.created', { scheduleId: task.id, device: there ? d.name : null, by }, input.projectId, threadId)
+  return created(task, d)
+}
+
+const LIST_DESCRIPTION = "Lists this project's scheduled tasks on all of the user's computers (rhythm, target, computer, next and last run, task)."
 const DELETE_DESCRIPTION = 'Deletes a scheduled task of this project (e.g. when the user says "stop" or "stop checking"). id from schedule_list.'
 
 function listTool(projectId: string): ScheduleToolDef {
@@ -121,9 +153,9 @@ function listTool(projectId: string): ScheduleToolDef {
     description: LIST_DESCRIPTION,
     inputSchema: {},
     handler: async () =>
-      run(() => {
-        const list = listSchedules(projectId)
-        return text(list.length ? list.map(line).join('\n') : 'No scheduled tasks in this project.')
+      run(async () => {
+        const list = projectTasks(projectId)
+        return text(list.length ? list.map((x) => line(x.task, x.device)).join('\n') : 'No scheduled tasks in this project.')
       })
   }
 }
@@ -134,10 +166,11 @@ function deleteTool(projectId: string): ScheduleToolDef {
     description: DELETE_DESCRIPTION,
     inputSchema: { id: z.string().min(1) },
     handler: (async (a: { id: string }) =>
-      run(() => {
-        const t = ownSchedule(projectId, a.id)
-        deleteSchedule(t.id)
-        return text(`Scheduled task "${t.title}" deleted.`)
+      run(async () => {
+        const hit = projectTasks(projectId).find((x) => x.task.id === a.id)
+        if (!hit) throw new ToolError(`No scheduled task ${a.id} in this project. Check with schedule_list.`)
+        await deleteScheduleOn(hit.device.id, a.id)
+        return text(`Scheduled task "${hit.task.title}" deleted.`)
       })) as ScheduleToolDef['handler']
   }
 }
@@ -161,14 +194,15 @@ export function threadScheduleToolDefs(projectId: string, threadId: string | nul
         prompt: z.string().min(1).describe('Task for every run, complete and without referring to "above".'),
         ...timingShape,
         target: z.enum(['this_thread', 'new_thread', 'coordinator']).optional().describe('Where every run goes; default this_thread.'),
-        harness: z.enum(HARNESS_IDS as unknown as [HarnessId, ...HarnessId[]]).optional().describe('Only with new_thread: harness of the new thread (otherwise routing).')
+        harness: z.enum(HARNESS_IDS as unknown as [HarnessId, ...HarnessId[]]).optional().describe('Only with new_thread: harness of the new thread (otherwise routing).'),
+        ...deviceShape
       },
-      handler: (async (a: Timing & { title: string; prompt: string; target?: 'this_thread' | 'new_thread' | 'coordinator'; harness?: HarnessId }) =>
-        run(() => {
+      handler: (async (a: Timing & { title: string; prompt: string; target?: 'this_thread' | 'new_thread' | 'coordinator'; harness?: HarnessId; device?: string }) =>
+        run(async () => {
           const target = a.target ?? 'this_thread'
           if (target === 'this_thread' && !threadId) throw new ToolError('No thread scope: choose target "new_thread" or "coordinator".')
           const mode: ScheduleMode = target === 'this_thread' ? 'followup' : target === 'new_thread' ? 'thread' : 'coordinator'
-          const t = saveSchedule(
+          return create(
             {
               projectId,
               title: a.title,
@@ -179,11 +213,11 @@ export function threadScheduleToolDefs(projectId: string, threadId: string | nul
               harness: mode === 'thread' ? (a.harness ?? null) : null,
               enabled: true
             },
-            new Date(),
-            threadId ? `thread:${threadId}` : 'mcp'
+            a.device,
+            threadId ? `thread:${threadId}` : 'mcp',
+            threadId ? 'thread' : 'mcp',
+            threadId ?? undefined
           )
-          getRepo().addEvent('schedule.created', { scheduleId: t.id, by: threadId ? 'thread' : 'mcp' }, projectId, threadId ?? undefined)
-          return created(t)
         })) as ScheduleToolDef['handler']
     },
     listTool(projectId),
@@ -207,14 +241,15 @@ export function coordinatorScheduleToolDefs(projectId: string): ScheduleToolDef[
         ...timingShape,
         target: z.enum(['coordinator', 'new_thread', 'thread']).optional(),
         thread_id: z.string().optional().describe('Only with target "thread".'),
-        harness: z.enum(HARNESS_IDS as unknown as [HarnessId, ...HarnessId[]]).optional().describe('Only with new_thread.')
+        harness: z.enum(HARNESS_IDS as unknown as [HarnessId, ...HarnessId[]]).optional().describe('Only with new_thread.'),
+        ...deviceShape
       },
-      handler: (async (a: Timing & { title: string; prompt: string; target?: 'coordinator' | 'new_thread' | 'thread'; thread_id?: string; harness?: HarnessId }) =>
-        run(() => {
+      handler: (async (a: Timing & { title: string; prompt: string; target?: 'coordinator' | 'new_thread' | 'thread'; thread_id?: string; harness?: HarnessId; device?: string }) =>
+        run(async () => {
           const target = a.target ?? 'coordinator'
           if (target === 'thread' && !a.thread_id) throw new ToolError('target "thread" needs thread_id.')
           const mode: ScheduleMode = target === 'thread' ? 'followup' : target === 'new_thread' ? 'thread' : 'coordinator'
-          const t = saveSchedule(
+          return create(
             {
               projectId,
               title: a.title,
@@ -225,11 +260,10 @@ export function coordinatorScheduleToolDefs(projectId: string): ScheduleToolDef[
               harness: mode === 'thread' ? (a.harness ?? null) : null,
               enabled: true
             },
-            new Date(),
+            a.device,
+            'coordinator',
             'coordinator'
           )
-          getRepo().addEvent('schedule.created', { scheduleId: t.id, by: 'coordinator' }, projectId)
-          return created(t)
         })) as ScheduleToolDef['handler']
     },
     listTool(projectId),

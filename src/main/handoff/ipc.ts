@@ -5,7 +5,7 @@ import { handle } from '../ipc/handle'
 import { dropQueued, dropWanted, otherComputers, pairings, wantedHere } from '../hub/connector-outbox'
 import { HandoffChangesError } from './changes'
 import { peers } from './peers'
-import { startOrAsk } from './question'
+import { startOrAsk, tellPaused } from './question'
 import { bringConnectors, bringHere, compareConnectors, devicePairingCode, getHandoffStatus, isRemoteEnabled, pairDevice, pinPeerProject, reclaimProject, reclaimThreads, refreshDeviceList, setRemoteEnabled, shareConnector, signInForDevice, signInHere, skipSignInForDevice, startHandoff } from './service'
 
 /** ask: the window asks the user itself. Without it nothing is replaced: an error, for handoff.start a question card. */
@@ -23,18 +23,18 @@ export function registerHandoffIpc(): void {
   handle('devices.list', () => getRepo().listDevices())
   handle('devices.refresh', () => refreshDeviceList())
   handle('handoff.start', async (projectId, deviceId, opts) => {
-    if (opts?.ask) return asking(opts, (replace) => startHandoff(projectId, deviceId, { threadIds: opts.threadIds, replace }))
-    await startOrAsk(projectId, deviceId)
+    if (opts?.ask) return asking(opts, (replace) => startHandoff(projectId, deviceId, { threadIds: opts.threadIds, moveSchedules: opts.moveSchedules, replace }))
+    if ((await startOrAsk(projectId, deviceId)) === 'done') tellPaused(projectId)
     return null
   })
   handle('handoff.status', (projectId) => getHandoffStatus(projectId))
-  handle('handoff.reclaim', (projectId, opts) => asking(opts, (replace) => reclaimProject(projectId, replace)))
+  handle('handoff.reclaim', (projectId, opts) => asking(opts, (replace) => reclaimProject(projectId, { replace, moveSchedules: opts?.moveSchedules })))
   handle('handoff.reclaimThreads', (threadIds, opts) => asking(opts, (replace) => reclaimThreads(threadIds, replace)))
   handle('peers.projects', () => peers()?.projects() ?? [])
   handle('peers.chats', () => peers()?.chats() ?? [])
   handle('peers.icons', () => peers()?.icons() ?? {})
   handle('peers.pin', (projectId, pinned) => pinPeerProject(projectId, pinned === true))
-  handle('peers.bringHere', (projectId, opts) => asking(opts, (replace) => bringHere(projectId, replace)))
+  handle('peers.bringHere', (projectId, opts) => asking(opts, (replace) => bringHere(projectId, { replace, moveSchedules: opts?.moveSchedules })))
   handle('devices.pairings', () => pairings())
   handle('devices.pairingCode', (id) => devicePairingCode(id))
   handle('devices.pair', (id, code) => pairDevice(id, code))

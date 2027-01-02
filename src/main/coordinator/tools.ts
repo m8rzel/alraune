@@ -27,6 +27,7 @@ import { designToolDefs } from '../mcp/design-tools'
 import { COORDINATOR_MCP_TOOL_NAMES } from '../mcp/endpoint'
 import { coordinatorScheduleToolDefs } from '../hub/schedule-tools'
 import { t } from '@shared/i18n'
+import { listSchedules } from '../hub/scheduler'
 
 export const COORDINATOR_MCP_NAME = 'leitstand'
 
@@ -451,15 +452,19 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
     ),
     tool(
       'handoff_start',
-      'Moves this project to another device (device switch). device = name, part of the name (e.g. "Mac mini") or ID of the device; if the input is ambiguous, the reply lists the known devices. Only when the user explicitly asks for it. If something on the other device would be replaced, the user is asked with a card first.',
-      { device: z.string().min(1) },
+      'Moves this project to another device (device switch). device = name, part of the name (e.g. "Mac mini") or ID of the device; if the input is ambiguous, the reply lists the known devices. Only when the user explicitly asks for it. Scheduled tasks of the project: move_schedules true moves them along, false leaves them on this computer, paused. Set it only if the user has said so, otherwise leave it out: the user is then asked with a card. If something on the other device would be replaced, the user is asked with a card as well.',
+      { device: z.string().min(1), move_schedules: z.boolean().optional() },
       async (a) =>
         run(async () => {
           const m = resolveDevice(getRepo().listDevices(), a.device)
           if ('error' in m) throw new ToolError(m.error)
-          if ((await startOrAsk(projectId, m.device.id)) === 'asked')
-            return text(`Nothing has been moved yet: there are changes on ${m.device.name} that would be replaced. A question card in the project chat asks the user, and only their answer on the card counts. You cannot confirm it. After a yes the switch starts by itself: do not call this tool again and end your turn with one short sentence.`)
-          return text(`Device switch to ${m.device.name} complete – the project now runs there and is locked here.`)
+          if ((await startOrAsk(projectId, m.device.id, { moveSchedules: a.move_schedules })) === 'asked')
+            return text(`Nothing has been moved yet: the user has to decide something first (what happens to the scheduled tasks, or changes on ${m.device.name} that would be replaced). A question card in the project chat asks them, and only their answer on the card counts. You cannot confirm it. After their answer the switch continues by itself, possibly with a second card: do not call this tool again and end your turn with one short sentence.`)
+          const paused = listSchedules(projectId).filter((x) => x.enabled).length
+          return text(
+            `Device switch to ${m.device.name} complete – the project now runs there and is locked here.` +
+              (paused ? ` ${paused} scheduled task(s) stay on this computer, paused until the project is back. Tell the user; they can move them under Library › Scheduled tasks.` : '')
+          )
         })
     )
   ]

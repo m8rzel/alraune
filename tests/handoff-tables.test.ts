@@ -130,9 +130,11 @@ describe('Feature tables in the round trip', () => {
     expect(readFileSync(join(B.home, 'Exporte', 'v3', 'bericht.html'), 'utf8')).toBe('<h1>v3</h1>')
     expect(existsSync(join(B.home, 'Exporte', 'v3', 'bild.png'))).toBe(true)
     expect(existsSync(join(B.home, 'Exporte', 'fremd.txt'))).toBe(false)
-    // Schedule: content the same, next run is computed from now on the target
-    const sch = bdb.prepare("SELECT * FROM hub_schedules WHERE id = 'sch1'").get() as Row
-    expect(sch).toMatchObject({ project_id: pid, title: 'Morgenbericht', prompt: 'Stand?', last_run_at: '2026-11-30T06:00:00.000Z', next_run_at: null })
+    // A scheduled task belongs to its computer: it neither moves along silently nor touches those of the target
+    expect(bundle.data.tables).not.toHaveProperty('hub_schedules')
+    expect(rows(bdb, 'SELECT id FROM hub_schedules')).toEqual([])
+    expect(rows(db, "SELECT id FROM hub_schedules WHERE id = 'sch1'")).toHaveLength(1)
+    bdb.prepare("INSERT INTO hub_schedules (id, project_id, title, frequency, time, weekdays, mode, prompt, enabled, created_at, updated_at) VALUES ('schB', ?, 'B', 'daily', '08:00', '[]', 'coordinator', 'x', 1, ?, ?)").run(pid, ts, ts)
     // Thread settings come along, global ones don't
     expect(B.repo.getSetting(`threads.fallback.${tid}`, null)).toEqual(['codex', 'gemini'])
     expect(B.repo.getSetting(`threads.nextModel.${tid}`, null)).toEqual({ harness: 'codex', model: 'gpt-5', effort: null })
@@ -160,6 +162,7 @@ describe('Feature tables in the round trip', () => {
     }
     await importBundle({ data: again.data, manifest: again.manifest, blobDir, plan: plan2 }, target, B.repo)
     expect(rows(bdb, 'SELECT * FROM browser_origin_grants')).toEqual([])
+    expect(rows(bdb, 'SELECT id FROM hub_schedules')).toEqual([{ id: 'schB' }])
     expect(rows(bdb, 'SELECT * FROM hub_doc_comments')).toEqual([])
     expect(B.repo.getSetting(`threads.nextModel.${tid}`, 'weg')).toBe('weg')
     expect(B.repo.getSetting(`threads.fallback.${tid}`, null)).toEqual(['codex', 'gemini'])

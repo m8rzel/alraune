@@ -1139,6 +1139,21 @@ device handoff's peer server (own Tailscale IP, port 47821, `x-leitstand: 1`, no
   `meta.scheduled`, but no coordinator note per run. If the target thread is deleted, the task switches itself off.
 - Threads and the coordinator create tasks via MCP: `schedule_create`, `schedule_list`, `schedule_delete`. In a thread
   the default target is that thread (followup), for the coordinator the project chat. `created_by` records who created it.
+- **Several computers** (`hub/schedule-devices.ts`): a task is stored on exactly one computer and only that one runs it. Every computer shows all of
+  them: `hub.schedules.devices` has this one first, then the others through `handoff/peers.ts` (`hub.schedules.host` over there, a computer channel).
+  The last known state is kept in the setting `peers.schedules` and shown locked while a computer is unreachable. An older version there answers 403 → "update it there".
+  Times apply in the time zone of the computer that runs the task (`ScheduleHost.timeZone`).
+- **Another computer for a task** (`moveSchedule`): paused copy there under the same ID → pause here → turn on there → delete here. Wherever that breaks off,
+  the task still exists and at most one computer runs it. Turning on, by switch or by saving, is refused while another computer runs the same ID or has a copy that
+  can't be checked right now (`assertRunsNowhereElse`). New tasks bring their ID along (`newId`), so a second attempt after a lost answer overwrites the first.
+- **Device handoff never moves tasks on its own** (`hub_schedules` is in `HANDOFF_EXCLUDED_TABLES`): they stay on their computer and pause visibly (`waitsFor`)
+  until the project is back. The handoff asks "Move the scheduled tasks along?" (`moveSchedules`); then `moveProjectSchedules` runs after the handoff.
+  With both questions, the one about the tasks comes first and the warning about changes at the target last; its answer starts everything, and canceling either one moves
+  nothing. In the window that's the checkbox or dialog, for the phone and the coordinator `question.ts` puts one card after the other into the project chat.
+  Resting copies left by older versions, which copied them along, are dropped once the other computer reports the running one.
+- An older version still sends `hub_schedules` in the handoff: the rows are ignored (`schemaGaps`), and the end of the handoff says how many tasks stay there.
+- `schedule_create` takes `device`; if the project isn't on that computer it refuses and says where the task can run.
+- Tests: `tests/schedule-devices.test.ts`, `tests/peers.test.ts`; two real instances: `scripts/check-schedule-devices.cjs`.
 - Claude Code's own schedules (`CronCreate`, `CronList`, `CronDelete`, `ScheduleWakeup`) are blocked with the Leitstand MCP via
   `--disallowedTools` (`HARNESS_CRON_TOOLS` in `mcp/endpoint.ts`): they end with the process and would be invisible in
   Alraune. Thread and coordinator rules point to `schedule_create`.

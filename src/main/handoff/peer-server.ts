@@ -28,7 +28,7 @@ import { PRODUCT_NAME } from '@shared/brand'
 import { ARTIFACT_PREVIEW_PREFIX, MEDIA_PREFIX, type RemoteBridge } from './remote'
 import { SIM_STREAM_PREFIX } from '../simulator/remote'
 import { CONNECTOR_ADD_PATH, CONNECTOR_ASK_PATH, CONNECTOR_JSON_LIMIT, helloPart, type ConnectorReceiver } from './connector-share'
-import { t } from '@shared/i18n'
+import { t, tn } from '@shared/i18n'
 
 export interface PeerServerOptions {
   /** Eigene Tailscale-IPv4 (Tests: 127.0.0.1). */
@@ -48,7 +48,8 @@ export interface PeerServerOptions {
   /** threadIds only for chats without a project: send back exactly these. */
   /** replace: confirmed over there. onChecked: call as soon as nothing speaks against it; only then the other device gets its answer. */
   onReturnRequested?: (projectId: string, from: PeerIdentity, threadIds: string[] | undefined, opts: { replace?: string[]; onChecked: () => void }) => Promise<void> | void
-  onProgress?: (projectId: string, phase: 'transferring' | 'importing' | 'resuming' | 'done' | 'failed', percent: number, detail?: string) => void
+  /** retry: with 'failed', the source starts over once by itself (startHandoff, movedOn) */
+  onProgress?: (projectId: string, phase: 'transferring' | 'importing' | 'resuming' | 'done' | 'failed', percent: number, detail?: string, retry?: boolean) => void
   /** Remote control for the iPhone app under /leitstand/remote/… (remote.ts). Without it: 404. */
   remote?: RemoteBridge
   /** Add a connector from another own computer. Without it: not offered. */
@@ -181,7 +182,7 @@ export async function startPeerServer(opts: PeerServerOptions): Promise<PeerServ
       if (busy.has(data.projectId)) throw new HttpError(409, t('An import is running for this project right now'))
       // Report rejections here too: after our own return request the UI would otherwise wait forever
       const refuse = (err: HttpError): never => {
-        opts.onProgress?.(data.projectId, 'failed', 0, err.message)
+        opts.onProgress?.(data.projectId, 'failed', 0, err.message, !!err.extra.movedOn)
         throw err
       }
       try {
@@ -289,10 +290,18 @@ export async function startPeerServer(opts: PeerServerOptions): Promise<PeerServ
         clearBlobDir(stagingDir(pid))
         opts.onProgress?.(pid, 'resuming', 97, t('Resuming threads'))
         await opts.onImported?.(result, who, offer.data.sourceDevice)
-        opts.onProgress?.(pid, 'done', 100, [t('Taken over from {device}', { device: offer.data.sourceDevice }), backup && t('Backup of the replaced files: {path}', { path: backup.path })].filter(Boolean).join('. '))
+        // Only older versions send them; they stay there, and nobody was asked
+        const sent = (offer.data.tables as Record<string, { enabled?: unknown }[] | undefined>).hub_schedules
+        const waiting = Array.isArray(sent) ? sent.filter((x) => x.enabled).length : 0
+        const notes = [
+          t('Taken over from {device}', { device: offer.data.sourceDevice }),
+          waiting && tn(waiting, '{count} scheduled task stays there, paused', '{count} scheduled tasks stay there, paused'),
+          backup && t('Backup of the replaced files: {path}', { path: backup.path })
+        ]
+        opts.onProgress?.(pid, 'done', 100, notes.filter(Boolean).join('. '))
         return send(res, 200, { ok: true, projectPath: result.projectPath, resumed: result.resumeThreadIds, warnings: result.warnings, written: result.written, kept: result.kept, deleted: result.deleted, backupPath: backup?.path ?? null })
       } catch (err) {
-        opts.onProgress?.(pid, 'failed', 0, (err as Error).message)
+        opts.onProgress?.(pid, 'failed', 0, (err as Error).message, err instanceof HttpError && !!err.extra.movedOn)
         throw err
       } finally {
         busy.delete(pid)
