@@ -359,4 +359,11 @@ export default {
   'This artifact has no web address': 'Dieses Artefakt hat keine Webadresse',
   'First set up “Storage & key” in the settings on the Mac': 'Richte dafür erst in den Einstellungen am Mac „Speicherort & Schlüssel“ ein',
   'There is no read link for this kind': 'Für diese Art gibt es keinen Lese-Link',
+  'Not updated, nothing was changed: {error}': 'Nicht aktualisiert, nichts wurde verändert: {error}',
+  'The changes from “{title}” are now in the project folder ({target}).': 'Die Änderungen aus „{title}“ sind jetzt im Projektordner ({target}).',
+  'Pushed, but the project folder does not have it yet. {reason}': 'Gepusht, aber noch nicht im Projektordner. {reason}',
+  'The changes from “{title}” are pushed, but the project folder does not have them yet. {reason}': 'Die Änderungen aus „{title}“ sind gepusht, aber noch nicht im Projektordner. {reason}',
+  'Pushed – not in the project folder yet': 'Gepusht – noch nicht im Projektordner',
+  'The project folder has commits of its own and lacks newer pushed ones that this thread builds on. Nothing was changed – choose “Merge” to combine both.': 'Der Projektordner hat eigene Commits, und ihm fehlen neuere gepushte, auf denen dieser Thread aufbaut. Es wurde nichts geändert. Wähle „Merge“, um beides zusammenzuführen.',
+  'Conflict with newer changes that are pushed but not in the project folder yet – merge the remote branch into the thread first.': 'Konflikt mit neueren Änderungen, die gepusht, aber noch nicht im Projektordner sind. Hol den Remote-Branch zuerst in den Thread.',
 } satisfies Record<string, string>

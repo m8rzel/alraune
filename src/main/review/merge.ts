@@ -8,11 +8,12 @@ import type { MergeMode, MergePreview, MergeResult } from '@shared/api/review'
 import type { MessageRole, Project, Thread } from '@shared/types'
 import { emitUi } from '../bus'
 import { getRepo } from '../context'
-import { baseCommit, diffFiles, resolveThreadWorkdir, ReviewUnavailable, snapshotFor, worktreeRootFor, type ThreadWorkdir } from './diff'
-import { git, gitOut, gitOutAt, parsePorcelainZ, type GitHost } from './git'
+import { baseline, diffFiles, resolveThreadWorkdir, ReviewUnavailable, snapshotFor, worktreeRootFor, type ThreadWorkdir } from './diff'
+import { git, gitOut, gitOutAt, overlappingPaths, parsePorcelainZ, type GitHost } from './git'
 import { workLocationFor } from '../harness/types'
 import { targetOf } from '../locations/remote'
 import { probeRemoteWorkdir, remoteGitHost } from './remote-git'
+import { UPDATE_TIMEOUT_MS, freshen, syncProject, withFolderLock } from '../projects/folder-sync'
 import { closeThreadPty } from '../threads/pty'
 import { isThreadActive } from '../threads/manager'
 import { PRODUCT_NAME } from '@shared/brand'
@@ -43,19 +44,6 @@ export function parseMergeTree(out: string, code: number): { tree: string | null
   return { tree, conflicts }
 }
 
-/** Open paths that a merge writing `changed` would touch: the same path, or a file where the other side has a folder. */
-export function overlappingPaths(open: string[], changed: string[]): string[] {
-  const files = new Set(changed)
-  const folders = new Set<string>()
-  for (const c of changed) for (let i = c.indexOf('/'); i > 0; i = c.indexOf('/', i + 1)) folders.add(c.slice(0, i))
-  return open.filter((raw) => {
-    const p = raw.replace(/\/$/, '') // nested repos are reported as "folder/"
-    if (files.has(p) || folders.has(p)) return true
-    for (let i = p.indexOf('/'); i > 0; i = p.indexOf('/', i + 1)) if (files.has(p.slice(0, i))) return true
-    return false
-  })
-}
-
 async function mergeTree(host: GitHost, repoTop: string, ours: string, theirs: string): Promise<{ tree: string | null; conflicts: string[] }> {
   const r = await host.run(repoTop, ['merge-tree', '--write-tree', '--name-only', '--no-messages', ours, theirs])
   if (r.code !== 0 && r.code !== 1) throw new Error(t('Conflict check failed: {error}', { error: r.err.split('\n')[0] }))
@@ -66,6 +54,11 @@ interface Prepared {
   wd: ThreadWorkdir
   preview: MergePreview
   projectHead: string | null
+  /** Commit the result builds on: projectHead, or the newer remote state the folder only lacks. */
+  onto: string | null
+  /** Last commit of the thread branch. */
+  tip: string | null
+  needsMerge: boolean
   /** Source for the merge (thread branch, with uncommitted changes a probe commit on top of it). */
   source: string | null
   tree: string | null
@@ -91,7 +84,7 @@ async function prepare(threadId: string): Promise<Prepared | { unavailable: stri
     worktreeUncommitted: 0,
     commits: 0
   }
-  const out: Prepared = { wd, preview, projectHead: null, source: null, tree: null }
+  const out: Prepared = { wd, preview, projectHead: null, onto: null, tip: null, needsMerge: false, source: null, tree: null }
   const block = (msg: string) => ((preview.blocker = msg), out)
 
   const h = wd.host
@@ -104,7 +97,9 @@ async function prepare(threadId: string): Promise<Prepared | { unavailable: stri
   preview.targetBranch = target.ok ? target.out.trim() : null
   preview.worktreeUncommitted = snap.dirtyFiles.length
   out.projectHead = projectHead
-  const base = await baseCommit(wd.repoTop, snap.tip, h)
+  const { base, needsMerge, ...line } = await baseline(wd, snap.tip)
+  const onto = line.onto ?? projectHead
+  Object.assign(out, { onto, needsMerge, tip: snap.tip })
   const [files, count] = await Promise.all([diffFiles(wd.root, base, snap.tree, h), gitOutAt(h, wd.root, ['rev-list', '--count', `${base}..${snap.tip}`])])
   preview.files = files
   preview.commits = Number(count) || 0
@@ -116,9 +111,11 @@ async function prepare(threadId: string): Promise<Prepared | { unavailable: stri
 
   // Probe commit for uncommitted worktree changes: only an object, no ref is changed
   out.source = snap.dirtyFiles.length ? await gitOutAt(h, wd.root, ['commit-tree', snap.tree, '-p', snap.tip, '-m', 'Leitstand-Probe'], PROBE_ENV) : snap.tip
-  const mt = await mergeTree(h, wd.repoTop, projectHead, out.source)
+  const mt = await mergeTree(h, wd.repoTop, onto, out.source)
   preview.conflicts = mt.conflicts
   out.tree = mt.tree
+  if (mt.conflicts.length && onto !== projectHead)
+    return block(t('Conflict with newer changes that are pushed but not in the project folder yet – merge the remote branch into the thread first.'))
   if (mt.conflicts.length) return block(tn(mt.conflicts.length, 'Conflict in {count} file – cannot merge.', 'Conflict in {count} files – cannot merge.'))
   // Result equals the project state (e.g. already applied after a squash): no empty commit
   if (mt.tree === (await gitOutAt(h, wd.repoTop, ['rev-parse', `${projectHead}^{tree}`]))) return block(t('The changes are already in the project.'))
@@ -131,7 +128,15 @@ async function prepare(threadId: string): Promise<Prepared | { unavailable: stri
   return out
 }
 
+/** Local project: get the newest state first. Applying on top of an old one would drift apart from the remote. */
+async function freshenFor(threadId: string, minGapMs?: number): Promise<void> {
+  const thread = getRepo().getThread(threadId)
+  const project = thread && getRepo().getProject(thread.projectId)
+  if (project && !project.lockedByDevice && !(project.location ?? 'local').startsWith('ssh:')) await freshen(project.path, minGapMs)
+}
+
 export async function mergePreview(threadId: string): Promise<MergePreview> {
+  await freshenFor(threadId)
   const p = await prepare(threadId)
   if ('unavailable' in p) {
     const t = getRepo().getThread(threadId)
@@ -155,29 +160,47 @@ export async function commitWorktreeChanges(wd: ThreadWorkdir): Promise<boolean>
 
 export async function mergeThread(threadId: string, mode: MergeMode, message?: string): Promise<MergeResult> {
   if (mode !== 'merge' && mode !== 'squash') throw new Error(t('Unknown merge mode'))
+  const before = getRepo().getThread(threadId)
+  await freshenFor(threadId, 5_000)
   const first = await prepare(threadId)
+  // The update just brought the thread's own, already pushed changes into the folder (review/arrived.ts)
+  const now = getRepo().getThread(threadId)
+  if (before?.status === 'review' && now?.status === 'done' && !('unavailable' in first)) return { ok: true, commit: first.projectHead, conflicts: [], message: now.stepText ?? '' }
   if ('unavailable' in first) return { ok: false, commit: null, conflicts: [], message: first.unavailable }
   if (!first.preview.ok) return { ok: false, commit: null, conflicts: first.preview.conflicts, dirtyFiles: first.preview.dirtyFiles, message: first.preview.blocker ?? t('Cannot merge') }
-  const wd = first.wd
+  if (mode === 'squash' && first.needsMerge) return { ok: false, commit: null, conflicts: [], message: needsMergeText() }
+  const res = await withFolderLock(first.wd.repoTop, () => applyThread(threadId, first.wd, mode, message))
+  // The hint about the folder may have changed
+  if (res.ok) void syncProject(first.wd.project.id, { minGapMs: Infinity }).catch(() => undefined)
+  return res
+}
+
+/** A squash would duplicate the pushed commits, and a merge commit is only made if the user chose one. */
+const needsMergeText = (): string => t('The project folder has commits of its own and lacks newer pushed ones that this thread builds on. Nothing was changed – choose “Merge” to combine both.')
+
+async function applyThread(threadId: string, wd: ThreadWorkdir, mode: MergeMode, message?: string): Promise<MergeResult> {
   await commitWorktreeChanges(wd)
   // Check again after recording (the project folder might have changed in the meantime)
   const p = await prepare(threadId)
   if ('unavailable' in p) return { ok: false, commit: null, conflicts: [], message: p.unavailable }
-  if (!p.preview.ok || !p.tree || !p.projectHead || !p.source) return { ok: false, commit: null, conflicts: p.preview.conflicts, dirtyFiles: p.preview.dirtyFiles, message: p.preview.blocker ?? t('Cannot merge') }
+  if (!p.preview.ok || !p.tree || !p.projectHead || !p.onto || !p.source) return { ok: false, commit: null, conflicts: p.preview.conflicts, dirtyFiles: p.preview.dirtyFiles, message: p.preview.blocker ?? t('Cannot merge') }
 
+  if (mode === 'squash' && p.needsMerge) return { ok: false, commit: null, conflicts: [], message: needsMergeText() }
   const title = wd.thread.title
   const msg = (message?.trim() || (mode === 'squash' ? title : `Merge thread “${title}” (${wd.branch})`)) + `\n\n${PRODUCT_NAME} thread ${wd.thread.id}, branch ${wd.branch}`
-  const parents = mode === 'merge' ? ['-p', p.projectHead, '-p', p.source] : ['-p', p.projectHead]
-  const commit = await gitOutAt(wd.host, wd.repoTop, ['commit-tree', p.tree, ...parents, '-m', msg])
-  // Fast-forward only: fails without changes if the project folder has moved in the meantime
-  const ff = await wd.host.run(wd.repoTop, ['merge', '--ff-only', '-q', commit])
+  const parents = mode === 'merge' ? ['-p', p.onto, '-p', p.source] : ['-p', p.onto]
+  // Everything is already pushed and the folder only lacks it: no commit of its own, just move forward
+  const pushed = p.onto !== p.projectHead && p.tree === (await gitOutAt(wd.host, wd.repoTop, ['rev-parse', `${p.onto}^{tree}`]))
+  const commit = pushed ? p.onto : await gitOutAt(wd.host, wd.repoTop, ['commit-tree', p.tree, ...parents, '-m', msg])
+  // Fast-forward only: fails without changes if the project folder has moved in the meantime or an ignored file is in the way
+  const ff = await wd.host.run(wd.repoTop, ['merge', '--ff-only', '--no-overwrite-ignore', '-q', commit], undefined, UPDATE_TIMEOUT_MS)
   if (!ff.ok) return { ok: false, commit: null, conflicts: [], message: t('Project folder unchanged – cannot fast-forward: {error}', { error: ff.err.split('\n')[0] }) }
   const head = await gitOutAt(wd.host, wd.repoTop, ['rev-parse', 'HEAD'])
   if (head !== commit) return { ok: false, commit: null, conflicts: [], message: t('Unexpected state after merging – please check the project folder.') }
 
   const repo = getRepo()
   const target = p.preview.targetBranch
-  repo.addEvent('thread.merged', { mode, target, commit, branch: wd.branch, files: p.preview.files.length, ...(wd.host.location ? { location: wd.host.location } : {}) }, wd.project.id, wd.thread.id)
+  repo.addEvent('thread.merged', { mode, target, commit, tip: p.tip, branch: wd.branch, files: p.preview.files.length, ...(wd.host.location ? { location: wd.host.location } : {}) }, wd.project.id, wd.thread.id)
   const th = repo.updateThread(wd.thread.id, { status: 'done', stepText: t('Merged into {target}', { target }) })
   emitUi({ type: 'thread.updated', projectId: th.projectId, threadId: th.id })
   postChatEvent(
@@ -209,7 +232,7 @@ export async function unappliedFiles(threadId: string): Promise<number | null> {
     const wd = await resolveThreadWorkdir(threadId)
     const h = wd.host
     const [snap, head] = await Promise.all([snapshotFor(wd), gitOutAt(h, wd.repoTop, ['rev-parse', 'HEAD'])])
-    const files = await diffFiles(wd.root, await baseCommit(wd.repoTop, snap.tip, h), snap.tree, h)
+    const files = await diffFiles(wd.root, (await baseline(wd, snap.tip)).base, snap.tree, h)
     if (!files.length) return 0
     // Applied as a squash: the thread's commits aren't in the project, but their content is
     const source = snap.dirtyFiles.length ? await gitOutAt(h, wd.root, ['commit-tree', snap.tree, '-p', snap.tip, '-m', 'Leitstand-Probe'], PROBE_ENV) : snap.tip

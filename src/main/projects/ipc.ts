@@ -12,6 +12,7 @@ import { refreshHarnesses } from '../harness/registry'
 import { HARNESS_LABELS } from '@shared/types'
 import { handle } from '../ipc/handle'
 import { chosenProjectsDir, projectsDirSetting, setProjectsDir } from './default-dir'
+import { syncProject } from './folder-sync'
 import { createFolderTools } from './folders'
 import { moveTargets, moveThread } from './move-thread'
 import { addPin, listPins, removePin } from './pins'
@@ -56,6 +57,8 @@ export function registerProjectToolsIpc(): void {
     emitUi({ type: 'projects.changed' })
     return p
   })
+  handle('projects.folderSync', (projectId) => syncProject(projectId))
+  handle('projects.updateFolder', async (projectId) => void (await syncProject(projectId, { minGapMs: 0, byUser: true })))
   handle('projects.pins.list', (projectId) => listPins(projectId))
   handle('projects.pins.add', (projectId, path) => addPin(projectId, path))
   handle('projects.pins.remove', (projectId, path) => removePin(projectId, path))

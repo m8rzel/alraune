@@ -19,6 +19,7 @@ import { ThreadsTab } from './ThreadsTab'
 import { ThreadView } from './ThreadView'
 import { ContentPanel, ShowContentButton } from './ContentPanel'
 import { ShareButton } from '../../components/share/ShareDialog'
+import { FolderBehindBanner } from '../../components/FolderBehindBanner'
 import { LostShareBanner } from '../../components/share/LostShareBanner'
 import { CHAT_COLUMN_DEFAULT, CHAT_COLUMN_MIN, CHAT_COLUMN_PREF, ContentScope, contentVisible, setContentExpanded, setContentHidden, useContent } from '../../lib/contentTabs'
 import { isInbox } from '@shared/api/peers'
@@ -294,14 +295,17 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const visible = contentVisible(content)
   const [chatW, setChatW] = usePref<number>(CHAT_COLUMN_PREF, CHAT_COLUMN_DEFAULT)
   const chatHidden = visible && content.expanded
+  const ownFolder = !isInbox(projectId) && !s.peerProjects.some((p) => p.id === projectId)
   const conversation = visible && s.threadId ? <ThreadView key={s.threadId} threadId={s.threadId} /> : <ChatPane key={projectId} />
   return (
     <div className="flex min-w-0 flex-1">
+      {chatHidden && ownFolder && <FolderBehindBanner key={projectId} projectId={projectId} hidden />}
       {!chatHidden && (
         <main className={cx('relative flex min-w-0 flex-col', visible ? 'flex-none' : 'flex-1')} style={visible ? { width: Math.max(CHAT_COLUMN_MIN, chatW) } : undefined}>
           <ProjectHeader />
           <LockedBanner />
-          {!isInbox(projectId) && !s.peerProjects.some((p) => p.id === projectId) && <LostShareBanner projectId={projectId} />}
+          {ownFolder && <LostShareBanner projectId={projectId} />}
+          {ownFolder && <FolderBehindBanner key={projectId} projectId={projectId} />}
           <ErrorBoundary label={t('The project chat')}>{conversation}</ErrorBoundary>
           {visible && (
             <ResizeHandle

@@ -11,7 +11,8 @@ import { handle } from '../ipc/handle'
 import { assertThreadUnlocked } from '../services/locks'
 import { deletePreview, deleteThread } from './delete-thread'
 import { dismissInterrupted, interruptedNotice, resumeInterrupted } from './interrupted'
-import { prewarmNewChat, prewarmThread, resumeThread, sendToThread, startThread, stopThread } from './manager'
+import { takeOverApplied } from '../review/arrived'
+import { isThreadActive, prewarmNewChat, prewarmThread, resumeThread, sendToThread, startThread, stopThread } from './manager'
 import { closePty, openPty, resizePty, writePty } from './pty'
 import { t as tr } from '@shared/i18n'
 
@@ -79,7 +80,11 @@ export function registerThreadIpc(): void {
     emitUi({ type: 'thread.updated', projectId: t.projectId, threadId })
   })
 
-  handle('pty.open', (threadId) => openPty(threadId))
+  handle('pty.open', async (threadId) => {
+    // Pushed by hand from here after merging: same state as in the project folder
+    if (!isThreadActive(threadId)) await takeOverApplied(threadId)
+    return openPty(threadId)
+  })
   handle('pty.write', (ptyId, data) => writePty(ptyId, data))
   handle('pty.resize', (ptyId, cols, rows) => resizePty(ptyId, cols, rows))
   handle('pty.close', (ptyId) => closePty(ptyId))

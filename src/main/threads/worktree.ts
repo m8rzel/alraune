@@ -11,6 +11,7 @@ import { workLocationFor } from '../harness/types'
 import { childPathEnv } from '../harness/util'
 import { containerMountsPath } from '../locations/docker'
 import { prepareRemoteWorktree } from '../locations/remote'
+import { freshen, NO_HOOKS, threadStartPoint } from '../projects/folder-sync'
 import { PRODUCT_NAME } from '@shared/brand'
 import { t } from '@shared/i18n'
 
@@ -101,12 +102,23 @@ export async function prepareWorkdir(opts: {
   // Folder deleted by hand: git still has it registered and would refuse to create it again. Only this one entry goes.
   if (!existsSync(wtRoot) && (await isRegisteredWorktree(top.out, wtRoot))) await git(top.out, ['worktree', 'remove', '--force', wtRoot])
   const exists = await git(top.out, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`])
-  const add = exists.ok
-    ? await git(top.out, ['worktree', 'add', wtRoot, branch])
-    : await git(top.out, ['worktree', 'add', wtRoot, '-b', branch])
+  // A new thread starts from the current state, including what was pushed or merged elsewhere in the meantime
+  if (!exists.ok) await freshen(opts.projectPath)
+  const start = exists.ok ? '' : await threadStartPoint(opts.projectPath)
+  const add = exists.ok ? await git(top.out, ['worktree', 'add', wtRoot, branch]) : await git(top.out, ['worktree', 'add', '--no-track', '-b', branch, wtRoot, start])
   if (!add.ok) return plain(t('The worktree could not be created ({error}) – the thread works directly in the project folder.', { error: add.err.split('\n')[0] }))
   await excludeLeitstandDir(wtRoot)
+  mkdirSync(cwd, { recursive: true }) // the subfolder may be gone in the newer state
   return { path: cwd, branch, kind: 'worktree', note: t('Own worktree on branch {branch}.', { branch }), fromBranch: exists.ok }
+}
+
+/** A prepared worktree nobody has worked in yet may have been waiting for a while: move it to the current state. */
+export async function refreshPreparedWorkdir(projectPath: string, wd: Workdir): Promise<void> {
+  if (wd.kind !== 'worktree' || !wd.branch) return
+  await freshen(projectPath)
+  let start = await threadStartPoint(projectPath)
+  if (start === 'HEAD') start = (await git(projectPath, ['rev-parse', 'HEAD'])).out
+  if (start) await git(wd.path, [...NO_HOOKS, 'merge', '--ff-only', '--no-autostash', '-q', start])
 }
 
 async function isRegisteredWorktree(repoTop: string, wtRoot: string): Promise<boolean> {
@@ -166,7 +178,7 @@ export async function renameWorktreeBranch(cwd: string, branch: string): Promise
 
 /**
  * Clean up a never-used, prewarmed work folder: scratch folder only if empty, worktree only without changes
- * (git worktree remove without --force) and the branch only without its own commits (git branch -d). Otherwise everything stays.
+ * (git worktree remove without --force) and the branch only without its own commits. Otherwise everything stays.
  */
 export async function discardPreparedWorkdir(opts: { projectPath: string; dataDir: string; projectId: string; threadId: string; wd: Workdir }): Promise<void> {
   if (opts.wd.kind !== 'worktree' || !opts.wd.branch) return
@@ -175,5 +187,7 @@ export async function discardPreparedWorkdir(opts: { projectPath: string; dataDi
   const top = await git(opts.projectPath, ['rev-parse', '--show-toplevel'])
   if (!top.ok) return
   if (!(await git(top.out, ['worktree', 'remove', wtRoot])).ok) return
-  await git(top.out, ['branch', '-d', opts.wd.branch])
+  // It may have started from a newer state than the folder has, which `branch -d` would take for unmerged work
+  const own = await git(top.out, ['rev-list', '--count', `refs/heads/${opts.wd.branch}`, '--not', 'HEAD', '--remotes'])
+  if (own.ok && own.out === '0') await git(top.out, ['branch', '-D', opts.wd.branch])
 }

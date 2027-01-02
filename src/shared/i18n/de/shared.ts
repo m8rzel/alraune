@@ -238,4 +238,14 @@ export default {
   'Try out 3D model': '3D-Modell ausprobieren',
   'Load test 3D model': '3D-Modell belasten',
   'Write building instructions': 'Bauanleitung schreiben',
+  // Project folder behind its remote branch (folder-state.ts)
+  'The project folder is {count} change behind.': 'Der Projektordner liegt {count} Änderung zurück.',
+  'The project folder is {count} changes behind.': 'Der Projektordner liegt {count} Änderungen zurück.',
+  'You have changes there that are not committed. They stay as they are when you update.': 'Du hast dort nicht committete Änderungen. Beim Aktualisieren bleiben sie, wie sie sind.',
+  'You also changed {count} of these files there. Commit it first.': 'Du hast dort {count} der Dateien selbst geändert. Committe sie zuerst.',
+  'You also changed {count} of these files there. Commit them first.': 'Du hast dort {count} der Dateien selbst geändert. Committe sie zuerst.',
+  'It also has commits of its own that are not pushed. Both have to be merged first.': 'Er hat auch eigene Commits, die nicht gepusht sind. Beides muss erst zusammengeführt werden.',
+  'A merge or rebase is still unfinished there. Finish it first.': 'Dort ist ein Merge oder Rebase noch nicht fertig. Schließ ihn zuerst ab.',
+  'A thread is working right there. It updates once the thread is done.': 'Dort arbeitet gerade ein Thread. Danach wird er aktualisiert.',
+  'Updating by itself did not work.': 'Das automatische Aktualisieren hat nicht geklappt.',
 } satisfies Record<string, string>

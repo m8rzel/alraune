@@ -50,7 +50,9 @@ import { existsSync, rmdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { isInbox, scratchDirIn } from './inbox'
 import { setPendingWorkdirResolver } from '../hub/connector-proxy'
-import { branchNameFor, discardPreparedWorkdir, prepareWorkdir, renameWorktreeBranch, restoreWorkdir, type Workdir } from './worktree'
+import { branchNameFor, discardPreparedWorkdir, prepareWorkdir, refreshPreparedWorkdir, renameWorktreeBranch, restoreWorkdir, type Workdir } from './worktree'
+import { followPush, settlePushed, takeOverApplied } from '../review/arrived'
+import { syncProject } from '../projects/folder-sync'
 import { threadDiff } from '../review/diff'
 import { stripArtifactLinks } from '@shared/artifact-links'
 import { type DeliveryState, deliveryOf, nextDelivery } from '@shared/delivery'
@@ -784,6 +786,11 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
     if (ar.stopping) return
   }
 
+  // Merged since the last run: the thread continues from what is in the project folder now
+  const applied = takeOverApplied(t.id)
+  if (applied) await applied
+  if (ar.stopping) return
+
   const location = workLocationFor(project.location, t.worktreePath ?? project.path)
   // Never silently run unsupported locations (cloud) locally.
   assertLocationSupported(location)
@@ -881,6 +888,9 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   const toolNames = new Map<string, string>()
   /** Tool calls without their own message (checklist) – don't show their result either. */
   const silentTools = new Set<string>()
+  /** Steps that push or merge a pull request: afterwards the project folder follows at once. */
+  const pushSteps = new Set<string>()
+  let pushed = false
   /** Running tool steps (without checklist): only interrupt when none is open anymore. */
   const openTools = ar.openTools
   /**
@@ -1006,6 +1016,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
         } catch {
           /* doesn't matter */
         }
+        if (PUSH_RE.test(input)) pushSteps.add(e.id)
         addMsg({ projectId: t.projectId, threadId: t.id, role: 'thread', kind: 'tool_use', content: e.summary, meta: { toolId: e.id, name: e.name, input } })
         patchThread(t.id, { stepText: readableToolStep(e.name, e.input) })
         break
@@ -1013,6 +1024,10 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
       case 'tool_result': {
         const name = toolNames.get(e.id) ?? ''
         openTools.delete(e.id)
+        if (pushSteps.delete(e.id)) {
+          pushed = true
+          void followPush(t.id, { pushed: true }).catch((err) => console.warn('[threads] Project folder after the push:', (err as Error).message))
+        }
         if (silentTools.has(e.id)) break
         if (e.output.trim() || e.isError)
           addMsg({
@@ -1236,12 +1251,16 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   // to review either. Both go straight to "Erledigt" instead of "Review bereit".
   clearCrashResumes(t.id)
   const direct = !cur.branch
-  const untouched = !failed && !direct && (await threadDiff(t.id).then((d) => d.available && !d.files.length && !d.commits && !d.uncommitted, () => false))
-  const status: ThreadStatus = failed ? 'failed' : direct || untouched ? 'done' : 'review'
+  // Pushed straight to the project's branch: in the folder by now, or still open with the reason
+  const landed = failed || direct ? null : await settlePushed(t.id, { pushed: pushed || pushSteps.size > 0 }).catch((err) => (console.warn('[threads] Project folder after the run:', (err as Error).message), null))
+  // Written or stopped while the folder was being updated: no completion either
+  if (ar.queue.length || ar.stopping) return
+  const untouched = !failed && !direct && !landed && (await threadDiff(t.id).then((d) => d.available && !d.files.length && !d.commits && !d.uncommitted, () => false))
+  const status: ThreadStatus = failed ? 'failed' : direct || untouched || landed?.state === 'arrived' ? 'done' : 'review'
   const done = patchThread(t.id, {
     status: cur.status === 'needs_you' && !failed ? 'needs_you' : status,
     // The reason instead of the status word, which the list already shows
-    stepText: failed ? (limitHit ? tr('Limit reached') : firstLine(stripArtifactLinks(summary)).slice(0, 160) || tr('Run failed')) : direct ? tr('Done', undefined, 'finished') : untouched ? tr('Done – nothing changed') : tr('Done – ready for review'),
+    stepText: failed ? (limitHit ? tr('Limit reached') : firstLine(stripArtifactLinks(summary)).slice(0, 160) || tr('Run failed')) : direct ? tr('Done', undefined, 'finished') : landed ? (landed.state === 'arrived' ? tr('Merged into {target}', { target: landed.target }) : tr('Pushed – not in the project folder yet')) : untouched ? tr('Done – nothing changed') : tr('Done – ready for review'),
     unread: true
   })
   const { brief, details } = foldText(summary)
@@ -1256,7 +1275,12 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   })
   emitThreadAttention({ kind: failed ? 'failed' : 'finished', thread: done, text: briefResult(stripArtifactLinks(summary), 200) || (failed ? 'Fehlgeschlagen' : 'Fertig') })
   emitFinished(done, done.status, summary)
+  // It may have merged a pull request or worked in the folder itself, which had to wait until now
+  void syncProject(t.projectId, { minGapMs: 5_000 }).catch((err) => console.warn('[threads] Project folder:', (err as Error).message))
 }
+
+/** A step that may change the remote branch of the project folder. */
+const PUSH_RE = /\bgit\b[^|;&]*\bpush\b|\bgh\s+pr\s+merge\b/
 
 /** The process was ended from outside (another program, a script, the computer shutting down): stopped and resumable. */
 function markInterrupted(ar: ActiveRun, t: Thread): void {
@@ -1575,6 +1599,7 @@ export async function startThread(opts: StartThreadOptions): Promise<Thread> {
   }
 
   let wd = await prepareWorkdir({ projectPath: project.path, dataDir: getCtx().dataDir, projectId: t.projectId, threadId: t.id, title: t.title, location: project.location })
+  if (reuse) await refreshPreparedWorkdir(project.path, wd).catch((err) => console.warn('[threads] Prepared work folder not refreshed:', (err as Error).message))
   // Prewarmed worktree: name the provisional branch after the title (the CLI doesn't know the name, see warmStart)
   if (reuse && wd.kind === 'worktree' && wd.branch) {
     const want = branchNameFor(t.title, t.id)

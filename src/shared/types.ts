@@ -375,6 +375,8 @@ export type UiEvent =
   /** Project chat changed without message.created (sync imported messages, fetched attachments) */
   | { type: 'chat.changed'; projectId: string }
   | { type: 'projects.changed' }
+  /** The project folder was updated from its remote, or is (no longer) behind (src/main/projects/folder-sync.ts) */
+  | { type: 'project.folder'; projectId: string }
   /** State of app updates changed (read update.state again) */
   | { type: 'update.changed' }
   | { type: 'message.created'; projectId: string; threadId: string | null; message: Message }

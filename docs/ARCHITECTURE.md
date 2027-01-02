@@ -201,12 +201,26 @@ Sending: `internal.emit('thread.finished', { projectId, threadId, status, summar
 - `git.ts`: git only via `execFile` with an argument list. `diff.ts`: the thread's working folder is determined from the DB and verified
   (worktree under `<dataDir>/worktrees/<projectId>/<threadId>`, same repo, branch `leitstand/*`); the base is
   `merge-base(HEAD of the project folder, thread branch)`; uncommitted changes via a temporary index, the real one stays untouched.
+  If the folder is behind its remote branch, `baseline` leaves out foreign commits the thread started from, keeps the thread's own
+  pushed ones visible until the folder has them, and applying builds on the remote state (still a fast-forward for the folder).
 - `merge.ts`: preview via `merge-tree --write-tree` without touching the project folder; apply via `commit-tree` +
   `merge --ff-only` (squash or merge), never force, never push; blocked while the thread is running, on conflict, detached HEAD or
   when an open (changed, staged or untracked) file in the project folder is one the merge would write (`overlappingPaths`);
   other open files do not matter and stay as they are. Open worktree changes are first recorded as a commit on the
   thread branch (`--no-verify`, without hooks). A run waiting on a card counts as running. Discard: close the terminal, only remove the worktree if git knows it as a
   linked worktree, only delete its own `leitstand/*` branch.
+- Project folder stays up to date (`projects/folder-sync.ts`, not over SSH; what follows about released threads: local projects only): quiet fetch of only the upstream of the checked-out
+  branch (at most once a minute, waits 10 s at most, no credential prompts) when a project is opened, on return to the window
+  (`FolderBehindBanner.tsx`), before a thread starts (waits 3 s at most) and after a run; then `merge --ff-only` without hooks, autostash
+  or overwriting ignored files. Only if the folder has no uncommitted changes and no commits of its own, no thread works directly in it
+  and no merge/rebase is open; otherwise nothing changes and the project shows how far it is behind and why, with a button if uncommitted
+  files are not affected. `withFolderLock` keeps this and applying a thread apart. New worktrees start from the folder's HEAD, or
+  from the upstream if the folder only lacks commits and could not follow.
+- Released changes reach the folder (`arrived.ts`): after a tool step with `git push`/`gh pr merge` and at the end of a run the folder follows
+  without the minimum interval. Arrived: `thread.merged` with mode `push`, thread done. Blocked: the reason in thread and project
+  chat, the thread stays in review. A pull request counts only once it is merged (state change seen by `github.pullRequests`, or any
+  later fetch). After applying, `takeOverApplied` brings the applied commit into the thread's branch before it runs again or its
+  terminal opens, so pushing from there does not drift apart from the folder.
 - Work folder missing when a run starts (cleaned up outside the app): `restoreWorkdir` (`threads/worktree.ts`) creates it
   again at the same path from the thread's branch and says so in the thread. If that fails, the thread fails with the
   reason; it never moves to the project folder silently.

@@ -2,6 +2,7 @@
 // with cleanup of orphaned worktrees, CLI path and terminal for the harness login, artifact lookup.
 // Mixed into LeitstandApi (src/shared/ipc.ts).
 import type { Artifact, HarnessId, HarnessInfo, Project, Thread } from '../types'
+import type { FolderState } from '../folder-state'
 import type { HarnessLoginHint } from './harness-login'
 
 // ---------- Move thread ----------
@@ -173,6 +174,14 @@ export interface ProjectToolsApi {
   'projects.makeFolder': (parent: string, name: string) => string
   /** Phone app: turn an existing folder into a project (each folder only once). */
   'projects.addFolder': (input: { path: string; name: string }) => Project
+
+  /**
+   * Bring the project folder up to date with its remote branch if nothing can be lost (fetches at most once a minute).
+   * null = up to date or nothing to do, otherwise how far it is behind and why.
+   */
+  'projects.folderSync': (projectId: string) => FolderState | null
+  /** On click: update now, also with uncommitted changes the update does not touch. Fails with the reason. */
+  'projects.updateFolder': (projectId: string) => void
 
   'projects.pins.list': (projectId: string) => PinnedFile[]
   /** File picker (starts in the project folder) and pin. Only paths inside the project folder (realpath). */

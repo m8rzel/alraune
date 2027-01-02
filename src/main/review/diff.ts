@@ -240,14 +240,72 @@ export async function snapshotWorktree(root: string): Promise<WorktreeSnapshot> 
   }
 }
 
-/** Base = merge-base(HEAD of the project folder, thread branch). */
-export async function baseCommit(repoTop: string, tip: string, host: GitHost = LOCAL_GIT): Promise<string> {
-  return gitOutAt(host, repoTop, ['merge-base', 'HEAD', tip])
+/** Is a an ancestor of b (or the same commit)? false also if one of them does not exist, e.g. no upstream. */
+export const isAncestor = async (cwd: string, a: string, b: string): Promise<boolean> => (await git(cwd, ['merge-base', '--is-ancestor', a, b])).ok
+
+export interface Baseline {
+  /** The thread's changes are shown compared to this commit. */
+  base: string
+  /** Applying builds on this newer state of the remote branch if the folder is only behind; null = on HEAD of the folder. */
+  onto: string | null
+  /** The thread builds on pushed commits that the folder, which has commits of its own, does not have: a squash would duplicate them. */
+  needsMerge: boolean
+}
+
+/**
+ * Usually merge-base(HEAD of the project folder, thread branch). If the folder is behind its remote branch, the thread may
+ * have started from the newer state or have pushed its work already: foreign commits are then not the thread's changes, and
+ * its own pushed ones stay visible until the folder has them.
+ */
+export async function baseline(wd: Pick<ThreadWorkdir, 'repoTop' | 'root' | 'host' | 'remote'>, tip: string): Promise<Baseline> {
+  const base = await gitOutAt(wd.host, wd.repoTop, ['merge-base', 'HEAD', tip])
+  const usual = { base, onto: null, needsMerge: false }
+  if (wd.remote) return usual
+  const up = await git(wd.repoTop, ['rev-parse', '--verify', '--quiet', '@{upstream}'])
+  const common = up.ok ? await git(wd.repoTop, ['merge-base', '@{upstream}', tip]) : up
+  if (!common.ok) return usual
+  const head = await gitOut(wd.repoTop, ['rev-parse', 'HEAD'])
+  const upstream = up.out.trim()
+  const shared = common.out.trim()
+  // Nothing in the thread that comes from the remote and is missing in the folder
+  const nothingNew = await isAncestor(wd.repoTop, shared, head)
+  const onlyBehind = await isAncestor(wd.repoTop, head, upstream)
+  const onto = onlyBehind && head !== upstream ? upstream : null
+  if (nothingNew) return { ...usual, onto }
+  return { base: await beforeOwnWork(wd.root, head, shared), onto, needsMerge: !onlyBehind }
+}
+
+/** Reflog entries of commits made in the worktree. Not: fast-forwards and "rebase (start)", which only move to someone else's. */
+const MADE_HERE = /^(commit|cherry-pick|revert|am|(rebase|pull)\b[^:]*\((?!start|finish|abort)|merge .*Merge made|pull\b.*Merge made)/
+
+/**
+ * The thread's pushed commits are its changes too as long as the folder lacks them, but not what others pushed before:
+ * goes back from the newest pushed commit to the first one that was not made in this worktree. If the thread merged the
+ * remote branch on the way, everything up to that merged state is not its own either.
+ */
+async function beforeOwnWork(root: string, head: string, pushed: string): Promise<string> {
+  const [log, line] = await Promise.all([git(root, ['log', '-g', '--format=%H %gs', 'HEAD', '--']), git(root, ['rev-list', '--first-parent', '--parents', pushed, `^${head}`])])
+  const own = new Set(log.out.split('\n').filter((l) => MADE_HERE.test(l.slice(l.indexOf(' ') + 1))).map((l) => l.slice(0, l.indexOf(' '))))
+  let base = pushed
+  let merged = ''
+  for (const l of line.out.split('\n')) {
+    const [id, parent, other] = l.trim().split(' ')
+    if (id !== base || !own.has(id) || !parent) break
+    base = parent
+    if (other && !own.has(other)) merged ||= other
+  }
+  return merged && (await isAncestor(root, base, merged)) ? merged : base
 }
 
 export async function diffFiles(cwd: string, base: string, tree: string, host: GitHost = LOCAL_GIT): Promise<DiffFileSummary[]> {
   const [ns, num] = await Promise.all([gitOutAt(host, cwd, ['diff', '--name-status', '-z', '-M', base, tree]), gitOutAt(host, cwd, ['diff', '--numstat', '-z', '-M', base, tree])])
   return combineFileLists(ns, num)
+}
+
+/** Newest event about this thread's changes having come into the project folder. */
+export function lastMerge(threadId: string, projectId: string): { payload: Record<string, unknown> } | null {
+  const events = getRepo().listEvents({ projectId, type: 'thread.merged', limit: 500 }).filter((e) => e.threadId === threadId)
+  return events.sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null
 }
 
 export function latestOutcome(threadId: string, projectId: string): ThreadOutcome | null {
@@ -280,7 +338,7 @@ export async function threadDiff(threadId: string): Promise<ThreadDiff> {
     throw err
   }
   const snap = await snapshotFor(wd)
-  const base = await baseCommit(wd.repoTop, snap.tip, wd.host)
+  const { base } = await baseline(wd, snap.tip)
   const [files, target, count] = await Promise.all([
     diffFiles(wd.root, base, snap.tree, wd.host),
     wd.host.run(wd.repoTop, ['symbolic-ref', '--short', '-q', 'HEAD']),
@@ -307,7 +365,7 @@ export async function threadFileDiff(threadId: string, path: string, maxLines = 
   if (typeof path !== 'string' || !path || path.includes('\0')) throw new Error(t('Invalid file path'))
   const wd = await resolveThreadWorkdir(threadId)
   const snap = await snapshotFor(wd)
-  const base = await baseCommit(wd.repoTop, snap.tip, wd.host)
+  const { base } = await baseline(wd, snap.tip)
   // Only paths from the own file list (no free paths from the UI)
   const files = await diffFiles(wd.root, base, snap.tree, wd.host)
   const f = files.find((x) => x.path === path)

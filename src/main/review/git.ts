@@ -55,6 +55,19 @@ export function parsePorcelainZ(out: string): string[] {
   return files
 }
 
+/** Open paths that a merge writing `changed` would touch: the same path, or a file where the other side has a folder. */
+export function overlappingPaths(open: string[], changed: string[]): string[] {
+  const files = new Set(changed)
+  const folders = new Set<string>()
+  for (const c of changed) for (let i = c.indexOf('/'); i > 0; i = c.indexOf('/', i + 1)) folders.add(c.slice(0, i))
+  return open.filter((raw) => {
+    const p = raw.replace(/\/$/, '') // nested repos are reported as "folder/"
+    if (files.has(p) || folders.has(p)) return true
+    for (let i = p.indexOf('/'); i > 0; i = p.indexOf('/', i + 1)) if (files.has(p.slice(0, i))) return true
+    return false
+  })
+}
+
 // ---------------------------------------------------------------------------------------------
 // Where git runs: locally (execFile) or at the SSH target (one `ssh -T` per call, arguments quoted).
 

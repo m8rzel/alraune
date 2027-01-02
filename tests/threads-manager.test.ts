@@ -97,6 +97,57 @@ afterEach(() => {
   setAdapterForTests('codex', null)
 })
 
+describe('Push from the thread', () => {
+  const g = (cwd: string, ...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+  /** Runs a thread that commits and pushes to main as a tool step; the run stays open until end(). */
+  async function pushingThread(before: (folder: string) => void = () => undefined) {
+    const folder = gitProject()
+    const remote = mkdtempSync(join(tmpdir(), 'leitstand-mgr-remote-'))
+    g(remote, 'init', '-q', '--bare')
+    g(folder, 'branch', '-M', 'main')
+    g(folder, 'remote', 'add', 'origin', remote)
+    g(folder, 'push', '-q', '-u', 'origin', 'main')
+    const p = getRepo().createProject({ name: 'Push', path: folder })
+    claude.scripts.push([])
+    const t = await startThread({ projectId: p.id, title: 'Push', prompt: 'x', harness: 'claude-code', startedBy: 'user' })
+    before(folder)
+    while (!claude.inputs.length) await new Promise((r) => setTimeout(r, 5))
+    const wt = getRepo().getThread(t.id)!.worktreePath!
+    writeFileSync(join(wt, 'README.md'), 'thread\n')
+    g(wt, 'commit', '-qam', 'work')
+    claude.queue!.push({ type: 'tool_use', id: 'x', name: 'Bash', summary: 'git push', input: { command: 'cd . && git push origin HEAD:main' } })
+    g(wt, 'push', '-q', 'origin', 'HEAD:main')
+    claude.queue!.push({ type: 'tool_result', id: 'x', output: 'ok' })
+    const end = async () => {
+      claude.queue!.push({ type: 'result', text: 'Gepusht.' })
+      claude.queue!.push({ type: 'exit', code: 0 })
+      claude.queue!.close()
+      await waitForThreadIdle(t.id)
+      return getRepo().getThread(t.id)!
+    }
+    return { p, folder, wt, end }
+  }
+  const until = async (ok: () => boolean) => {
+    for (let i = 0; i < 400 && !ok(); i++) await new Promise((r) => setTimeout(r, 20))
+    expect(ok()).toBe(true)
+  }
+
+  it('to the project branch: the folder follows while the thread still runs, the thread counts as merged at the end', async () => {
+    const { folder, wt, end } = await pushingThread()
+    await until(() => g(folder, 'rev-parse', 'HEAD') === g(wt, 'rev-parse', 'HEAD'))
+    expect(await end()).toMatchObject({ status: 'done', stepText: 'Übernommen in main' })
+  })
+
+  it('blocked by an uncommitted change: told right away, the thread stays open', async () => {
+    const { p, folder, end } = await pushingThread((f) => writeFileSync(join(f, 'README.md'), 'mine\n'))
+    const told = () => getRepo().listMessages(p.id, null).filter((m) => m.meta.event === 'folder.behind')
+    await until(() => told().length === 1)
+    expect(await end()).toMatchObject({ status: 'review', stepText: 'Gepusht – noch nicht im Projektordner' })
+    expect(told()).toHaveLength(1)
+    expect(g(folder, 'status', '--porcelain')).toContain('README.md')
+  })
+})
+
 describe('ThreadManager', () => {
   it('a long result: short in the project chat and in the notification, the whole text in the details', async () => {
     const p = getRepo().createProject({ name: 'Lang', path: gitProject() })

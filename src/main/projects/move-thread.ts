@@ -108,7 +108,10 @@ export async function planMove(thread: Thread, source: Project, target: Project)
   if (dirty) throw new Error(tn(dirty, 'The worktree has {count} unsaved change in the repo of “{project}” – merge it, save it as a PR or discard it first.', 'The worktree has {count} unsaved changes in the repo of “{project}” – merge them, save them as a PR or discard them first.', { project: source.name }))
   if (thread.branch) {
     const srcHead = await git(source.path, ['rev-parse', 'HEAD'])
-    const ahead = srcHead.ok ? await git(root, ['rev-list', '--count', `${srcHead.out.trim()}..HEAD`]) : null
+    // Already pushed commits are safe too, even if the project folder does not have them yet
+    const upstream = await git(source.path, ['rev-parse', '--verify', '--quiet', '@{upstream}'])
+    const known = [srcHead, upstream].filter((r) => r.ok).map((r) => r.out.trim())
+    const ahead = srcHead.ok ? await git(root, ['rev-list', '--count', 'HEAD', '--not', ...known]) : null
     const n = ahead?.ok ? Number(ahead.out.trim()) : NaN
     if (!Number.isFinite(n)) throw new Error(t('Could not check the commits of the thread branch.'))
     if (n > 0) throw new Error(tn(n, 'Branch {branch} has {count} commit of its own in the repo of “{project}” – merge it or save it as a PR first.', 'Branch {branch} has {count} commits of its own in the repo of “{project}” – merge them or save them as a PR first.', { branch: thread.branch, project: source.name }))
