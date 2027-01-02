@@ -9,12 +9,23 @@ const INSTALL: Record<string, () => string> = {
   docker: () => t('Docker is missing on this computer. Install Docker Desktop or OrbStack, then check again.')
 }
 
+const baseOf = (command: string | null): string => (command ?? '').split(/[/\\]/).pop()!.replace(/\.(exe|cmd)$/, '')
+const notFound = (command: string | null): string => (INSTALL[baseOf(command)] ?? (() => t('“{command}” was not found on this computer.', { command: command ?? '' })))()
+
+/** For a connector from another computer: what this one lacks, null = nothing. */
+export function missingHere(command: string, found: boolean, paths: string[]): string | null {
+  const parts = [
+    ...(found ? [] : [notFound(command)]),
+    ...(paths.length ? [t('Missing on this computer: {list}. Create it or change the path under “Edit”.', { list: paths.join(', ') })] : [])
+  ]
+  return parts.length ? parts.join(' ').slice(0, 700) : null
+}
+
 /** First matching cause; order matters: a missing repo sign-in also ends the process, for example. */
 export function explainStartError(command: string | null, raw: string): string {
-  const base = (command ?? '').split(/[/\\]/).pop()!.replace(/\.(exe|cmd)$/, '')
   const has = (re: RegExp) => re.test(raw)
   const why = (): string | null => {
-    if (has(/spawn .*ENOENT|command not found: |ENOENT.*spawn/i)) return (INSTALL[base] ?? (() => t('“{command}” was not found on this computer.', { command: command ?? '' })))()
+    if (has(/spawn .*ENOENT|command not found: |ENOENT.*spawn/i)) return notFound(command)
     if (has(/Cannot connect to the Docker daemon|docker daemon is not running|failed to connect to the docker API|error during connect/i)) return t('Docker is not running. Start it, then check again.')
     if (has(/pull access denied|manifest unknown|manifest for .* not found|Unable to find image .*(denied|not found)|repository does not exist/i)) return t('The Docker image was not found or is private.')
     if (has(/Permission denied \(publickey|could not read Username|Host key verification failed|Repository not found|Authentication failed for|An unknown git error|code 128/i))

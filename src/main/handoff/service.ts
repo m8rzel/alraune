@@ -21,12 +21,22 @@ import { readStatus, refreshDevices, tailscaleVerifier } from './tailscale'
 import { fetchHello, peerUrl, requestReturn } from './transfer'
 import { DEFAULT_EXCLUDE_DIRS, peerPort } from './types'
 import { PRODUCT_NAME } from '@shared/brand'
+import type { PeerIdentity } from './types'
 import { readArtifactForRemote } from '../artifact-protocol'
 import { remoteRuntimeCall, remoteRuntimeOpen } from '../runtime/broker'
 import { createSimulatorRemote } from '../simulator/remote'
 import { downloadFileName, writeDownload } from '../hub/download'
 import { getHubArtifact } from '../hub/library'
 import { createArtifactShare } from './artifact-share'
+import { createConnectorAnswers, createConnectorReceiver, createConnectorShare } from './connector-share'
+import { confirmKey, doneAsking, heldBy, isSingleSignIn, noteComputers, otherComputers, pairedKey, queueConnector, queuedDevices, queueFor, setOutboxSender, shownKey, stopConfirming, twinsOf, want, wantedFrom } from '../hub/connector-outbox'
+import { pairingCode } from './pairing'
+import { receiveConnector, type ReceiveResult } from '../hub/connector-transfer'
+import { needsRefresh, refreshConnectorToken, signInConnector, signInForOther, type OtherSignIn } from '../hub/connector-oauth'
+import { setSetupSignIn } from '../hub/connector-setup'
+import { listForComparing, type Offer } from '../hub/connector-match'
+import { assertNoHandoffNote, checkConnector, getConnector, listConnectors } from '../hub/connectors'
+import type { ConnectorBring, ConnectorBrought, ConnectorComparison, ConnectorOffer, ConnectorShareResult, ConnectorView } from '@shared/api/hub'
 import { t } from '@shared/i18n'
 
 const statuses = new Map<string, HandoffStatus>()
@@ -197,12 +207,153 @@ export async function refreshDeviceList(): Promise<Device[]> {
   devicesHint = r.hint
   if (r.hint) console.warn('[handoff]', r.hint)
   peers()?.sync(r.devices)
+  if (!r.hint && r.status?.self?.userId) {
+    const own = new Set(r.status.peers.filter((p) => p.userId === r.status!.self!.userId).map((p) => p.id))
+    noteComputers(r.devices.filter((d) => !d.isSelf && own.has(d.id)).map((d) => ({ id: d.id, name: d.name, running: d.leitstandRunning, key: r.keys?.[d.id] })))
+    void connectorShare.flush().catch(() => undefined)
+  }
   emitUi({ type: 'devices.updated' })
   return r.devices
 }
 
 export function getDevicesHint(): string | null {
   return devicesHint
+}
+
+const connectorsChanged = (): void => emitUi({ type: 'connectors.updated' })
+const connectorEvent = (type: string, payload: Record<string, unknown>): void => void getCtx().repo.addEvent(type, payload)
+const connectorShare = createConnectorShare({
+  status: () => readStatus(),
+  port: peerPort,
+  changed: connectorsChanged,
+  event: connectorEvent,
+  // Chosen here in the list, so it does not have to be released once more
+  add: (raw, deviceId) => addSharedConnector(raw, { loginName: '', nodeId: deviceId, nodeName: '' }, false)
+})
+
+/** Add a connector on the user's other computers too: at once where possible, otherwise as soon as they are connected. */
+export function shareConnector(id: string, force: boolean): Promise<ConnectorShareResult[]> {
+  getConnector(id)
+  queueConnector(id, { force })
+  connectorsChanged()
+  return connectorShare.flush(id)
+}
+
+function keyOf(deviceId: string): string {
+  const key = shownKey(deviceId)
+  if (!key) throw new Error(t('Unknown device', undefined, 'handoff'))
+  return key
+}
+export const devicePairingCode = (deviceId: string): Promise<string> => pairingCode(keyOf(deviceId))
+
+/** Pair with another own computer: the user has compared the code. What is waiting for it goes out now. */
+export async function pairDevice(deviceId: string, code: string): Promise<boolean> {
+  const key = keyOf(deviceId)
+  // Another key while the dialog was open: that code was never compared
+  if ((await pairingCode(key)) !== code) throw new Error(t('The code has changed. Please compare again.'))
+  confirmKey(deviceId, key)
+  getCtx().repo.addEvent('device.paired', { deviceId })
+  await refreshDeviceList()
+  return true
+}
+
+function otherComputer(deviceId: string): { id: string; name: string } {
+  const device = otherComputers().find((d) => d.id === deviceId)
+  if (!device) throw new Error(t('Unknown device', undefined, 'handoff'))
+  return device
+}
+
+/** Which existing connectors are missing on which of the two computers. Only looks, nothing is handed over. */
+export async function compareConnectors(deviceId: string): Promise<ConnectorComparison> {
+  otherComputer(deviceId)
+  const c = await connectorShare.compare(deviceId)
+  if (typeof c === 'string') return { state: c, toThere: [], toHere: [], both: 0, different: [], open: false }
+  const offer = ({ item, maybe, nameTaken }: Offer): ConnectorOffer => ({ id: item.id, title: item.title, signIn: item.signIn, maybe, nameTaken })
+  return { state: 'ready', toThere: c.mine.map(offer), toHere: c.theirs.map(offer), both: c.both, different: c.different, open: c.open }
+}
+
+/** Bring over what the user has ticked, both ways. What does not get through now follows by itself. */
+export async function bringConnectors(deviceId: string, chosen: ConnectorBring): Promise<ConnectorBrought> {
+  const device = otherComputer(deviceId)
+  // Noted first: if the other computer has just gone, it follows later. What is there by now is recognized on arrival
+  const there = listForComparing('', deviceId).filter((i) => i.ready && chosen.toThere.includes(i.id))
+  const here = chosen.toHere
+  for (const i of there) queueFor(i.id, device, i.signIn && !i.single && !!getConnector(i.id).oauth?.signedIn)
+  want(deviceId, here)
+  connectorsChanged()
+  await connectorShare.flush(undefined, true)
+  const arrived = here.filter((i) => !wantedFrom(deviceId).includes(i.id))
+  const local = new Map(listConnectors().flatMap((x) => (twinsOf(x.id)[deviceId] ? [[twinsOf(x.id)[deviceId], x] as const] : [])))
+  const asks = there.filter((i) => queuedDevices(i.id).some((d) => d.id === deviceId) && heldBy(i.id, { status: '', signInMissing: false }, deviceId) === 'ask')
+  const sent = there.filter((i) => !queuedDevices(i.id).some((d) => d.id === deviceId))
+  return {
+    done: sent.length + arrived.length,
+    waiting: there.length - sent.length - asks.length + here.length - arrived.length,
+    signIns: [
+      ...asks.map((i) => ({ id: i.id, title: i.title, deviceId })),
+      ...arrived.flatMap((i) => {
+        const x = local.get(i.id)
+        return x?.oauth && !x.oauth.signedIn && !x.handoffFrom && !isSingleSignIn(x.url) ? [{ id: x.id, title: i.title, deviceId: null }] : []
+      })
+    ]
+  }
+}
+
+/** Sign in here for the other computer; this one stays signed in. */
+export function signInForDevice(id: string, deviceId: string): Promise<OtherSignIn> {
+  assertNoHandoffNote(id)
+  const work = signInForOther(id, otherComputer(deviceId))
+  connectorsChanged()
+  return work.finally(connectorsChanged)
+}
+
+/** Goes over without a sign-in, over there "Sign in" shows. */
+export function skipSignInForDevice(id: string, deviceId: string): void {
+  doneAsking(id, deviceId)
+  stopConfirming(id)
+  connectorsChanged()
+  void connectorShare.flush().catch(() => undefined)
+}
+
+/** What the user has been told about the other computer: the next "Sign in" counts */
+const warned = new Map<string, 'single' | 'unreachable'>()
+
+/** Sign-in on this computer. Came the connector from another one that is signed in, then that one must not be signed out unnoticed. */
+export async function signInHere(id: string, byUser = true): Promise<ConnectorView> {
+  assertNoHandoffNote(id)
+  const c = getConnector(id)
+  const twin = Object.entries(twinsOf(id)).find(([deviceId]) => pairedKey(deviceId))
+  const device = twin && otherComputers().find((d) => d.id === twin[0])?.name
+  const told = byUser ? warned.get(id) : undefined
+  warned.delete(id)
+  if (!twin || !device || c.oauth?.signedIn || told === 'single') return signInConnector(id)
+  const stop = (why: 'single' | 'unreachable', text: string): never => {
+    // An agent may not decide that: the user does, with the button on the connector
+    if (byUser) warned.set(id, why)
+    throw new Error(text)
+  }
+  if (isSingleSignIn(c.url)) stop('single', t('This provider only allows one sign-in. If you sign in here, {device} is signed out. To do so, choose “Sign in” again.', { device }))
+  const r = await connectorShare.signInBeside(id, twin[0], twin[1], () => signInConnector(id))
+  // Asked again on the second click: it may be back by now
+  if (r === 'unreachable' && told) return signInConnector(id)
+  if (r === 'unreachable') stop('unreachable', t('{device} cannot be reached. Some providers would sign it out. To sign in anyway, choose “Sign in” again.', { device }))
+  connectorsChanged()
+  if (r === 'moved') stop('single', t('This provider only allows one sign-in. {device} stays signed in. If you want to use it here instead, choose “Sign in” again.', { device }))
+  if (r === 'unsure') throw new Error(t('You are signed in here. Please check on {device} whether you still are there too.', { device }))
+  return getConnector(id)
+}
+
+/** A connector from another own computer. Local ones are not started: that could download a package nobody asked for here. */
+function addSharedConnector(raw: unknown, from: PeerIdentity, approve = !isRemoteEnabled()): ReceiveResult {
+  const device = getCtx().repo.listDevices().find((d) => !d.isSelf && d.id === from.nodeId)
+  const { result, id } = receiveConnector(raw, device?.name || from.nodeName || t('another device'), approve, from.nodeId ?? '')
+  if (!id) return result
+  connectorsChanged()
+  const c = getConnector(id)
+  // Signed in over there some time ago: renew first, as before every check
+  const ready = async () => void (needsRefresh(id) && (await refreshConnectorToken(id).catch(() => undefined)))
+  if (c.transport !== 'stdio' && c.enabled && (c.auth !== 'oauth' || c.oauth?.signedIn)) void ready().then(() => checkConnector(id)).then(connectorsChanged, () => undefined)
+  return result
 }
 
 const REMOTE_ENABLED_KEY = 'remote.enabled'
@@ -280,6 +431,7 @@ async function ensurePeerServer(): Promise<void> {
       })
       server = await startPeerServer({
         remote,
+        connectors: createConnectorReceiver((raw, from) => addSharedConnector(raw, from), refreshDeviceList, createConnectorAnswers({ status: () => readStatus(), open: isRemoteEnabled, changed: connectorsChanged, event: connectorEvent })),
         host: ip,
         port: peerPort(),
         repo,
@@ -353,6 +505,11 @@ export async function startHandoffServices(): Promise<void> {
     const hub = createPeerHub({ localProject: (id) => repo.getProject(id), localThread: (id) => repo.getThread(id), pins: createPeerPins(repo, () => emitUi({ type: 'sidebar.updated' })), pinOwn: (id) => pinOwn(id, true), emit: emitToWindows, url: (d) => peerUrl(d.tailscaleIp ?? '', peerPort()) })
     setPeers(hub)
     setPeerRoute(hub.route)
+    setSetupSignIn((id) => signInHere(id, false))
+    setOutboxSender(() => {
+      connectorsChanged()
+      void connectorShare.flush().catch(() => undefined)
+    })
   }
   await ensurePeerServer()
   await refreshDeviceList().catch(() => undefined)
@@ -372,6 +529,8 @@ export async function stopHandoffServices(): Promise<void> {
   if (peerTimer) clearInterval(peerTimer)
   peerTimer = null
   setPeerRoute(null)
+  setOutboxSender(null)
+  setSetupSignIn(null)
   peers()?.close()
   setPeers(null)
   await server?.close()

@@ -365,7 +365,8 @@ export function normalizeName(n: string): string {
   return s
 }
 
-function fingerprint(x: { transport: string; url: string | null; command: string | null; args: string[] }): string {
+/** The same server, whatever it is called. */
+export function fingerprint(x: { transport: string; url: string | null; command: string | null; args: string[] }): string {
   if (x.url) {
     try {
       const u = new URL(x.url)

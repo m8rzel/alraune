@@ -14,6 +14,8 @@ export interface ConnectorSetupInput {
   /** Names of values known to be missing (a taken-over connector loses them once it is approved). */
   fields?: string[]
   browser: BrowserEngine
+  /** Catalog entry: add it on the user's other computers too, once it works. */
+  share?: boolean
 }
 
 /** Does this connector still need something entered by hand (key, own client, corrected address)? */

@@ -77,8 +77,9 @@ const b64url = (buf) => Buffer.from(buf).toString('base64url')
 function makeOAuth(base, ttlSec) {
   const clients = new Map() // client_id → { redirect_uris, secret? }
   // controllable via POST /control: dynamic registration on/off, published identity (CIMD) on/off,
-  // current issuer ('' = root, otherwise a path like 'as2'), pre-created clients with secret
-  const ctl = { dcr: true, cimd: false, as: '' }
+  // current issuer ('' = root, otherwise a path like 'as2'), pre-created clients with secret, refresh tokens on/off,
+  // single = only the latest sign-in counts (each new one ends all earlier ones, whichever client they belong to)
+  const ctl = { dcr: true, cimd: false, as: '', refresh: true, single: false }
   let lastRegistration = null
   const asBase = () => (ctl.as ? `${base}/${ctl.as}` : base)
   const codes = new Map() // code → { client_id, challenge, redirect_uri, resource }
@@ -89,8 +90,8 @@ function makeOAuth(base, ttlSec) {
     const at = 'at_' + b64url(randomBytes(18))
     const rt = 'rt_' + b64url(randomBytes(18))
     access.set(at, Date.now() + ttlSec * 1000)
-    refresh.set(rt, client_id)
-    return { access_token: at, token_type: 'Bearer', expires_in: ttlSec, refresh_token: rt, scope: 'echo' }
+    if (ctl.refresh) refresh.set(rt, client_id)
+    return { access_token: at, token_type: 'Bearer', expires_in: ttlSec, ...(ctl.refresh ? { refresh_token: rt } : {}), scope: 'echo' }
   }
   return {
     stats,
@@ -108,7 +109,7 @@ function makeOAuth(base, ttlSec) {
         return json(200, { resource: `${base}/mcp`, authorization_servers: [asBase()], scopes_supported: ['echo'] }), true
       if (url.pathname === '/control' && req.method === 'POST') {
         const c = JSON.parse(body || '{}')
-        for (const k of ['dcr', 'cimd', 'as']) if (k in c) ctl[k] = c[k]
+        for (const k of ['dcr', 'cimd', 'as', 'refresh', 'single']) if (k in c) ctl[k] = c[k]
         for (const [id, v] of Object.entries(c.clients ?? {})) clients.set(id, v)
         return json(200, ctl), true
       }
@@ -172,11 +173,16 @@ function makeOAuth(base, ttlSec) {
             const sent = bsec ?? p.get('client_secret')
             if ((bid ?? p.get('client_id')) !== c.client_id || sent !== known.secret) return json(401, { error: 'invalid_client' }), true
           }
+          if (ctl.single) {
+            access.clear()
+            refresh.clear()
+          }
           return json(200, issue(c.client_id)), true
         }
         if (p.get('grant_type') === 'refresh_token') {
           const cid = refresh.get(p.get('refresh_token') ?? '')
-          if (!cid) return json(400, { error: 'invalid_grant' }), true
+          // A renewal only counts for the client it was issued to
+          if (!cid || (p.get('client_id') && p.get('client_id') !== cid)) return json(400, { error: 'invalid_grant' }), true
           refresh.delete(p.get('refresh_token'))
           stats.refreshes++
           return json(200, issue(cid)), true

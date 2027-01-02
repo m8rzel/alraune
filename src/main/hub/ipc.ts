@@ -14,7 +14,7 @@ import { applyImport, scanImportCandidates } from './connector-import'
 import { installFromCatalog, searchCatalog } from './connector-catalog'
 import { addPasted, applyConnectorUpdate, connectorUpdates, readPaste } from './connector-paste'
 import { startConnectorSetup } from './connector-setup-start'
-import { getClientMetadataUrl, needsRefresh, refreshConnectorToken, setClientMetadataUrl, setOAuthUrlOpener, signInConnector, signOutConnector } from './connector-oauth'
+import { getClientMetadataUrl, needsRefresh, refreshConnectorToken, setClientMetadataUrl, setOAuthUrlOpener, signOutConnector } from './connector-oauth'
 import {
   addConnectorAccount,
   checkConnector,
@@ -26,7 +26,6 @@ import {
   setConnectorDisabledTools,
   setConnectorEnabled,
   confirmConnectorHandoff,
-  assertNoHandoffNote,
   setConnectorInProject,
   setConnectorInPick,
   setConnectorOffHarnesses,
@@ -286,11 +285,6 @@ export function registerHubIpc(): void {
   handle('hub.connectors.confirmHandoff', (id) => confirmConnectorHandoff(id))
   handle('hub.connectors.importScan', () => scanImportCandidates())
   handle('hub.connectors.importApply', (ids) => applyImport(ids))
-  handle('hub.connectors.oauthSignIn', (id) => {
-    // Call an imported address only after approval (like switching on/checking)
-    assertNoHandoffNote(id)
-    return signInConnector(id)
-  })
   handle('hub.connectors.clientMetadataUrl', () => getClientMetadataUrl())
   handle('hub.connectors.setClientMetadataUrl', (url) => setClientMetadataUrl(url))
   handle('hub.catalog.search', (query, cursor) => searchCatalog(query, cursor))

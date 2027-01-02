@@ -5,7 +5,7 @@ import type { BrowserEngine } from '../browser-engine'
 import type { ConnectorSetupInput } from '../connector-setup'
 import type { ConnectorUpdate, PasteAddInput, PasteResult } from '../connector-paste'
 import type { ModelSizePreview } from '../model3d'
-import type { Artifact, HarnessId, Thread } from '../types'
+import type { Artifact, HarnessId, PeerDevice, Thread } from '../types'
 
 /** Artifact card in the history (thread, project chat): state, location and, for designs, the boards. */
 export interface ArtifactCardInfo {
@@ -563,8 +563,70 @@ export interface ConnectorView {
   handoffFrom?: string | null
   /** Values in address/arguments that were cleared in the process (enter them again). */
   handoffMasked?: string[]
+  /** The credentials came along; only the release is missing (the computer does not let others control it). */
+  handoffComplete?: boolean
+  /** Other computers it still has to be added on. */
+  pending?: ConnectorPending[]
   /** Origin; missing for connectors from before this field existed. */
   origin?: ConnectorOrigin
+}
+
+/**
+ * Why a connector is not on another computer yet. check = it does not work here, signIn = not signed in here yet, confirm = the
+ * sign-in for that computer is open in the browser, ask = that sign-in has not been made or skipped yet, unpaired = the user has not confirmed the code here, unpairedThere = not over there.
+ */
+export interface ConnectorPending {
+  device: string
+  deviceId: string
+  reason: 'offline' | 'outdated' | 'failed' | 'unpaired' | 'unpairedThere' | 'check' | 'signIn' | 'confirm' | 'ask'
+}
+/** Chosen from another computer's list, not arrived yet. */
+export interface ConnectorWanted {
+  device: string
+  deviceId: string
+  titles: string[]
+}
+/** An existing connector the other computer does not have. */
+export interface ConnectorOffer {
+  id: string
+  title: string
+  /** Needs a sign-in of its own over there */
+  signIn: boolean
+  /** Title of one that could be the same */
+  maybe: string | null
+  /** Another connector has this name there, so it gets a number */
+  nameTaken: boolean
+}
+export interface ConnectorComparison {
+  /** Otherwise why the other computer cannot be asked */
+  state: 'ready' | 'offline' | 'outdated' | 'failed' | 'unpaired' | 'unpairedThere'
+  toThere: ConnectorOffer[]
+  toHere: ConnectorOffer[]
+  /** On both already; different = with other values, both stay as they are */
+  both: number
+  different: string[]
+  /** false = the other computer hands nothing out by itself ("Control from phone and other computers" is off there) */
+  open: boolean
+}
+/** What the user has ticked */
+export interface ConnectorBring {
+  /** IDs here */
+  toThere: string[]
+  /** IDs there, with the title to show while they are on their way */
+  toHere: { id: string; title: string }[]
+}
+export interface ConnectorBrought {
+  done: number
+  /** Follow as soon as both are connected */
+  waiting: number
+  /** Still need a sign-in, one after the other. deviceId = for that computer, null = for this one */
+  signIns: { id: string; title: string; deviceId: string | null }[]
+}
+
+/** What became of it on the computers that were reachable. */
+export interface ConnectorShareResult {
+  device: string
+  result: 'added' | 'exists'
 }
 
 /** Settings key of the takeover note (device switch, handoff/library.ts). */
@@ -579,6 +641,8 @@ export interface ConnectorHandoffNote {
   env: string[]
   /** Values in address/arguments that looked like credentials and were cleared (e.g. "?api_key", "--token"). */
   masked?: string[]
+  /** Nothing is missing, it only has to be released. */
+  complete?: boolean
 }
 
 export type ConnectorScope = 'all' | 'only'
@@ -1118,6 +1182,23 @@ export interface HubApi {
   /** Folder or file for a recognized server; null = cancelled. */
   'hub.connectors.pickPath': (kind: 'folder' | 'file') => string | null
   'hub.connectors.setEnabled': (id: string, enabled: boolean) => ConnectorView
+  /** The user's other computers with the app, also while they are off. Empty = nothing to offer. */
+  'hub.connectors.otherDevices': () => PeerDevice[]
+  /** Add a connector on all other computers too, at once or as soon as they are connected. force: although it does not work here. */
+  'hub.connectors.share': (id: string, force?: boolean) => ConnectorShareResult[]
+  /** No longer wait for computers it has not reached yet. */
+  'hub.connectors.unshare': (id: string) => void
+  /** Existing connectors: what is missing here and on a paired computer. Hands over nothing. */
+  'hub.connectors.compare': (deviceId: string) => ConnectorComparison
+  /** Bring over what was ticked, both ways. Only adds. */
+  'hub.connectors.bring': (deviceId: string, chosen: ConnectorBring) => ConnectorBrought
+  'hub.connectors.wanted': () => ConnectorWanted[]
+  /** No longer wait for the ones from this computer. */
+  'hub.connectors.unwant': (deviceId: string) => void
+  /** Sign in here for another computer. single = the provider only keeps one sign-in, and this computer has it. */
+  'hub.connectors.signInFor': (id: string, deviceId: string) => 'signedIn' | 'single' | 'failed'
+  /** Without that sign-in: "Sign in" shows over there. */
+  'hub.connectors.skipSignInFor': (id: string, deviceId: string) => void
   /** Check status or "Reconnect": initialize + tools/list. */
   'hub.connectors.check': (id: string) => ConnectorView
   /** Approve a taken-over connector (device switch): note gone, afterwards turn on/check as usual. */

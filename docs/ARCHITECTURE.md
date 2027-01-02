@@ -515,6 +515,58 @@ tools `connector_setup_status`, `connector_setup_save` and `connector_setup_sign
   server or program changes. Website and form cards apply as everywhere. Passwords are typed by the user.
 - Check run: `scripts/check-connector-setup.cjs`.
 
+## Adding a connector on the other computers too (`handoff/connector-share.ts`, `handoff/pairing.ts`, `hub/connector-outbox.ts`, `hub/connector-transfer.ts`)
+
+Every dialog that adds a connector (catalog, paste, by hand, agent setup, another account) has the checkbox "Also add on …", on by default,
+if the app was seen on another own computer (`connectors.computers`; offline ones count, after 60 days no longer). Import from CLIs and
+connectors from sources stay on this computer. Only adding is passed on: no later changes, no deletions. Existing ones: next section.
+
+- **Way:** `POST /leitstand/connectors/add` on the peer server, i.e. directly through the tailnet, never through sync. Before every send
+  `routeTo` asks the local Tailscale again whether the destination is an own, connected device (same user, no tag, so no shared or foreign
+  ones), and the request is bound to the own Tailscale address; the receiver checks with `whois`.
+- **Pairing:** belonging to the same Tailscale account is not enough. Every installation has its own sealing and signing keys (`devices.key`, encrypted
+  with the keychain; building blocks from `packages/protocol`); the public ones come with `/leitstand/hello`. They count once the user has compared the
+  safety code and confirmed it on **both** computers, once per pair (the line on the connector or Settings → Devices). Until then only the hint shows and nothing
+  leaves. Messages are sealed for the other computer and signed by this one. Shows a computer other keys later, it has to be paired again.
+  Control through the phone and the handoff do not use the pairing yet.
+- **Goes along:** headers, environment values, own OAuth client with its secret, switched-off tools, pin, scope (projects unknown there are left out,
+  "only selected" never widens). Encrypted there with that computer's keychain. Keys in arguments become encrypted variables (`${CONNECTOR_ARG_1}`).
+- **OAuth** (`signInOthers` in `connector-oauth.ts`): one refresh token on two computers would sign both out (rotation). So after the sign-in here a
+  second, independent one opens for every other computer, with its own registered client where the provider registers clients. Both are then renewed in
+  turn; only if both survive does the second one go over. If the provider only keeps the latest, this computer takes that one over. Tokens without a refresh token are copied.
+  Until delivery it is stored encrypted as `tokens@<deviceId>`/`client@<deviceId>` and deleted on arrival, on removal, sign-out, a new sign-in, changed address, when the computer leaves the tailnet or on
+  "Don't add". Closed, refused, not possible or the app quit meanwhile → the connector goes without, and "Sign in" shows over there (with several
+  computers also for the ones after it).
+- **Waiting:** the setting `connectors.outbox` only has IDs, device names and the reason; values are decrypted when sending. Tried after adding, after
+  every look at the device list (60 s) and after a successful check. Held back (`heldBy`) while nobody is signed in here, while the second sign-in is
+  open, or while the check fails here; "Add anyway"/"Add without signing in" skips that.
+- **Older version there:** `features` in `/leitstand/hello` lacks `connectors` → only a hint, nothing is sent. `HANDOFF_PROTOCOL` stays as it is.
+- **Arriving:** already there (`isSame` in `connector-match.ts`, or its noted origin) → nothing changes. Same name but another server → it gets a number. Otherwise it is on right
+  away, unlike with a device handoff: the user has just confirmed it, and the same login may run code here anyway (trust model below). If
+  "Control from phone and other computers" is off there, it arrives switched off and has to be released. Local ones are never started on arrival; missing
+  programs and paths are named. Paths in the home folder are rewritten.
+- Tests: `tests/connector-share.test.ts`; two real instances: `scripts/check-connector-share.cjs`.
+
+### Existing connectors (`hub/connector-match.ts`, `BringConnectors.tsx`)
+
+Right after pairing, and any time with "Compare with …" in the connector view: a list of what is missing where, one button, both ways. Only adds;
+both computers keep what they have. No database migration, only settings. Everything else between devices works without pairing as before.
+
+- **Questions** to a paired computer (`POST /leitstand/connectors/ask`, sealed like above): `list` returns names, account names and HMAC fingerprints with a
+  random value per comparison, no addresses, no values. `get` returns one connector the user has ticked. With "Control from phone and other computers"
+  off, a computer hands nothing out; then the user starts from there.
+- **The same connector:** same address (without keys, versions, home folder) plus same name, same account or same access; or the noted origin
+  (`connectors.twins`), which also holds after renaming. Two different account names are never the same. Same address or same name on the same host, but
+  otherwise unclear → "maybe already there", not ticked.
+- **Interrupted:** what goes out waits in `connectors.outbox` (only for the chosen computer, `picked`), what comes in waits in `connectors.wanted`. Both are noted before the
+  first transfer and are continued one by one.
+- **Sign-ins:** the source is only renewed, as always. Sending: `signInForOther` makes the second sign-in here, until then the connector waits (`ask`) or
+  is skipped. Fetching: sign in on the computer the user is at, `signInBeside` asks the other one before and after whether its sign-in still works.
+  Has the provider ended it, the new one goes to the computer that had it, and the host is noted (`connectors.singleSignIn`): from then on no second one is started.
+  This can only be found out by trying once. If the other computer cannot be asked, or only one sign-in is known to count, `signInHere` says so first and
+  only signs in on the second click.
+- Tests: `tests/connector-compare.test.ts`, and the same check script.
+
 ## Google Workspace connectors (`src/main/hub/google-connectors.ts`)
 
 Google runs the MCP servers for Gmail, Calendar, Drive, Docs, Sheets, Slides, Tasks and Contacts itself, but offers neither

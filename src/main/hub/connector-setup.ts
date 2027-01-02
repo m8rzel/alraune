@@ -12,6 +12,7 @@ import { MCP_TOOL_NAMES } from '../mcp/endpoint'
 import { requestDecisionAndWait, ToolError } from '../mcp/tools'
 import { catalogEntry, connectorNameFor, installFromCatalog } from './connector-catalog'
 import { needsRefresh, refreshConnectorToken, signInConnector } from './connector-oauth'
+import { queueConnector } from './connector-outbox'
 import { getConnectorSetup, setConnectorSetup, type ConnectorSetup } from './connector-setup-state'
 import { checkConnector, getConnector, listConnectors, oauthFixedRedirectUrl, saveConnector } from './connectors'
 
@@ -190,16 +191,24 @@ async function save(projectId: string, scopeThread: string | null, a: SaveArgs, 
     current = c
     setConnectorSetup(threadId, { ...setup, connectorId: c.id })
   }
+  // Added just now: the other computers get it once the check says it works, also with what the agent still corrects
+  if (!setup.connectorId && setup.share) queueConnector(current!.id, { needsOk: true })
   const checked = await check(current!.id)
   const signIn = checked.auth === 'oauth' && !checked.oauth?.signedIn
   if (checked.status === 'ok' && !signIn) clearHidden(threadId)
   return `Saved.\n${describe(checked)}${signIn ? `\nNext: ${MCP_TOOL_NAMES.connectorSetupSignIn}.` : ''}`
 }
 
+/** The handoff service looks after the sign-in of another computer the connector came from */
+let signInHere: (id: string) => Promise<ConnectorView> = signInConnector
+export function setSetupSignIn(fn: ((id: string) => Promise<ConnectorView>) | null): void {
+  signInHere = fn ?? signInConnector
+}
+
 async function signIn(threadId: string | null): Promise<string> {
   const { setup, threadId: id } = need(threadId)
   if (!setup.connectorId) throw new ToolError(`Add the connector with ${MCP_TOOL_NAMES.connectorSetupSave} first.`)
-  const c = await signInConnector(setup.connectorId)
+  const c = await signInHere(setup.connectorId)
   if (c.status === 'ok') clearHidden(id)
   return describe(c)
 }

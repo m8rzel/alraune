@@ -6,6 +6,7 @@ import type { CatalogEntry, CatalogOption, CatalogPage, ConnectorView } from '@s
 import { Button, Field, inputCls, Modal, Spinner } from '../ui'
 import { Radio, RadioGroup } from '../controls'
 import { AgentSetupButton, AgentSetupDialog } from './AgentSetupDialog'
+import { useShare } from './OtherDevices'
 import { act, friendlyError, invoke, useApi } from '../../lib/api'
 import { cx } from '../../lib/format'
 import { toast } from '../../lib/toast'
@@ -57,6 +58,7 @@ function Install({ entry, onBack, onInstalled }: { entry: CatalogEntry; onBack: 
   const [showOptional, setShowOptional] = useState(false)
   const [account, setAccount] = useState('')
   const [agent, setAgent] = useState(false)
+  const share = useShare()
   // Already connected: this one becomes another account and needs a name to tell them apart
   const connected = (useApi('hub.connectors.list', []).data ?? []).filter((c) => c.origin?.kind === 'registry' && c.origin.label === entry.name)
   if (!opt) return null
@@ -69,7 +71,10 @@ function Install({ entry, onBack, onInstalled }: { entry: CatalogEntry; onBack: 
     setBusy(true)
     const r = await act('hub.catalog.install', { registryName: entry.name, version: entry.version, optionId: opt.id, values, account })
     setBusy(false)
-    if (r) onInstalled(r.connector, r.needsSignIn)
+    if (!r) return
+    // Only what works goes on; with a sign-in it waits for that anyway
+    if (share.on) void (r.needsSignIn ? Promise.resolve() : act('hub.connectors.check', r.connector.id)).then(() => share.send(r.connector))
+    onInstalled(r.connector, r.needsSignIn)
   }
   return (
     <div className="flex flex-col gap-4">
@@ -181,7 +186,9 @@ function Install({ entry, onBack, onInstalled }: { entry: CatalogEntry; onBack: 
           <AgentSetupButton disabled={needsName} title={needsName ? t('Enter a name for the new account first') : undefined} onClick={() => setAgent(true)} />
         </div>
       )}
-      {agent && <AgentSetupDialog title={entry.title} target={{ catalog: { registryName: entry.name, version: entry.version, optionId: opt.id, account } }} onClose={() => setAgent(false)} />}
+      {agent && <AgentSetupDialog title={entry.title} target={{ catalog: { registryName: entry.name, version: entry.version, optionId: opt.id, account }, share: share.on }} onClose={() => setAgent(false)} />}
+
+      {!opt.unsupported && share.box}
 
       <div className="flex justify-end gap-2 pt-1">
         <Button variant="ghost" onClick={onBack}>

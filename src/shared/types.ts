@@ -54,6 +54,12 @@ export interface PeerDevice {
   offline?: boolean
 }
 
+/** open = never confirmed, changed = it shows other keys than the confirmed ones */
+export interface DevicePairing {
+  id: string
+  state: 'paired' | 'open' | 'changed'
+}
+
 export interface Project {
   id: string
   name: string
@@ -424,6 +430,8 @@ export type UiEvent =
   | { type: 'artifact.push'; instance: string; push: import('./api/runtime').RuntimePush }
   /** Pinned items or folders of the library changed (hub/library-prefs.ts). */
   | { type: 'library.updated' }
+  /** Connector arrived from another computer or reached one (handoff/connector-share.ts) */
+  | { type: 'connectors.updated' }
   /** The window reported a new order, symbol or opened artifact of the sidebar (projects/sidebar.ts), for the phone app. */
   | { type: 'sidebar.updated' }
   /** Marketplaces changed or checked for changes in the background (hub/plugins.ts). */

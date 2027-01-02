@@ -21,7 +21,7 @@ export async function resolveConnectorSetup(input: ConnectorSetupInput): Promise
   const c = input.catalog
   const entry = c ? await catalogEntry(c.registryName, c.version ?? null) : null
   if (!c || !entry?.options.some((o) => o.id === c.optionId)) throw new Error(t('Entry no longer in the MCP Registry. Please search again.'))
-  return { connectorId: null, catalog: { registryName: entry.name, version: c.version ?? null, optionId: c.optionId, account: c.account ?? '' }, title: entry.title, fields: [], browser }
+  return { connectorId: null, catalog: { registryName: entry.name, version: c.version ?? null, optionId: c.optionId, account: c.account ?? '' }, title: entry.title, fields: [], browser, ...(input.share === true ? { share: true } : {}) }
 }
 
 export async function startConnectorSetup(input: ConnectorSetupInput): Promise<Thread> {

@@ -11,6 +11,7 @@ import { useStore } from '../../lib/store'
 import { toast } from '../../lib/toast'
 import { Radio, RadioGroup } from '../controls'
 import { Button, Modal, Spinner } from '../ui'
+import { useShare } from './OtherDevices'
 
 export type AgentSetupTarget = Omit<ConnectorSetupInput, 'browser'>
 
@@ -29,6 +30,8 @@ export function AgentSetupDialog({ target, title, onClose }: { target: AgentSetu
   const last = useApi('hub.connectors.setupBrowser', [])
   const [picked, setPicked] = useState<BrowserEngine | null>(null)
   const [busy, setBusy] = useState(false)
+  // Only when the chat adds the connector, not when it repairs one
+  const share = useShare(target.share)
   const ready = !!info.data && !last.loading
   const chrome = info.data?.chromeInstalled ?? false
   const testChrome = info.data?.testChrome.state !== 'unsupported'
@@ -43,7 +46,7 @@ export function AgentSetupDialog({ target, title, onClose }: { target: AgentSetu
   ]
   const start = async () => {
     setBusy(true)
-    const th = await act('hub.connectors.setupWithAgent', { ...target, browser })
+    const th = await act('hub.connectors.setupWithAgent', { ...target, browser, share: !!target.catalog && share.on })
     setBusy(false)
     if (!th) return
     onClose()
@@ -83,6 +86,7 @@ export function AgentSetupDialog({ target, title, onClose }: { target: AgentSetu
             </label>
           ))}
         </RadioGroup>
+        {target.catalog && share.box}
         {browser === 'chrome-user' && !ext.data?.canControl && (
           <p className="m-0 text-xs leading-normal text-muted">
             {t('Chrome has to allow this once (Chrome 144 or newer): turn on “Remote debugging” there.')}{' '}

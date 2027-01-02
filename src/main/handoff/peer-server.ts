@@ -3,7 +3,9 @@
 // `tailscale whois` → same login as this device).
 //
 // Endpoints (all under /leitstand):
-//   GET  /hello                         → { app, version, protocol, deviceName }
+//   GET  /hello                         → { app, version, protocol, deviceName, features, key }
+//   POST /connectors/add                → { sealed } → add it here with its keys, paired computers only (connector-share.ts)
+//   POST /connectors/ask                → { sealed } → which connectors are here, or hand over one chosen there; paired computers only
 //   GET  /handoff/lock?projectId=       → lock info of the project on this device
 //   POST /handoff/offer                 → { transferId, data, manifest } → missing contents (sha256, offset)
 //   PUT  /handoff/blob?projectId&sha256&offset   (header x-chunk-sha256) → part of a large file
@@ -23,6 +25,7 @@ import { CHUNK_SIZE, HANDOFF_PROTOCOL, type BundleData, type ImportPlan, type Ma
 import { PRODUCT_NAME } from '@shared/brand'
 import { ARTIFACT_PREVIEW_PREFIX, MEDIA_PREFIX, type RemoteBridge } from './remote'
 import { SIM_STREAM_PREFIX } from '../simulator/remote'
+import { CONNECTOR_ADD_PATH, CONNECTOR_ASK_PATH, CONNECTOR_JSON_LIMIT, helloPart, type ConnectorReceiver } from './connector-share'
 import { t } from '@shared/i18n'
 
 export interface PeerServerOptions {
@@ -45,6 +48,8 @@ export interface PeerServerOptions {
   onProgress?: (projectId: string, phase: 'transferring' | 'importing' | 'resuming' | 'done' | 'failed', percent: number, detail?: string) => void
   /** Remote control for the iPhone app under /leitstand/remote/… (remote.ts). Without it: 404. */
   remote?: RemoteBridge
+  /** Add a connector from another own computer. Without it: not offered. */
+  connectors?: ConnectorReceiver
 }
 
 export interface PeerServer {
@@ -104,7 +109,14 @@ export async function startPeerServer(opts: PeerServerOptions): Promise<PeerServ
     const p = url.pathname
     const m = req.method ?? 'GET'
 
-    if (m === 'GET' && p === '/leitstand/hello') return send(res, 200, { app: 'leitstand', version: HANDOFF_PROTOCOL, protocol: HANDOFF_PROTOCOL, deviceName: opts.deviceName })
+    if (m === 'GET' && p === '/leitstand/hello') return send(res, 200, { app: 'leitstand', version: HANDOFF_PROTOCOL, protocol: HANDOFF_PROTOCOL, deviceName: opts.deviceName, ...(await helloPart(opts.connectors)) })
+
+    if (m === 'POST' && (p === CONNECTOR_ADD_PATH || p === CONNECTOR_ASK_PATH) && opts.connectors) {
+      const body = (await readJson(req, CONNECTOR_JSON_LIMIT)) as { sealed?: unknown } | null
+      const answer = await opts.connectors.receive(body?.sealed, who, p === CONNECTOR_ASK_PATH)
+      // Not the computer this one is paired with
+      return answer === null ? send(res, 409, {}) : send(res, 200, { answer })
+    }
 
     if (p.startsWith('/leitstand/remote/')) {
       if (!opts.remote) throw new HttpError(404, t('Remote control is off on this device'))

@@ -3,6 +3,7 @@ import { useState } from 'react'
 import type { ConnectorView } from '@shared/api/hub'
 import { cleanAccountLabel, connectorService, MAX_ACCOUNT_LABEL } from '@shared/connector-accounts'
 import { Button, Field, inputCls, Modal, Spinner } from '../ui'
+import { useShare } from './OtherDevices'
 import { act } from '../../lib/api'
 import { cx } from '../../lib/format'
 import { t } from '@shared/i18n'
@@ -10,12 +11,13 @@ import { t } from '@shared/i18n'
 const joinArgs = (args: string[]) => args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ')
 const splitArgs = (line: string) => [...line.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3])
 
-export function AccountDialog({ from, onClose, onAdded }: { from: ConnectorView; onClose: () => void; onAdded: (c: ConnectorView) => void }) {
+export function AccountDialog({ from, onClose, onAdded }: { from: ConnectorView; onClose: () => void; onAdded: (c: ConnectorView, share: () => void) => void }) {
   const [account, setAccount] = useState('')
   const [current, setCurrent] = useState('')
   const [args, setArgs] = useState(joinArgs(from.args))
   const [values, setValues] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
+  const share = useShare()
   const service = connectorService(from)
   const existing = from.account || cleanAccountLabel(current)
   const oauth = from.auth === 'oauth'
@@ -34,7 +36,7 @@ export function AccountDialog({ from, onClose, onAdded }: { from: ConnectorView;
       values: fields.map((f) => ({ key: f.key, value: values[f.key]?.trim() || null }))
     })
     setBusy(false)
-    if (added) onAdded(added)
+    if (added) onAdded(added, () => share.send(added))
   }
   return (
     <Modal
@@ -89,6 +91,7 @@ export function AccountDialog({ from, onClose, onAdded }: { from: ConnectorView;
             ? t('Sign-in opens in your browser. If you are still signed in there with the other account, switch accounts on that page first.')
             : t('Enter the credentials of the new account. They are stored encrypted, separately from the other account.')}
         </p>
+        {share.box}
         {/* Enter submits, also with several fields */}
         <button type="submit" className="hidden" tabIndex={-1} aria-hidden />
       </form>

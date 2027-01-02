@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { getRepo, initContext } from '../src/main/context'
-import { needsRefresh, probeChallenge, refreshConnectorToken, refreshExpiringTokens, setClientMetadataUrl, signInConnector, signOutConnector } from '../src/main/hub/connector-oauth'
+import { noteComputers, queueConnector } from '../src/main/hub/connector-outbox'
+import { needsRefresh, otherSignIns, probeChallenge, readSignIn, refreshConnectorToken, refreshExpiringTokens, setClientMetadataUrl, signInConnector, signOutConnector } from '../src/main/hub/connector-oauth'
 import { addConnectorAccount, checkConnector, deleteConnector, getActiveConnectors, getConnector, getConnectorSecret, probeMcpServer, saveConnector, setConnectorSecret } from '../src/main/hub/connectors'
 
 const FIXTURE = resolve(__dirname, 'fixtures/echo-mcp.mjs')
@@ -200,6 +201,26 @@ describe('Connector OAuth', () => {
     expect(new URL(opened).searchParams.get('client_id')).toBe('mein-client')
     expect(new URL(opened).searchParams.get('redirect_uri')).toBe('http://127.0.0.1:33418/callback')
     expect((await stats()).registrations).toBe(regBefore)
+  })
+
+  // Here and not in connector-share.test.ts: only one file at a time can use the fixed port
+  it('own client and another computer: same client, fixed port twice in a row, separate tokens that renew on their own', async () => {
+    await fetch(`${base}/control`, { method: 'POST', body: JSON.stringify({ clients: { mine: { redirect_uris: ['http://127.0.0.1:33418/callback'], secret: 's3' } } }) })
+    noteComputers([{ id: 'n-mini', name: 'Mac mini', running: true }])
+    const c = saveConnector({ name: 'oauth-two', transport: 'http', url: mcpUrl, auth: 'oauth', oauthClientMode: 'own', oauthClientId: 'mine', oauthClientSecret: 's3' })
+    queueConnector(c.id)
+    const regBefore = (await stats()).registrations
+    await signInConnector(c.id, { open: async (url) => void (await fakeBrowser(url)), timeoutMs: 5000 })
+    await otherSignIns(c.id)
+    expect((await stats()).registrations).toBe(regBefore)
+    const token = (slot = '') => readSignIn(c.id, slot)!.tokens.access_token
+    const before = [token(), token('@n-mini')]
+    await refreshConnectorToken(c.id, '@n-mini')
+    await refreshConnectorToken(c.id)
+    expect(new Set([...before, token(), token('@n-mini')]).size).toBe(4)
+    expect((await checkConnector(c.id)).status).toBe('ok')
+    deleteConnector(c.id)
+    noteComputers([])
   })
 
   it('order per specification: 401 with WWW-Authenticate names the metadata; foreign http addresses do not count', async () => {

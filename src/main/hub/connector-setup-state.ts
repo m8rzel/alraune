@@ -10,6 +10,8 @@ export interface ConnectorSetup {
   /** Names of values known to be missing. */
   fields: string[]
   browser: BrowserEngine
+  /** Also for the user's other computers, once it works here (catalog entries only). */
+  share?: boolean
 }
 
 // Like threads.connectorsOff.<id>; does not move along with a device switch (connectors are device setup)

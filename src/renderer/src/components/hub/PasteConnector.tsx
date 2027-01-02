@@ -7,6 +7,7 @@ import { fillPaste, type PasteField, type PasteResult } from '@shared/connector-
 import { PRODUCT_NAME } from '@shared/brand'
 import { t, tn } from '@shared/i18n'
 import { Checkbox, Radio, RadioGroup } from '../controls'
+import { useShare } from './OtherDevices'
 import { Button, Field, inputCls, Modal, Spinner, textareaCls } from '../ui'
 import { act, friendlyError, invoke } from '../../lib/api'
 import { cx } from '../../lib/format'
@@ -128,6 +129,7 @@ export function PasteReview({
   const [entered, setEntered] = useState<Record<string, Record<string, string>>>({})
   const values = entered[serverId] ?? {}
   const [pin, setPin] = useState(true)
+  const share = useShare()
   const [step, setStep] = useState<'edit' | 'checking'>('edit')
   const [saved, setSaved] = useState<Record<string, { c: ConnectorView; signIn: boolean }>>({})
   const done = saved[serverId]
@@ -143,6 +145,8 @@ export function PasteReview({
       onChanged()
       const c = r.needsSignIn ? r.connector : await act('hub.connectors.check', r.connector.id)
       setSaved((s) => ({ ...s, [serverId]: { c: c ?? r.connector, signIn: r.needsSignIn } }))
+      // Corrected and checked again: it is already on its way or waiting
+      if (!done) share.send(r.connector)
       onChanged()
     }
     setStep('edit')
@@ -253,6 +257,8 @@ export function PasteReview({
                 </label>
               )}
             </div>
+
+            {!done && share.box}
 
             {done?.c.status === 'error' && !busy && (
               <div role="alert" className="flex items-start gap-2 break-words text-[13px] leading-normal text-danger">

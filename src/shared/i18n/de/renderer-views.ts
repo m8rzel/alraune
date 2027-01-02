@@ -180,6 +180,8 @@ export default {
   'empty': 'leer',
   'Not checked yet': 'Noch nicht geprüft',
   'checked {time}': 'geprüft {time}',
+  'Taken over from {from}. Review and approve before turning it on.': 'Übernommen von {from}. Vor dem Einschalten ansehen und freigeben.',
+  'The credentials came along.': 'Die Zugangsdaten sind mitgekommen.',
   'Taken over from {from} – without credentials. Review and approve before turning it on.': 'Übernommen von {from} – ohne Zugangsdaten. Vor dem Einschalten ansehen und freigeben.',
   'OAuth signed in': 'OAuth angemeldet',
   'token until {time}': 'Token bis {time}',

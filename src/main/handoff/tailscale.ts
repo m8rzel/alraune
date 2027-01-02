@@ -146,7 +146,7 @@ export function tailscaleVerifier(selfLogin: string, cli = findTailscaleCli()): 
 }
 
 /** Is a Leitstand answering there? GET /leitstand/hello with a short timeout. */
-export function probeLeitstand(host: string, port: number, timeoutMs = 1500): Promise<{ deviceName: string } | null> {
+export function probeLeitstand(host: string, port: number, timeoutMs = 1500): Promise<{ deviceName: string; key?: string } | null> {
   return new Promise((res) => {
     const req = request({ host, port, path: '/leitstand/hello', method: 'GET', timeout: timeoutMs, headers: { 'x-leitstand': '1' } }, (r) => {
       let body = ''
@@ -154,8 +154,8 @@ export function probeLeitstand(host: string, port: number, timeoutMs = 1500): Pr
       r.on('data', (c) => (body += c))
       r.on('end', () => {
         try {
-          const j = JSON.parse(body) as { app?: string; deviceName?: string }
-          res(r.statusCode === 200 && j.app === 'leitstand' ? { deviceName: String(j.deviceName ?? '') } : null)
+          const j = JSON.parse(body) as { app?: string; deviceName?: string; key?: unknown }
+          res(r.statusCode === 200 && j.app === 'leitstand' ? { deviceName: String(j.deviceName ?? ''), ...(typeof j.key === 'string' ? { key: j.key } : {}) } : null)
         } catch {
           res(null)
         }
@@ -172,6 +172,8 @@ export interface RefreshResult {
   /** Notice for the UI when Tailscale is missing or not connected. */
   hint: string | null
   status: TailnetStatus | null
+  /** Public keys of the own devices that answered (pairing.ts) */
+  keys?: Record<string, string>
 }
 
 /** Reads the tailnet, writes self + peers into the devices table and checks where Leitstand runs. */
@@ -223,5 +225,5 @@ export async function refreshDevices(opts: {
   )
   // Reset entries previously remembered as "self" (e.g. after signing in again)
   opts.repo.db.prepare('UPDATE devices SET is_self = 0 WHERE is_self = 1 AND id <> ?').run(self.id)
-  return { devices: opts.repo.listDevices(), hint: null, status }
+  return { devices: opts.repo.listDevices(), hint: null, status, keys: Object.fromEntries(peers.flatMap((p, i) => (running[i]?.key ? [[p.id, running[i]!.key!]] : []))) }
 }

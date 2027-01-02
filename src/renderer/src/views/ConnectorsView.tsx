@@ -9,6 +9,7 @@ import { PasteBox, PasteReview } from '../components/hub/PasteConnector'
 import { AccountDialog } from '../components/hub/AccountDialog'
 import { AgentSetupButton, AgentSetupDialog, type AgentSetupTarget } from '../components/hub/AgentSetupDialog'
 import { ConnectorTools } from '../components/hub/ConnectorTools'
+import { OtherMacs, PendingDevices, useShare } from '../components/hub/OtherDevices'
 import { Button, Empty, Field, IconButton, inputCls, Modal, Spinner, Switch } from '../components/ui'
 import { act, invoke, useApi } from '../lib/api'
 import { useStore } from '../lib/store'
@@ -110,6 +111,7 @@ function ConnectorDialog({ initial, onClose, onSaved, onPasted }: { initial: Con
   const [scope, setScope] = useState<ConnectorScope>(initial?.scope ?? 'all')
   const [onlyIn, setOnlyIn] = useState<string[]>(initial?.onlyIn ?? [])
   const [busy, setBusy] = useState(false)
+  const share = useShare()
   const onUrl = (v: string) => {
     setUrl(v)
     if (!transportPicked && transport !== 'stdio') setTransport(/\/sse\/?(\?.*)?$/i.test(v.trim()) ? 'sse' : 'http')
@@ -147,6 +149,7 @@ function ConnectorDialog({ initial, onClose, onSaved, onPasted }: { initial: Con
     // check right away so the status is correct
     const checked = await act('hub.connectors.check', saved.id)
     setBusy(false)
+    if (!initial) share.send(saved)
     // "Sign in now", or the sign-in existed and is gone due to changed settings: reconnect right away
     const reconnect = saved.auth === 'oauth' && !saved.oauth?.signedIn && (signInMode === 'now' || !!initial?.oauth?.signedIn)
     onSaved(checked ?? saved, reconnect)
@@ -330,6 +333,7 @@ function ConnectorDialog({ initial, onClose, onSaved, onPasted }: { initial: Con
           </>
         )}
         <ScopeEditor scope={scope} onlyIn={onlyIn} onScope={setScope} onOnlyIn={setOnlyIn} />
+        {!initial && share.box}
       </div>
     </Modal>
   )
@@ -493,7 +497,7 @@ function ImportDialog({ onClose, onDone }: { onClose: () => void; onDone: (impor
 }
 
 export function ConnectorsView() {
-  const list = useApi('hub.connectors.list', [])
+  const list = useApi('hub.connectors.list', [], (e) => e.type === 'connectors.updated')
   const [edit, setEdit] = useState<Connector | null | 'new'>(null)
   const [adding, setAdding] = useState<Connector | null>(null)
   const [importing, setImporting] = useState(false)
@@ -517,7 +521,9 @@ export function ConnectorsView() {
         </span>
         <code className="break-all rounded-md bg-raised2 px-2 py-1.5 font-mono text-xs">{target}</code>
         <span>
-          {c.handoffMasked?.length
+          {c.handoffComplete
+            ? t('The credentials came along.')
+            : c.handoffMasked?.length
             ? t('Credentials did not come along (also cleared: {list}) – enter missing values via “Edit”.', { list: c.handoffMasked.join(', ') })
             : t('Credentials did not come along – enter missing values via “Edit”.')}
         </span>
@@ -597,6 +603,7 @@ export function ConnectorsView() {
             </Button>
           </div>
           <p className="m-0 -mt-2 text-[13px] leading-normal text-muted">{t('Your own MCP servers are available to every thread, whichever harness it runs on – in all projects or only selected ones, also for chats without a project.')}</p>
+          <OtherMacs />
           {list.loading && !list.data && <Spinner />}
           {list.data && items.length === 0 && (
             <Empty title={t('No connectors yet')} icon={<Plug size={18} />}>
@@ -641,8 +648,9 @@ export function ConnectorsView() {
                       </button>
                     ))}
                   {c.handoffFrom && (
-                    <div className="text-xs text-ink2">{t('Taken over from {from} – without credentials. Review and approve before turning it on.', { from: c.handoffFrom })}</div>
+                    <div className="text-xs text-ink2">{c.handoffComplete ? t('Taken over from {from}. Review and approve before turning it on.', { from: c.handoffFrom }) : t('Taken over from {from} – without credentials. Review and approve before turning it on.', { from: c.handoffFrom })}</div>
                   )}
+                  <PendingDevices c={c} onChanged={list.reload} />
                   <ConnectorTools c={c} onChanged={list.reload} />
                   {c.auth === 'oauth' && c.oauth && (
                     <div className={cx('flex items-center gap-1.5 text-xs', c.oauth.error ? 'text-[#A33A31]' : 'text-muted')}>
@@ -717,11 +725,13 @@ export function ConnectorsView() {
         <AccountDialog
           from={adding}
           onClose={() => setAdding(null)}
-          onAdded={(c) => {
+          onAdded={(c, share) => {
             setAdding(null)
             list.reload()
-            // OAuth: sign in the new account right away, otherwise check its values
-            void (c.auth === 'oauth' ? signIn(c) : check(c))
+            // OAuth: sign in the new account right away, otherwise check its values (only what works goes to the other devices)
+            if (c.auth !== 'oauth') return void check(c).finally(share)
+            share()
+            void signIn(c)
           }}
         />
       )}

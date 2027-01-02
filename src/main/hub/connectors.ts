@@ -15,6 +15,7 @@ import { setConnectorReadOnlyLookup } from '../permissions/levels'
 import { closeBridgeSessions, closeThreadBridgeSessions } from './connector-bridge'
 import { redact } from './redact'
 import { explainStartError } from './connector-errors'
+import { dropQueued, dropTwins, kickOutbox, pendingFor, stopConfirming } from './connector-outbox'
 import { batchSsh } from './plugins'
 import { childPathEnv } from '../harness/util'
 import { accountConnectorName, cleanAccountLabel, connectorService } from '@shared/connector-accounts'
@@ -188,8 +189,9 @@ export function setConnectorSecret(id: string, kind: SecretKind, key: string, va
     .run(id, kind, key, cipher.encrypt(value))
 }
 
-/** Delete OAuth token and client data (sign out). */
+/** Delete OAuth token and client data (sign out), also what was signed in for other computers and is still waiting. */
 export function clearOAuth(id: string, keepClient = false): void {
+  stopConfirming(id, true)
   db()
     .prepare(`DELETE FROM hub_connector_secrets WHERE connector_id = ? AND kind = 'oauth'${keepClient ? " AND key <> 'client'" : ''}`)
     .run(id)
@@ -247,6 +249,8 @@ function toView(r: Row): ConnectorView {
     offIn: scopes.filter((x) => x.mode === 'off').map((x) => x.project_id),
     handoffFrom: note?.from ?? null,
     handoffMasked: note?.masked ?? [],
+    handoffComplete: !!note?.complete,
+    pending: pendingFor(r.id, { status: r.status, signInMissing: auth === 'oauth' && !oauthState(r).signedIn }),
     ...(originOf(r.origin) ? { origin: originOf(r.origin) } : {}),
     id: r.id,
     name: r.name,
@@ -376,8 +380,10 @@ export function saveConnector(input: ConnectorInput, origin: ConnectorOrigin = {
     const mode = input.oauthClientMode === 'own' ? undefined : input.oauthClientMode
     const clientChanged =
       (clientId !== undefined && (prevMeta.clientId ?? null) !== clientId) || (mode !== undefined && !clientId && (prevMeta.clientMode ?? 'auto') !== mode)
-    if (auth !== 'oauth' || urlChanged) db().prepare("DELETE FROM hub_connector_secrets WHERE connector_id = ? AND kind = 'oauth'").run(id!)
-    else if (clientChanged) db().prepare("DELETE FROM hub_connector_secrets WHERE connector_id = ? AND kind = 'oauth'").run(id!)
+    if (auth !== 'oauth' || urlChanged || clientChanged) {
+      stopConfirming(id!, true)
+      db().prepare("DELETE FROM hub_connector_secrets WHERE connector_id = ? AND kind = 'oauth'").run(id!)
+    }
     const nextMode = mode ?? prevMeta.clientMode
     const base: OAuthMeta = { clientId: clientId === undefined ? (prevMeta.clientId ?? null) : clientId, ...(nextMode && nextMode !== 'auto' ? { clientMode: nextMode } : {}) }
     const meta: OAuthMeta = auth !== 'oauth' ? {} : urlChanged || clientChanged ? base : { ...prevMeta, ...base, ...(nextMode === 'auto' ? { clientMode: undefined } : {}) }
@@ -471,6 +477,8 @@ export function confirmConnectorHandoff(id: string): ConnectorView {
 }
 
 export function deleteConnector(id: string): void {
+  dropQueued(id)
+  dropTwins(id)
   getRepo().deleteSetting(connectorHandoffNoteKey(id))
   getRepo().deleteSetting(connectorPinKey(id))
   db().prepare('DELETE FROM hub_connectors WHERE id = ?').run(id)
@@ -483,12 +491,15 @@ function decryptAll(connectorId: string, kind: SecretKind): Record<string, strin
   return out
 }
 
+/** Decrypted headers or variables – main process only, never log them (connector-transfer.ts). */
+export const connectorSecrets = (id: string, kind: 'header' | 'env'): Record<string, string> => decryptAll(id, kind)
+
 /**
  * ${NAME} in an argument stands for an encrypted variable of this connector (some servers only take their key as an
  * argument). Replaced once, right before the start; everything else stays as written.
  */
-function startArgs(r: Row, env: Record<string, string>): string[] {
-  return (JSON.parse(r.args || '[]') as string[]).map((a) => a.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (all, name: string) => (Object.hasOwn(env, name) ? env[name] : all)))
+export function startArgs(args: string[], env: Record<string, string>): string[] {
+  return args.map((a) => a.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (all, name: string) => (Object.hasOwn(env, name) ? env[name] : all)))
 }
 
 /** Headers to the actual server: stored values plus the OAuth access token (an own Authorization takes precedence). */
@@ -532,7 +543,7 @@ function connectionOf(r: Row, proxy?: ConnectorProxy, remote = false): McpServer
   } else {
     spec.command = r.command
     const env = decryptAll(r.id, 'env')
-    spec.args = startArgs(r, env)
+    spec.args = startArgs(jsonList(r.args), env)
     if (Object.keys(env).length) spec.env = env
   }
   return spec
@@ -594,7 +605,7 @@ export function connectorUpstream(id: string, projectId: string, threadId?: stri
   }
   if (r.transport === 'stdio') {
     const env = decryptAll(r.id, 'env')
-    return { id: r.id, name: r.name, account: r.account, transport: 'stdio', url: '', auth: 'none', headers: {}, command: r.command, args: startArgs(r, env), env }
+    return { id: r.id, name: r.name, account: r.account, transport: 'stdio', url: '', auth: 'none', headers: {}, command: r.command, args: startArgs(jsonList(r.args), env), env }
   }
   return { id: r.id, name: r.name, account: r.account, transport: r.transport === 'sse' ? 'sse' : 'http', url: r.url, auth: r.auth, headers: upstreamHeaders(r), command: '', args: [], env: {} }
 }
@@ -946,5 +957,6 @@ export async function checkConnector(id: string): Promise<ConnectorView> {
     }
   }
   db().prepare('UPDATE hub_connectors SET status = ?, status_detail = ?, tools = ?, checked_at = ? WHERE id = ?').run(status, detail, JSON.stringify(tools), nowIso(), id)
+  if (status === 'ok') kickOutbox(id)
   return getConnector(id)
 }

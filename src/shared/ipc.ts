@@ -6,6 +6,7 @@ import type {
   ChecklistItem,
   Decision,
   Device,
+  DevicePairing,
   HarnessId,
   HarnessInfo,
   MemoryDoc,
@@ -205,6 +206,12 @@ export interface LeitstandApi extends Phase2Api, BrowserApi, SimulatorApi, Locat
 
   'devices.list': () => Device[]
   'devices.refresh': () => Device[]
+  /** Own computers with the app; only paired ones get keys and sign-ins. */
+  'devices.pairings': () => DevicePairing[]
+  /** Code to compare on both computers. */
+  'devices.pairingCode': (id: string) => string
+  /** The user says the code is the same on both. Throws if it is another one by now. */
+  'devices.pair': (id: string, code: string) => boolean
   /** Remote control by the iPhone app (src/main/handoff/remote.ts); on by default. */
   'remote.enabled': () => boolean
   'remote.setEnabled': (on: boolean) => boolean
